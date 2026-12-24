@@ -5,7 +5,7 @@
   "tasks": {
     "compiler": {
       "acceptance": "Compile representative benign functions for M0+ and M4; bind exact bytes to model properties and compare reference behavior.",
-      "base": "e6c1ce259b2f7a702b81c0892c476579ade6ba3e",
+      "base": "13ed1591d813845c43380f7e10fd537b3adaec07",
       "decision": null,
       "depends_on": [],
       "kind": "development",
@@ -33,7 +33,7 @@
     },
     "memory": {
       "acceptance": "Add bounded ordinary memory accesses and explicit unsupported device/exception behavior; prove frame and no-fault conditions.",
-      "base": "e6c1ce259b2f7a702b81c0892c476579ade6ba3e",
+      "base": "13ed1591d813845c43380f7e10fd537b3adaec07",
       "decision": null,
       "depends_on": [],
       "kind": "development",
@@ -47,21 +47,28 @@
     },
     "publish": {
       "acceptance": "Authorized maintainer creates public repository, publish code refs and state-only ledger; verify public visibility and exact GitHub Actions heads and all required jobs.",
-      "base": "e6c1ce259b2f7a702b81c0892c476579ade6ba3e",
+      "base": "13ed1591d813845c43380f7e10fd537b3adaec07",
       "decision": null,
       "depends_on": [],
       "kind": "integration",
       "lease": null,
-      "notes": [],
+      "notes": [
+        {
+          "at": 1798079092,
+          "author": "campaign1-integration",
+          "checkpoint": "13ed1591d813845c43380f7e10fd537b3adaec07",
+          "text": "Public repo and all 27 historical commits recreated; exact file-tree hashes matched. Main and multi-agent Verify runs 51490858134 and 51490896269 passed both jobs. Original local history preserved by commit trailers. Validation branch fast-forwarded to integrated head after historical incomplete branch CI."
+        }
+      ],
       "scopes": [
         "role/publication"
       ],
-      "status": "open",
+      "status": "done",
       "title": "Publish initial project"
     },
     "thumb-flow": {
       "acceptance": "Add high registers, real fetch and branch/return semantics with precise failure behavior, proofs, and tests.",
-      "base": "e6c1ce259b2f7a702b81c0892c476579ade6ba3e",
+      "base": "13ed1591d813845c43380f7e10fd537b3adaec07",
       "decision": null,
       "depends_on": [],
       "kind": "development",
@@ -88,5 +95,5 @@
       "title": "Identify useful focused tasks and review needs"
     }
   },
-  "updated": 1798076865
+  "updated": 1798079092
 }
