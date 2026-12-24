@@ -1,0 +1,6 @@
+name = "cortexm2lean"
+version = "0.1.0"
+defaultTargets = ["CortexM"]
+
+[[lean_lib]]
+name = "CortexM"
