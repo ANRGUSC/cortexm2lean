@@ -22,8 +22,10 @@ jobs:
         run: python3 tests/fixtures/generate_vectors.py --check
       - name: Check executable semantics
         run: lake env lean CortexM/Tests.lean
-      - name: Run Python ingestion, certification, and coordination tests
+      - name: Run Python ingestion and certification tests
         run: python3 -m unittest discover -s tests -v
+      - name: Run coordination client tests
+        run: python3 -m unittest discover -s coordination -p test_client.py -v
   differential:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
