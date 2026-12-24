@@ -47,6 +47,8 @@ class Function:
 
 class Image:
     def __init__(self, data: bytes):
+        # Snapshot mutable callers' buffers before hashing and parsing.
+        data = bytes(data)
         self.data = data
         self.digest = sha256(data).hexdigest()
         ident, kind, arch, version, _, ph, sh, flags, ehsize, pe, pn, se, sn, ss = (
@@ -116,7 +118,7 @@ class Image:
             elif (name[:2] in ("$a", "$t", "$d")
                   and (len(name) == 2 or name[2] == ".")):
                 # AAELF32 uses these local NOTYPE symbols to distinguish code
-                # and embedded data; their even values are section-relative VAs
+                # and embedded data; their values are untagged virtual addresses
                 # in linked executables.
                 if section >= sn or section >= 0xff00:
                     raise ValueError("invalid mapping symbol section")

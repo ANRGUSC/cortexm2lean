@@ -102,6 +102,13 @@ class IngestTests(unittest.TestCase):
             "mode": "thumb",
         })
 
+    def test_snapshot_before_hash_and_extract(self):
+        raw = bytearray(fixture())
+        image = Image(raw)
+        raw[CODE_OFFSET] ^= 0xff
+        self.assertNotEqual(image.digest, sha256(raw).hexdigest())
+        self.assertEqual(image.extract("blink").code, CODE)
+
     def test_mapping_variations(self):
         for m in [(), ((b"$t.3", BASE),), ((b"$t", BASE), (b"$d", BASE+4))]:
             with self.subTest(m=m):
