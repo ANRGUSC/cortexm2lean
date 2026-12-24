@@ -16,6 +16,7 @@ SPECS = {
     "xor": "s.regs 0 ^^^ s.regs 1",
     "and": "s.regs 0 &&& s.regs 1",
     "or": "s.regs 0 ||| s.regs 1",
+    "mul": "s.regs 0 * s.regs 1",
     "identity": "s.regs 0",
 }
 
@@ -44,6 +45,7 @@ def generate(fn: Function, digest: str, spec: str) -> str:
 import Std.Tactic.BVDecide
 
 namespace Generated
+set_option linter.unusedSimpArgs false
 open CortexM
 -- ELF SHA-256: {digest}
 -- Entry VA: 0x{fn.address:08x}; terminal BX LR excluded from model.
@@ -54,7 +56,7 @@ def body : List Halfword := [{vals}]
 theorem body_correct (s : State) :
     (runWords body {{ s with pc := 0x{fn.address:08x} }}).map
       (fun t => t.regs 0) = some ({SPECS[spec]}) := by
-  simp [body, runWords, stepWord, decode, step] <;> bv_decide
+  simp [body, runWords, stepWord, decode, step, exec, regAt, arith, setNZ, State.write] <;> bv_decide
 
 end Generated
 """
