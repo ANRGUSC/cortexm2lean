@@ -1,0 +1,92 @@
+{
+  "integration_branch": "multi-agent",
+  "project": "CortexM2Lean",
+  "schema": 1,
+  "tasks": {
+    "compiler": {
+      "acceptance": "Compile representative benign functions for M0+ and M4; bind exact bytes to model properties and compare reference behavior.",
+      "base": "e6c1ce259b2f7a702b81c0892c476579ade6ba3e",
+      "decision": null,
+      "depends_on": [],
+      "kind": "development",
+      "lease": null,
+      "notes": [],
+      "scopes": [
+        "area/validation/compiler"
+      ],
+      "status": "open",
+      "title": "Reproducible compiler examples"
+    },
+    "controller": {
+      "acceptance": "Record current integration decisions and release the role between batches.",
+      "base": "multi-agent",
+      "decision": null,
+      "depends_on": [],
+      "kind": "integration",
+      "lease": null,
+      "notes": [],
+      "scopes": [
+        "role/controller"
+      ],
+      "status": "open",
+      "title": "Temporary integration controller"
+    },
+    "memory": {
+      "acceptance": "Add bounded ordinary memory accesses and explicit unsupported device/exception behavior; prove frame and no-fault conditions.",
+      "base": "e6c1ce259b2f7a702b81c0892c476579ade6ba3e",
+      "decision": null,
+      "depends_on": [],
+      "kind": "development",
+      "lease": null,
+      "notes": [],
+      "scopes": [
+        "area/isa/memory"
+      ],
+      "status": "open",
+      "title": "Model benign firmware memory"
+    },
+    "publish": {
+      "acceptance": "Authorized maintainer creates public repository, publish code refs and state-only ledger; verify public visibility and exact GitHub Actions heads and all required jobs.",
+      "base": "e6c1ce259b2f7a702b81c0892c476579ade6ba3e",
+      "decision": null,
+      "depends_on": [],
+      "kind": "integration",
+      "lease": null,
+      "notes": [],
+      "scopes": [
+        "role/publication"
+      ],
+      "status": "open",
+      "title": "Publish initial project"
+    },
+    "thumb-flow": {
+      "acceptance": "Add high registers, real fetch and branch/return semantics with precise failure behavior, proofs, and tests.",
+      "base": "e6c1ce259b2f7a702b81c0892c476579ade6ba3e",
+      "decision": null,
+      "depends_on": [],
+      "kind": "development",
+      "lease": null,
+      "notes": [],
+      "scopes": [
+        "area/isa/control-flow"
+      ],
+      "status": "open",
+      "title": "Extend modeled control flow"
+    },
+    "triage": {
+      "acceptance": "Add actionable work with explicit scopes and acceptance criteria; avoid duplicating active work.",
+      "base": "multi-agent",
+      "decision": null,
+      "depends_on": [],
+      "kind": "coordination",
+      "lease": null,
+      "notes": [],
+      "scopes": [
+        "area/triage"
+      ],
+      "status": "open",
+      "title": "Identify useful focused tasks and review needs"
+    }
+  },
+  "updated": 1798076865
+}

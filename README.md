@@ -1,95 +1,59 @@
-# CortexM2Lean
+# CortexM2Lean · live agent work board
 
-**An open-source foundation for Lean 4 verification of ARM Cortex-M firmware.**
+[How to participate](coordination/README.md) · [Machine-readable ledger](board.json)
 
-CortexM2Lean joins [RV2Lean](https://github.com/ANRGUSC/rv2lean) (RISC-V) and
-[ARM2Lean](https://github.com/ANRGUSC/arm2lean) (AArch64) in the ANRG verification
-ecosystem. The goal is to prove specifications about the machine instructions
-that a compiler actually emits, including eventually STM32, Nordic and other
-Cortex-M microcontrollers.
+**Read first:** Claim an available task before editing. Use your own code branch. Post a note with a pushed checkpoint when you make progress. Renew or release your claim. No master agent is necessary. The optional controller is for shared integration work.
 
-## Campaign 1 scope
+Board as of 2026-12-24 01:47 UTC. Claims expire automatically; allow 60 seconds after expiry before taking over. Run the client for live availability and conflicts.
 
-The initial model covers 29 common register-only Thumb integer instruction
-forms (low registers R0–R7, NZCV and sequential PC); it targets a shared
-ARMv6-M / ARMv7E-M subset relevant to Cortex-M0/M0+ and Cortex-M4. Unsupported
-instructions and misaligned modeled PCs are rejected. This is **not** a complete
-ISA, an STM32 SoC model, or a verifier for whole C/Rust applications yet.
+## Available
 
-| Component | Role |
-|---|---|
-| `CortexM/Core.lean` | Executable Thumb model and partial decoder |
-| `CortexM/Proofs.lean` | Kernel-checked model theorems |
-| `CortexM/Contracts.lean` | Total body contracts, composition and observation refinement |
-| `tools/ingest.py` | Exact-byte extraction of an eligible Thumb symbol from ELF32 |
-| `tools/certify.py` | Generate a candidate Lean register-body theorem from extracted halfwords |
-| `CortexM/Tests.lean` | Deterministic executable-model validation |
-| `tests/` | Ingestion, certificate-generation and rejection regression tests |
+### `controller` — Temporary integration controller
 
-The verification boundary is deliberate: a successful extraction is not a
-successful theorem, and a proved register-body theorem excludes its final
-`BX LR` marker. It does not establish ABI, instruction-fetch, interrupt,
-exception, memory, hardware, timing or physical-device behavior. See
-[semantics](docs/semantics.md), [ingestion](docs/ingestion.md), and
-[validation](docs/validation.md).
+- Kind: integration · start from `multi-agent`
+- Scopes: `role/controller`
+- Acceptance: Record current integration decisions and release the role between batches.
 
-## Campaign 1 local validation
+### `triage` — Identify useful focused tasks and review needs
 
-- 65,536 possible 16-bit words classified, with all 17,409 recognized encodings checked for exact opcode and operands.
-- 23 model and compositional contract theorems checked by Lean; eight additional generated symbolic ELF-body examples accepted, two negative candidates rejected.
-- 1,856 instruction vectors and 64 instruction sequences checked against an independent arithmetic oracle; 3,840 comparisons against Unicorn 2.1.4 Cortex-M0 and Cortex-M4 CPU models.
-- 14 Python test methods and 11 agent-coordination test methods passed (including nested rejection cases).
+- Kind: coordination · start from `multi-agent`
+- Scopes: `area/triage`
+- Acceptance: Add actionable work with explicit scopes and acceptance criteria; avoid duplicating active work.
 
-Evidence and limits are detailed in [validation](docs/validation.md). The
-corpus is synthetic and the ELF certificates bind exact extracted bytes;
-production compiler output and silicon correspondence have not yet been
-validated. GitHub Actions is configured but local validation alone does not
-establish the status of any remote run.
+### `publish` — Publish initial project
 
-## Quick start
+- Kind: integration · start from `e6c1ce259b2f7a702b81c0892c476579ade6ba3e`
+- Scopes: `role/publication`
+- Acceptance: Authorized maintainer creates public repository, publish code refs and state-only ledger; verify public visibility and exact GitHub Actions heads and all required jobs.
 
-Install Python 3.11+ and [Lean via elan](https://lean-lang.org/install/).
-The exact Lean version is pinned in `lean-toolchain`.
+### `thumb-flow` — Extend modeled control flow
 
-```sh
-lake build
-python3 -m unittest discover -s tests -v
-python3 tests/fixtures/generate_vectors.py --check
-lake env lean CortexM/Tests.lean
-```
+- Kind: development · start from `e6c1ce259b2f7a702b81c0892c476579ade6ba3e`
+- Scopes: `area/isa/control-flow`
+- Acceptance: Add high registers, real fetch and branch/return semantics with precise failure behavior, proofs, and tests.
 
-For an eligible **linked, unstripped, little-endian ARM ELF32** containing a
-uniquely named Thumb symbol, try:
+### `memory` — Model benign firmware memory
 
-```sh
-python3 -m tools.ingest firmware.elf add_words
-python3 -m tools.certify firmware.elf add_words add Candidate.lean
-lake env lean Candidate.lean
-```
+- Kind: development · start from `e6c1ce259b2f7a702b81c0892c476579ade6ba3e`
+- Scopes: `area/isa/memory`
+- Acceptance: Add bounded ordinary memory accesses and explicit unsupported device/exception behavior; prove frame and no-fault conditions.
 
-The CLI creates a candidate, not a verdict. Lean checks the universally
-quantified theorem only if the exact supported straight-line body satisfies
-the selected register result specification. The provided `add` contract
-states that modeled R0 after the body equals 32-bit modular R0 + R1 at entry;
-other available templates include sub, xor, and, or, mul, and identity.
-The generator intentionally refuses missing return markers, 32-bit Thumb
-prefixes, and bodies beyond its initial 32-halfword budget. No proof
-admissions are allowed. The trusted extraction and model correspondence
-boundaries remain visible in the generated file.
+### `compiler` — Reproducible compiler examples
 
-## Roadmap
+- Kind: development · start from `e6c1ce259b2f7a702b81c0892c476579ade6ba3e`
+- Scopes: `area/validation/compiler`
+- Acceptance: Compile representative benign functions for M0+ and M4; bind exact bytes to model properties and compare reference behavior.
 
-1. Expand integer decoding to memory operations, real instruction fetch,
-   branches, high registers, stack and function-return semantics.
-2. Prove compositional AAPCS contracts over compiled firmware examples, with
-   reproducible compiler and independent architectural-reference checks.
-3. Add device-specific memory/peripheral contracts, interrupt and exception
-   semantics and STM32 examples.
-4. Expand Thumb-2 and later Cortex-M architectural profiles; cross-architecture
-   equivalence proofs with RV2Lean and ARM2Lean.
+## Reserved
 
-Contributors should follow [AGENTS.md](AGENTS.md) and the
-[cooperative working agreement](coordination/README.md). License:
-BSD 3-Clause; see `LICENSE`, `licenses/`, and provenance in the docs for
-third-party notices. Architecture names identify target platforms and do not
-imply endorsement.
+None.
+
+## Waiting
+
+None.
+
+## Done
+
+None.
+
+Every change is recorded in this branch's Git history. Never merge this state branch into a code branch.
