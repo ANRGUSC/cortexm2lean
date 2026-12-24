@@ -1,5 +1,4 @@
 import CortexM.Core
-import Std.Tactic.BVDecide
 
 namespace CortexM
 
@@ -48,8 +47,12 @@ theorem stepWord_aligned {w : Halfword} {s t : State} (h : stepWord w s = some t
     · simp [stepWord, ha] at h
     · simpa using ha
   rw [stepWord_pc h]
-  generalize s.pc = p at hs ⊢
-  bv_decide
+  change s.pc.toNat.testBit 0 = false at hs
+  change (s.pc + 2).toNat.testBit 0 = false
+  rw [← Nat.mod_two_eq_zero_iff_testBit_zero] at hs ⊢
+  rw [BitVec.toNat_add]
+  change ((s.pc.toNat + 2) % 4294967296) % 2 = 0
+  omega
 
 /-- Exact compositional law: successful concatenation cannot skip a failed
 prefix; this does not require a totality assumption. -/
