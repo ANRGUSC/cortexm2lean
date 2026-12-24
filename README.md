@@ -20,6 +20,7 @@ ISA, an STM32 SoC model, or a verifier for whole C/Rust applications yet.
 |---|---|
 | `CortexM/Core.lean` | Executable Thumb model and partial decoder |
 | `CortexM/Proofs.lean` | Kernel-checked model theorems |
+| `CortexM/Contracts.lean` | Total body contracts, composition and observation refinement |
 | `tools/ingest.py` | Exact-byte extraction of an eligible Thumb symbol from ELF32 |
 | `tools/certify.py` | Generate a candidate Lean register-body theorem from extracted halfwords |
 | `CortexM/Tests.lean` | Deterministic executable-model validation |
@@ -31,6 +32,19 @@ successful theorem, and a proved register-body theorem excludes its final
 exception, memory, hardware, timing or physical-device behavior. See
 [semantics](docs/semantics.md), [ingestion](docs/ingestion.md), and
 [validation](docs/validation.md).
+
+## Campaign 1 local validation
+
+- 65,536 possible 16-bit words classified, with all 17,409 recognized encodings checked for exact opcode and operands.
+- 23 model and compositional contract theorems checked by Lean; eight additional generated symbolic ELF-body examples accepted, two negative candidates rejected.
+- 1,856 instruction vectors and 64 instruction sequences checked against an independent arithmetic oracle; 3,840 comparisons against Unicorn 2.1.4 Cortex-M0 and Cortex-M4 CPU models.
+- 14 Python test methods and 11 agent-coordination test methods passed (including nested rejection cases).
+
+Evidence and limits are detailed in [validation](docs/validation.md). The
+corpus is synthetic and the ELF certificates bind exact extracted bytes;
+production compiler output and silicon correspondence have not yet been
+validated. GitHub Actions is configured but local validation alone does not
+establish the status of any remote run.
 
 ## Quick start
 
