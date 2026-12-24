@@ -8,6 +8,9 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       - name: Install pinned Lean toolchain
         run: |
           sudo apt-get update
@@ -19,7 +22,9 @@ jobs:
         run: python3 tests/fixtures/generate_vectors.py --check
       - name: Check executable semantics
         run: lake env lean CortexM/Tests.lean
-  ingestion:
+      - name: Run Python ingestion, certification, and coordination tests
+        run: python3 -m unittest discover -s tests -v
+  differential:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -27,5 +32,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Run ELF ingestion tests
-        run: python3 -m unittest discover -s tests -p 'test_*.py'
+      - name: Install pinned independent emulator
+        run: python -m pip install unicorn==2.1.4
+      - name: Cross-check Cortex-M0 and Cortex-M4 CPU models
+        run: python tests/fixtures/check_unicorn.py
