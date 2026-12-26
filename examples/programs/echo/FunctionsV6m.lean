@@ -700,5 +700,60 @@ theorem strcmp_n (hl : Link l) (hpc : s.pc = 0x0000050a#32) (hit : s.it = 0)
         · intro e; exact absurd (sub_eq e) hne
         · intro e; injection e with e; exact absurd e ha
 
+theorem fflush (hl : Link l) (hpc : s.pc = 0x000002ee#32) (hit : s.it = 0) (h14 : s.r 14 = l) :
+    Reach (cfg flash) s fun t => Returned l s t ∧ t.r 0 = 0#32 ∧ t.mem = s.mem := by
+  hstep (i2ee h) [hpc]
+  hstep (i2f0 h) [h14, hl.bx]
+  exact .done ⟨⟨rfl, hit, by simp, by keeps fun _ _ _ => rfl⟩, by simp, rfl⟩
+
+theorem ferror (hl : Link l) (hpc : s.pc = 0x000002f2#32) (hit : s.it = 0) (h14 : s.r 14 = l) :
+    Reach (cfg flash) s fun t => Returned l s t ∧ t.r 0 = 0#32 ∧ t.mem = s.mem := by
+  hstep (i2f2 h) [hpc]
+  hstep (i2f4 h) [h14, hl.bx]
+  exact .done ⟨⟨rfl, hit, by simp, by keeps fun _ _ _ => rfl⟩, by simp, rfl⟩
+
+theorem fclose (hl : Link l) (hpc : s.pc = 0x000002ea#32) (hit : s.it = 0) (h14 : s.r 14 = l) :
+    Reach (cfg flash) s fun t => Returned l s t ∧ t.r 0 = 0#32 ∧ t.mem = s.mem := by
+  hstep (i2ea h) [hpc]
+  hstep (i2ec h) [h14, hl.bx]
+  exact .done ⟨⟨rfl, hit, by simp, by keeps fun _ _ _ => rfl⟩, by simp, rfl⟩
+
+/-- `fshut` finds no error and returns 0. -/
+theorem fshut (hl : Link l) (hpc : s.pc = 0x0000014c#32) (hit : s.it = 0) (h13 : s.r 13 = 0x2000FFD8#32)
+    (h14 : s.r 14 = l) :
+    Reach (cfg flash) s fun t => Returned l s t ∧ t.r 0 = 0#32 ∧ Frame [(0x2000FF00, 0x2000FFD8)] s.mem t.mem := by
+  hstep (i14c h) [hpc, h13]
+  hstep (i14e h) []
+  hstep (i150 h) []
+  hstep (i152 h) []
+  hstep (i154 h) []
+  refine Reach.seq (fflush h (l := 0x159#32) (by decide) rfl hit (by simp)) ?_
+  rintro t ⟨⟨t1, t2, t3, t4⟩, t5, t6⟩
+  obtain ⟨k4, k5, k6, k7, k8, k9, k10, k11⟩ := each t4
+  simp at t1 t3 k4 k5 k6 k7 k8 k9 k10 k11
+  hstep (i158 h) [t1]
+  hstep (i15a h) []
+  refine Reach.seq (ferror h (l := 0x15f#32) (by decide) rfl t2 (by simp)) ?_
+  rintro u ⟨⟨u1, u2, u3, u4⟩, u5, u6⟩
+  obtain ⟨j4, j5, j6, j7, j8, j9, j10, j11⟩ := each u4
+  simp [k4, k5, k6, k7, k8, k9, k10, k11, t3] at u1 u3 j4 j5 j6 j7 j8 j9 j10 j11
+  hstep (i15e h) [u1, u5]
+  hstep (i160 h) [Cond.holds, subFlags]
+  hstep (i172 h) []
+  hstep (i174 h) []
+  refine Reach.seq (fclose h (l := 0x179#32) (by decide) rfl u2 (by simp)) ?_
+  rintro v ⟨⟨v1, v2, v3, v4⟩, v5, v6⟩
+  obtain ⟨m4, m5, m6, m7, m8, m9, m10, m11⟩ := each v4
+  simp [j4, j5, j6, j7, j8, j9, j10, j11, u3] at v1 v3 m4 m5 m6 m7 m8 m9 m10 m11
+  have hm : v.mem = t.mem := v6.trans u6
+  rw [t6] at hm
+  hstep (i178 h) [v1, v5]
+  hstep (i17a h) [Cond.holds, subFlags]
+  hstep (i188 h) []
+  hstep (i18a h) [v3, hm, h14, hl.bx]
+  refine .done ⟨⟨rfl, v2, by simp [h13], ?_⟩, by simp, by frames⟩
+  exact keep_of (by simp) (by simp) (by simp [m6]) (by simp) (by simp [m8]) (by simp [m9])
+    (by simp [m10]) (by simp [m11])
+
 end
 end EchoV6m
