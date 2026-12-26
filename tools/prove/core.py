@@ -1,8 +1,9 @@
 """From a linked ELF, a signature and a contract to a theorem that Lean checks."""
-import os, pathlib, re, resource, signal, subprocess as sp, sys, time
+import hashlib, os, pathlib, re, signal, subprocess as sp, sys, threading, time
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tools/cohort'))
+from check_image import check as check_bytes  # noqa: E402
 from importer import Image, Refused, lean_module  # noqa: E402
 
 AXIOMS = {'propext', 'Classical.choice', 'Quot.sound'}
@@ -35,23 +36,65 @@ end {mod}
 """
 
 
+def tree(pid):
+    """The process and all its descendants."""
+    kids, out = {}, []
+    for d in os.listdir('/proc'):
+        if d.isdigit():
+            try:
+                kids.setdefault(int(pathlib.Path('/proc', d, 'stat').read_text().rsplit(')', 1)[1].split()[1]), []).append(int(d))
+            except (OSError, IndexError):
+                pass
+    todo = [pid]
+    while todo:
+        out.append(todo.pop())
+        todo += kids.get(out[-1], [])
+    return out
+
+
+def resident(pid):
+    """Resident memory of a process in KB, 0 if it is gone."""
+    try:
+        return int(pathlib.Path('/proc', str(pid), 'statm').read_text().split()[1]) * (os.sysconf('SC_PAGE_SIZE') // 1024)
+    except (OSError, IndexError):
+        return 0
+
+
 def lean(args, path, seconds):
-    """Run Lean within the limits. Returns output, seconds, peak MB, and why it stopped (or None)."""
+    """Run Lean within the limits. Returns output, seconds, peak MB, and why it stopped (or None).
+    Every 50 ms the resident memory of the whole process tree is added up, and above the limit all of it is killed:
+    Lean's own `-M` doesn't count the kernel's large numbers."""
     env = dict(os.environ, LEAN_PATH=os.pathsep.join(map(str, path)), LEAN_NUM_THREADS=str(CORES))
     t = time.time()
-    p = sp.Popen(['lean', f'-j{CORES}', f'-M{LIMIT_MB}', *map(str, args)], stdout=sp.PIPE, stderr=sp.STDOUT, text=True, env=env, start_new_session=True)
-    why = None
-    try:
-        out, _ = p.communicate(timeout=max(1, seconds))
-    except sp.TimeoutExpired:
-        os.killpg(p.pid, signal.SIGKILL)
-        out, _ = p.communicate()
-        why = 'time limit'
-    peak = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss // 1024
-    # the system kills a process that outgrows the machine: `-M` doesn't count the kernel's large numbers
-    if p.returncode and not why and (p.returncode == -signal.SIGKILL or 'excessive memory' in out or 'memory' in out[-300:]):
+    p = sp.Popen(['lean', f'-j{CORES}', f'-M{LIMIT_MB}', *map(str, args)], stdout=sp.PIPE, stderr=sp.STDOUT, text=True, errors='replace', env=env, start_new_session=True)
+    seen = {'peak': 0, 'why': None}
+
+    def watch():
+        ids = [p.pid]
+        k = 0
+        while p.poll() is None:
+            if k % 20 == 0:  # new processes: once a second
+                ids = tree(p.pid)
+            k += 1
+            seen['peak'] = max(seen['peak'], sum(map(resident, ids)))
+            late = time.time() - t > max(1, seconds)
+            if late or seen['peak'] > LIMIT_MB * 1024:
+                seen['why'] = 'time limit' if late else 'memory limit'
+                for i in tree(p.pid):
+                    try:
+                        os.kill(i, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                return
+            time.sleep(0.05)
+    w = threading.Thread(target=watch)
+    w.start()
+    out, _ = p.communicate()
+    w.join()
+    why = seen['why']
+    if p.returncode and not why and (p.returncode == -signal.SIGKILL or 'excessive memory' in out):
         why = 'memory limit'
-    return out, round(time.time() - t, 1), peak, why or (None if p.returncode == 0 else 'error')
+    return out, round(time.time() - t, 1), seen['peak'] // 1024, why or (None if p.returncode == 0 else 'error')
 
 
 def cause(out):
@@ -67,22 +110,105 @@ def cause(out):
                       (r'not restored', 'saved register not shown restored'), (r'length|region|bytes', 'region content not solved')):
         if re.search(pat, e):
             return text
-    return e[:120]
+    return 'a proof step failed'  # the message may quote the contract, so it stays in the .out file
 
 
 def prove(out_dir, mod, contract_mod, contract, path, seconds=LIMIT_S, refute=None):
     """Write the theorem file for module `mod` (already compiled) and check it. With `refute` it is the negation: '' looks
     for an input at the edges of the types, 'scalars regions' (Lean lists) gives one."""
+    if seconds <= 0:
+        return {'seconds': 0, 'peak_mb': 0, 'label': 'inconclusive', 'cause': 'time limit'}, '', None
     f = pathlib.Path(out_dir) / (mod.replace('.', '/') + ('_meets.lean' if refute is None else '_fails.lean'))
     f.parent.mkdir(parents=True, exist_ok=True)
     f.write_text(theorem(mod, contract_mod, contract) if refute is None else theorem(
         mod, contract_mod, contract, 'fails', '¬ ', f'refute_contract_with {refute}' if refute else 'refute_contract'))
     out, secs, peak, why = lean([f], path, seconds)
     row = {'seconds': secs, 'peak_mb': peak}
-    ax = re.search(r"depends on axioms: \[([^\]]*)\]", out)
-    axioms = [a.strip() for a in ax.group(1).split(',')] if ax else []
-    if why is None and (ax or 'does not depend on any axioms' in out) and set(axioms) <= AXIOMS:
+    axioms = standard(out)
+    if why is None and axioms is not None:
         row.update(label='unconditional' if refute is None else 'contradicted', axioms=axioms)
     else:
         row.update(label='inconclusive', cause=why if why in ('time limit', 'memory limit') else cause(out))
     return row, out, f
+
+
+def standard(out):
+    """The axioms that `#print axioms` lists, or None if there is another one or no list."""
+    ax = re.search(r"depends on axioms: \[([^\]]*)\]", out)
+    axioms = [a.strip() for a in ax.group(1).split(',')] if ax else []
+    return axioms if (ax or 'does not depend on any axioms' in out) and set(axioms) <= AXIOMS else None
+
+
+def callable_text(mod, contract_mod, contract, call=None):
+    """The theorem that some allowed input fits into memory. `call` is (scalars, regions, addresses, sp, return address);
+    without one, Lean looks for an input at the edges of the types."""
+    word = lambda x, n: f'{x:#x}#{n}'
+    if call:
+        scalars, regions, addrs, sp_, ret = call
+        rs = ', '.join('[' + ', '.join(word(b, 8) for b in r) + ']' for r in regions)
+        proof = (f"⟨⟨[{', '.join(word(x, 64) for x in scalars)}], [{rs}]⟩,\n   ⟨[{', '.join(word(a, 32) for a in addrs)}], "
+                 f"{word(sp_, 32)}, {word(ret, 32)}⟩, by decide +kernel, by decide +kernel⟩")
+    else:
+        proof = 'by callable_contract'
+    return f"""import CortexM.{'Machine.Entry' if call else 'Prove.Refute'}
+import {mod}
+import {contract_mod}
+/-! Generated by tools/prove: the theorem about this function is not empty. -/
+namespace {mod}
+open CortexM.Machine
+
+set_option maxRecDepth 100000 in
+theorem callable : Callable image signature {contract} :=
+  {proof}
+
+end {mod}
+#print axioms {mod}.callable
+"""
+
+
+def prove_callable(out_dir, mod, contract_mod, contract, path, seconds, call=None):
+    """Is the theorem about something? Returns whether Lean accepts `callable`, seconds and peak MB."""
+    f = pathlib.Path(out_dir) / (mod.replace('.', '/') + '_callable.lean')
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(callable_text(mod, contract_mod, contract, call))
+    out, secs, peak, why = lean([f], path, seconds)
+    f.with_suffix('.out').write_text(out)
+    return why is None and standard(out) is not None, secs, peak
+
+
+EMPTY = 'proved, but no allowed input is known, so the theorem might be empty'
+
+
+def decide(out_dir, mod, contract_mod, contract, path, seconds=LIMIT_S, call=None, given=None):
+    """The whole procedure for one function within one time limit: the proof and a witness that it is not empty, or else
+    a proof of the opposite. `given` is an input ('scalars regions') on which the code is claimed to fail."""
+    args = out_dir, mod, contract_mod, contract, path
+    if given:
+        row, out, f = prove(*args, seconds, refute=given)
+        return dict(row, input='given'), out, f
+    keep = min(35, seconds // 5)  # for the witness or the search for a counterexample
+    row, out, f = prove(*args, seconds - keep)
+    left = seconds - row['seconds']
+    if row['label'] == 'unconditional':
+        ok, secs, peak = prove_callable(*args, left, call)
+        row['callable'] = ok
+        if not ok:
+            row.update(label='inconclusive', cause=EMPTY)
+    else:
+        row2, out2, f2 = prove(*args, min(left, keep), refute='')
+        secs, peak = row2['seconds'], row2['peak_mb']
+        if row2['label'] == 'contradicted':
+            row, out, f = dict(row2, input='found', seconds=row['seconds'], peak_mb=row['peak_mb']), out2, f2
+    return dict(row, seconds=round(row['seconds'] + secs, 1), peak_mb=max(row['peak_mb'], peak)), out, f
+
+
+def prover():
+    """SHA-256 over everything that a proof depends on besides its inputs, and the commit it is from."""
+    h = hashlib.sha256()
+    files = [ROOT / 'lean-toolchain', ROOT / 'CortexM/CC2Lean.lean', *(ROOT / 'CortexM/Machine').glob('*.lean'), *(ROOT / 'CortexM/Prove').glob('*.lean'),
+             ROOT / 'tools/cohort/importer.py', ROOT / 'tools/prove/core.py']
+    for f in sorted(files):
+        h.update(f.relative_to(ROOT).as_posix().encode() + b'\0' + (f.read_bytes() if f.exists() else b'') + b'\0')
+    git = lambda *a: sp.run(['git', '-C', str(ROOT), *a], capture_output=True, text=True).stdout.strip()
+    dirty = git('status', '--porcelain', '--', 'CortexM', 'tools', 'lean-toolchain')
+    return h.hexdigest(), (git('rev-parse', 'HEAD') or 'unknown') + (' with local changes' if dirty else '')

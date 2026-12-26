@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Measures 2 (exact-byte import) and 3 (reference agreement) on the development cohort.
+"""Measures 2 (exact-byte import) and 3 (reference agreement) on one side of the cohort, the development side unless CC2LEAN_SIDE names another.
 
     CC2LEAN_COHORT=.../cohort/dev-v1 CC2LEAN_SRC=.../src python3 bench/run.py [ID ...]
 
-Builds the images if they are missing or differ from bench/manifest.json, imports each one, compares the Lean bytes
+Builds the images if they are missing or differ from the manifest, imports each one, compares the Lean bytes
 with the ELF again, compiles the module and runs the 200 frozen inputs in Unicorn and in the Lean model."""
 import collections, concurrent.futures as cf, json, os, re, resource, shutil, subprocess as sp, sys, time
 import calls, check_image
@@ -28,7 +28,8 @@ def lean(*cmd, left):
     if resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss > LIMIT_KB:
         raise Failed('memory limit')
     if r.returncode:
-        raise Failed(f'Lean: {(r.stdout + r.stderr).strip()[:300]}')
+        print((r.stdout + r.stderr).strip()[:2000], file=sys.stderr)  # not in the evidence: it may quote a contract
+        raise Failed('Lean refuses a file')
     return r.stdout
 
 
@@ -88,7 +89,7 @@ def one(job):
         # contracts are used as frozen, and are not copied into this repository
         con = GEN / f'Cohort/Contracts/{profile}_{fid}.lean'
         con.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(cohort() / 'contracts/dev' / fid / 'Contract.lean', con)
+        shutil.copyfile(contract_dir(fid) / 'Contract.lean', con)
         lean('lean', '-R', GEN, '-o', con.with_suffix('.olean'), con, left=left())
         cs = [calls.Call(fid, k, c['params'], x) for k, x in enumerate(samples(fid, c['params']))]
         cases = work() / profile / fid / 'cases.txt'
@@ -132,14 +133,16 @@ def one(job):
 
 def main():
     ids = sys.argv[1:]
-    man = json.loads((BENCH / 'manifest.json').read_text())
     want = [f['id'] for f in functions() if not ids or f['id'] in ids]
-    if any(not (e := work() / p / f / 'image.elf').exists() or sha(e) != man['images'][p][f]['elf_sha256'] for p in PROFILES for f in want):
+    if not manifest().exists():  # a side that was never built: this build makes the manifest
+        sp.run([sys.executable, ROOT / 'tools/cohort/build.py', *want])
+    man = json.loads(manifest().read_text())
+    if any(not (e := work() / p / f / 'image.elf').exists() or sha(e) != man['images'][p].get(f, {}).get('elf_sha256') for p in PROFILES for f in want):
         sp.run([sys.executable, ROOT / 'tools/cohort/build.py', *want])
     for p in PROFILES:
         for f in want:
             e = work() / p / f / 'image.elf'
-            if e.exists() and sha(e) != man['images'][p][f]['elf_sha256']:
+            if e.exists() and sha(e) != man['images'][p].get(f, {}).get('elf_sha256'):
                 raise SystemExit(f'{p} {f}: this build is not the one of the manifest')
     sp.run(['lake', 'build', 'replay', 'CC2Lean', 'CortexM.Machine.Entry'], cwd=ROOT, check=True, stdout=sp.DEVNULL)
     res = {p: {} for p in PROFILES}
@@ -156,9 +159,8 @@ def main():
     for p, t in total.items():
         print(f"| {p} | {t['measure2_import']}/{len(want)} | {t['measure3_agree']}/{len(want)} | {t['samples_agree']}/{t['samples']} | {t['contract_holds_on_all_samples']}/{len(want)} | {t['entry_witness']}/{len(want)} |")
     if not ids:
-        (ROOT / 'evidence').mkdir(exist_ok=True)
-        (ROOT / 'evidence/cohort-dev.json').write_text(json.dumps(
-            {'cohort': man['cohort'], 'side': man['side'], 'manifest_sha256': sha(BENCH / 'manifest.json'), 'reference': 'Unicorn 2.1.4',
+        (evidence() / f'cohort-{side()}.json').write_text(json.dumps(
+            {'cohort': man['cohort'], 'side': man['side'], 'manifest_sha256': sha(manifest()), 'reference': 'Unicorn 2.1.4',
              'limits': {'seconds': LIMIT_S, 'memory_kb': LIMIT_KB, 'parallel': 2}, 'totals': total, 'functions': res}, indent=1, sort_keys=True) + '\n')
 
 

@@ -77,6 +77,19 @@ elab "refute_contract" : tactic => do
   let some (vs, rs) ← evalFindI (← mkAppM ``findBad #[img, sig, c, mkNatLit 2000]) | throwError "no counterexample at the edges of the types"
   refuteBy vs rs 2000
 
+/-- The first edge input that the contract intends and that fits into memory. -/
+def findIn (img : Image) (g : Signature) (c : Contract) : Option (List Nat × List (List Nat)) :=
+  ((edges g.params).filter c.pre).findSome? fun i =>
+    if decide (Fits img g i (plainLayout g i)) then some (i.scalars.map (·.toNat), i.regions.map (·.map (·.toNat))) else none
+
+/-- Proof of `Callable ..` by an input at the edge of the types, if there is one. -/
+elab "callable_contract" : tactic => do
+  let_expr Callable img sig c := ← instantiateMVars (← (← getMainGoal).getType) | throwError "not a Callable goal"
+  let some (vs, rs) ← evalFindI (← mkAppM ``findIn #[img, sig, c]) | throwError "no allowed input at the edges of the types"
+  let sg ← Term.exprToSyntax sig
+  evalTactic (← `(tactic| exact ⟨(⟨List.map ofNat64 $(quote vs), List.map ofBytes $(quote rs)⟩ : In),
+    plainLayout $sg ⟨List.map ofNat64 $(quote vs), List.map ofBytes $(quote rs)⟩, by decide +kernel, by decide +kernel⟩))
+
 /-- Proof of `¬ MeetsContract ..` by a given input: scalars, then the bytes of each region. -/
 elab "refute_contract_with " vs:term:max rs:term:max : tactic => do
   let e ← Term.elabTermEnsuringType (← `(some (($vs : List Nat), ($rs : List (List Nat))))) (← mkAppM ``Option #[← mkAppM ``Prod #[← mkAppM ``List #[mkConst ``Nat], ← mkAppM ``List #[← mkAppM ``List #[mkConst ``Nat]]]])

@@ -36,8 +36,8 @@ def limit_note(got):
 
 
 def proof_note(pro, profile):
-    """The limits of the proof run, and how many rows are still from a quicker run (`limit_s` is missing or lower there)."""
-    quick = sum(x.get('limit_s', 0) < LIMITS['seconds'] for x in pro['functions'][profile].values())
+    """The limits of the proof run, and how many rows are still from a quicker run (`limits` is missing or lower there)."""
+    quick = sum(x.get('limits', {}).get('seconds', x.get('limit_s', 0)) < LIMITS['seconds'] for x in pro['functions'][profile].values())
     return limit_note(pro['limits']) or (f'60 seconds or less instead of {LIMITS["seconds"]} for {quick} of the unproved functions' if quick else None)
 
 

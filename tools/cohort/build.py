@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Build the cohort functions as static linked Thumb images: build.py [ID ...]
-Compiler flags are those of the frozen kit (kit/check.py). Writes ELFs to the work folder and bench/manifest.json."""
+Compiler flags are those of the frozen kit (kit/check.py). Writes ELFs to the work folder and the manifest (bench/manifest.json for the development side)."""
 import json, os, pathlib, re, subprocess as sp, sys
 from common import *
 
@@ -31,7 +31,7 @@ def cflags(f, c, d):
 
 def build(f, profile):
     fid, target = f['id'], PROFILES[profile]
-    d, c, out = cohort() / 'contracts/dev' / fid, contract(fid), work() / profile / fid
+    d, c, out = contract_dir(fid), contract(fid), work() / profile / fid
     out.mkdir(parents=True, exist_ok=True)
     sym, elf = f'cc2lean_{fid}', out / 'image.elf'
     elf.unlink(missing_ok=True)
@@ -63,12 +63,12 @@ def build(f, profile):
 
 def main():
     ids = sys.argv[1:]
-    man = {'cohort': 'cc2lean-shared-v1', 'side': 'dev',
+    man = {'cohort': listing()['cohort'], 'side': side(),
            'tools': {'clang': run([CLANG, '--version']).split('\n')[0], 'lld': run([LLD, '--version']).strip(),
                      'rustc': run(['rustc', '-V']).strip()},
            'support_sha256': sha(cohort() / 'kit/support/support.c'), 'layout_sha256': sha(BENCH / 'image.ld'),
            'runtime_sha256': {p: sha(runtime(t)) for p, t in PROFILES.items()},
-           'projects': {n: {'url': p['url'], 'commit': p['commit']} for n, p in json.loads((cohort() / 'dev.json').read_text())['projects'].items()},
+           'projects': {n: {'url': p['url'], 'commit': p['commit']} for n, p in listing()['projects'].items()},
            'images': {p: {} for p in PROFILES}}
     bad = 0
     for p in PROFILES:
@@ -83,8 +83,8 @@ def main():
                 print(p, f['id'], 'FAILED', e)
     for p in PROFILES:
         print(p, sum('elf_sha256' in x for x in man['images'][p].values()), 'of', len(man['images'][p]), 'built')
-    if not ids:
-        (BENCH / 'manifest.json').write_text(json.dumps(man, indent=1, sort_keys=True) + '\n')
+    if not ids or not manifest().exists():
+        manifest().write_text(json.dumps(man, indent=1, sort_keys=True) + '\n')
     sys.exit(bool(bad))
 
 
