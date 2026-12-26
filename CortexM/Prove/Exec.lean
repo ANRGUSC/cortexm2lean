@@ -43,6 +43,8 @@ structure ES where
   steps : Nat := 0
   paths : Nat := 0
   omegas : Nat := 0
+  /-- how often facts that link inputs to others did not settle a condition -/
+  dull : Std.HashMap UInt64 Nat := {}
   /-- statements about whole words that are proved, or not (`none`) -/
   words : Std.HashMap Expr (Option Expr) := {}
   nat : Std.HashMap FVarId (Expr × Array FVarId) := {}

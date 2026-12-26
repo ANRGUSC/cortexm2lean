@@ -73,6 +73,8 @@ def eqRhs (h : Expr) : MetaM Expr := do
 def tStep? (e : Expr) : MetaM (Option Expr) := do
   let r ← whnfCore e
   if r != e then return some r
+  if let .const n _ := e.getAppFn then
+    if [`BitVec, `Nat, `Int].contains n.getPrefix && n != ``Nat.repeat then return none
   let some r ← unfoldDefinition? e | return none
   let r := (← whnfCore r)
   if r == e then return none else return some r

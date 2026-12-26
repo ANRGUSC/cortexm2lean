@@ -44,6 +44,7 @@ theorem len_cons {α} {l : List α} {B : List Byte} (h : l.length = (B :: bss).l
   cases l with
   | nil => simp at h
   | cons a l => exact ⟨a, l, rfl, by simpa using h⟩
+theorem not_not_mp {p : Prop} (h : ¬ ¬ p) : p := Classical.not_not.1 h
 theorem list_nil {l : List Byte} (h : l.length = 0) : l = [] := List.length_eq_zero_iff.1 h
 theorem list_cons {l : List Byte} {n : Nat} (h : l.length = n + 1) : ∃ a l', l = a :: l' ∧ l'.length = n := by
   cases l with
@@ -177,8 +178,13 @@ elab "cm_pre" : tactic => do
       evalTactic (← `(tactic| cm_facts))
 
 /-- Use a new fact: substitute a variable, or rewrite the state with it. `none` if it settles the goal. -/
-def absorb (g : MVarId) (h : FVarId) : X (Option MVarId) := g.withContext do
+partial def absorb (g : MVarId) (h : FVarId) : X (Option MVarId) := g.withContext do
   let P ← instantiateMVars (← h.getType)
+  if let some p := (P.not?).bind (·.not?) then
+    if let some h' ← observing? (m := MetaM) (mkAppM ``not_not_mp #[mkFVar h]) then
+      let (h', g') ← (← g.assert `h p h').intro1P
+      let g' ← try g'.clear h catch _ => pure g'
+      return ← absorb g' h'
   if let some (_, a, b) := P.eq? then
     if (a.isFVar && !b.containsFVar a.fvarId!) || (b.isFVar && !a.containsFVar b.fvarId!) then
       if let some g ← (observing? (m := MetaM) (subst g h) : MetaM _) then return ← renorm g none
@@ -291,7 +297,12 @@ def runAll (g : MVarId) : X (Array MVarId) := do
           | some wt => splitFor g wt
         match new? with
         | some new => todo := todo ++ new.reverse
-        | none => throwError "at {w.pc}: {msg}\n{← ppGoal g}"
+        | none =>
+          -- a path that is not possible
+          let (h?, _) ← g.withContext ((omegaProve (mkConst ``False)).run #[])
+          match h? with
+          | some h => g.withContext do g.assign (← mkFalseElim (← g.getType) h)
+          | none => throwError "at {w.pc}: {msg}\n{← ppGoal g}"
   return out
 
 elab "cm_run" : tactic => do
@@ -695,28 +706,14 @@ where
   truth (g : MVarId) : X Bool := g.withContext do
     let ty ← instantiateMVars (← g.getType)
     let mut hyps := #[]
-    let mut small : Std.HashMap Expr Nat := {}
+    let small ← smallBounds
     for d in ← getLCtx do
       if d.isImplementationDetail then continue
       let t ← instantiateMVars d.type
       unless ← isProp t do continue
       if t.isAppOf ``Env.Ok || t.isForall && !t.isArrow then continue
       hyps := hyps.push d.toExpr
-      -- bounds that the facts state
-      let bound? : Option (Expr × Nat) := match t.getAppFnArgs with
-        | (``LT.lt, #[_, _, a, b]) => (numLit? b).map (a, · - 1)
-        | (``LE.le, #[_, _, a, b]) => (numLit? b).map (a, ·)
-        | _ => none
-      if let some (a, n) := bound? then
-        let x := if a.isAppOfArity ``BitVec.toNat 2 then a.appArg! else a
-        let k := if n == 0 then 1 else n.log2 + 1
-        small := small.insert x (min k (small.getD x 1000))
-    let ctx ← read
-    let s ← get
-    let narrow (e : Expr) : MetaM (Option (Nat × Expr)) := do
-      let some k := small[e.appArg!]? | return none
-      let ((some h, _), _) ← (((omegaProve (← mkAppM ``LT.lt #[e, mkNatLit (2 ^ k)])).run #[]).run ctx).run s | return none
-      return some (k, ← mkExpectedTypeHint h (← mkAppM ``LT.lt #[e, ← mkAppM ``HPow.hPow #[mkNatLit 2, mkNatLit k]]))
+    let narrow := boundOf small
     let h? ← truthProve ty hyps narrow
     let h? ← if h?.isSome then pure h? else do
       -- a few bits too many

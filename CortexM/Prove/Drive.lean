@@ -1,5 +1,6 @@
 import CortexM.Prove.Exec
 import CortexM.Prove.Floor
+import CortexM.Prove.TruthTac
 /-! The main loop of the symbolic executor. -/
 namespace CortexM.Prove
 open Lean Meta Elab Tactic CortexM.Machine
@@ -361,7 +362,7 @@ def omegaProve (p : Expr) : Y (Option Expr) := do
       match q.proof? with | some e => mkEqMP e h | none => pure h
     if !quots.isEmpty then
       let more ← iteFacts (← quots.mapM fun f => do instantiateMVars (← inferType f))
-      if let some r ← core (more ++ quots ++ fs) p then return some r
+      if let some r ← core (more ++ quots ++ fs) p 200000 then return some r
     let (inv, prods) ← inverseFacts raw
     let inv ← inv.mapM (asNat ·)
     fs := inv ++ fs
@@ -537,6 +538,71 @@ partial def condProp (c : Cond) (f : Expr) : X (Expr × Expr) := do
 
 inductive Decision | yes (h : Expr) | no (h : Expr) | open_
 
+/-- Bounds `x < 2 ^ k` that the facts state directly. -/
+def smallBounds : MetaM (Std.HashMap Expr Nat) := do
+  let mut small : Std.HashMap Expr Nat := {}
+  let num (e : Expr) : Option Nat := e.nat? <|> e.rawNatLit? <|> wordLit? e
+  for d in ← getLCtx do
+    if d.isImplementationDetail then continue
+    let t ← instantiateMVars d.type
+    let bound? : Option (Expr × Nat) := match t.getAppFnArgs with
+      | (``LT.lt, #[_, _, a, b]) => (num b).map (a, · - 1)
+      | (``LE.le, #[_, _, a, b]) => (num b).map (a, ·)
+      | _ => none
+    if let some (a, n) := bound? then
+      let x := if a.isAppOfArity ``BitVec.toNat 2 then a.appArg! else a
+      let k := if n == 0 then 1 else n.log2 + 1
+      small := small.insert x (min k (small.getD x 1000))
+  return small
+
+/-- The proof of a bound that a fact states. -/
+def boundOf (small : Std.HashMap Expr Nat) (e : Expr) : MetaM (Option (Nat × Expr)) := do
+  let some k := small[e.appArg!]? | return none
+  let lt ← mkAppM ``LT.lt #[e, ← mkAppM ``HPow.hPow #[mkNatLit 2, mkNatLit k]]
+  for d in ← getLCtx do
+    if d.isImplementationDetail then continue
+    unless d.type.isAppOf ``LT.lt || d.type.isAppOf ``LE.le do continue
+    unless d.type.containsFVar e.appArg!.fvarId! do continue
+    let n ← mkFreshExprMVar (← mkArrow d.type (← mkAppM ``LT.lt #[e, mkNatLit (2 ^ k)]))
+    let ok ← (try
+      let known := (← getLCtx).getFVarIds
+      let (_, g) ← n.mvarId!.intro1
+      let g? ← g.withContext g.falseOrByContra
+      if let some g := g? then
+        let new ← g.withContext do return (← getLCtx).foldl (init := []) fun l d' => if known.contains d'.fvarId then l else d'.toExpr :: l
+        g.withContext do Omega.omega new g {}
+      return true
+    catch _ => return false : MetaM Bool)
+    if ok then return some (k, ← mkExpectedTypeHint (mkApp (← instantiateMVars n) d.toExpr) lt)
+  return none
+
+/-- `decideP` by the truth table, for a condition on few input bits. `open_` if all facts about these inputs were used. -/
+def decideTT (P : Expr) : MetaM (Option (Decision × Option UInt64)) := do
+  let vs := (collectFVars {} P).fvarSet
+  if vs.isEmpty then return none
+  let small ← smallBounds
+  let mut bits := 0
+  for v in vs do
+    let ty ← whnfR (← v.getType)
+    let_expr BitVec w := ty | return none
+    let some w := w.nat? | return none
+    bits := bits + min w (small.getD (mkFVar v) 1000)
+  if bits > 14 then return none
+  let mut hyps := #[]
+  let mut all := true
+  let mut rest : UInt64 := 7
+  for d in ← getLCtx do
+    if d.isImplementationDetail then continue
+    unless ← isProp d.type do continue
+    let ws := (collectFVars {} (← instantiateMVars d.type)).fvarIds
+    if ws.isEmpty then continue
+    if ws.all vs.contains then hyps := hyps.push d.toExpr
+    else if ws.any vs.contains then all := false; rest := mixHash rest (hash d.type)
+  let narrow := boundOf small
+  if let some h ← truthProve (mkNot P) hyps narrow 14 then return some (.no (← mkEqFalse h), none)
+  if let some h ← truthProve P hyps narrow 14 then return some (.yes (← mkEqTrue h), none)
+  return some (.open_, if all then none else some (vs.toList.foldl (fun h v => mixHash h (hash v)) rest))
+
 /-- Is `P` settled by the context? The proof is of `P = True` or `P = False`. -/
 def decideP (P : Expr) : Y Decision := do
   if P.isConstOf ``True then return .yes (← mkEqRefl P)
@@ -547,8 +613,14 @@ def decideP (P : Expr) : Y Decision := do
     if d.isImplementationDetail then continue
     if d.type == P then return .yes (← mkEqTrue d.toExpr)
     if d.type == np then return .no (← mkEqFalse d.toExpr)
+  let mut key : Option UInt64 := none
+  if let some (r, k) ← decideTT P then
+    let some k := k | return r
+    if (← getThe ES).dull.getD k 0 ≥ 3 then return r
+    key := some k
   if let some h ← omegaProve np then return .no (← mkEqFalse h)
   if let some h ← omegaProve P then return .yes (← mkEqTrue h)
+  if let some k := key then modifyThe ES fun s => { s with dull := s.dull.insert k (s.dull.getD k 0 + 1) }
   return .open_
 
 def evalPc (e : Expr) : Expr :=
@@ -846,6 +918,7 @@ def exProof (hE : Expr) (w : WPv) (i : Instr) (len : Nat) : Y Expr := do
   | .bfc rd lsb wd => rule ``EX.bfc w [ln, (`rd, toExpr rd), (`lsb, toExpr lsb), (`w, toExpr wd)]
   | .bl d => rule ``EX.bl w [ln, (`d, toExpr d)]
   | .b c d =>
+    if c matches .al && d == (0xFFFFFFFC : Word) then throwError "endless loop"
     let (P, h) ← condProp c w.f
     let nm := [ln, (`c, toExpr c), (`d, toExpr d)]
     cond ``EX.bT ``EX.bF ``EX.bS nm P h
