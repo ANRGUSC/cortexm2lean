@@ -157,11 +157,16 @@ the priorities in `Config.prio`, which are group priorities and stay fixed durin
 the frame. Not modelled: tail-chaining, late arrival, lazy stacking, an interrupted LDM or STM, the entry of fault
 handlers (a fault ends the run), and NONBASETHRDENA.
 
+- **SVC:** `enterException cfg 11` ignores priorities. On hardware an SVC that can't be taken at the current priority becomes a HardFault. That is not modelled.
+- **Nested return:** the model checks the stacked IPSR when it returns to a handler, and faults if it doesn't fit. This may be stricter than the architecture
+  manual. It can only turn a run into a fault, so no proof gains from it.
+
 ## Rejected
 - Encodings: UNDEFINED, UNPREDICTABLE, reserved hints, other groups (DSP, coprocessor, PLDW). Also a 16-bit STM whose written-back base is in the list but not lowest, because it stores an UNKNOWN value.
 - States: a branch in an IT block that is not last, IT, CBZ or CPS in an IT block, a load of the PC from an address that is not a multiple of 4, LDRD (literal) at such an address, STREX to another address or size than the open LDREX.
 
 ## Choices
+- UDF in an IT block whose condition fails is a NOP, like any other instruction there.
 - Hints and barriers do nothing. WFI and WFE finish at once.
 - SP keeps bits 1:0 clear. 16-bit stack adjustments, PUSH and POP rely on SP being aligned in the start state.
 - R0-R3 and R12 keep their values at exception entry. The architecture leaves them UNKNOWN.

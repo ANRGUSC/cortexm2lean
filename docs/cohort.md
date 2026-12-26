@@ -54,3 +54,10 @@ function (`Callable`) shows that its theorem is not empty.
 **Assumed, not proved:** the regions and the stack are ordinary RAM, division by zero gives 0 and unaligned word access is
 allowed on ARMv7-M (both as after reset), no interrupt changes the call's memory, and the model matches the processor. A function may
 change its image's writable data, such as the kit's allocator arena, so each theorem is about a first call.
+
+Four more points to know when you read a theorem:
+
+- **Stack:** every claim assumes 8192 bytes of free stack below SP. The number is part of the signature.
+- **Empty regions:** a pointer to a region of length 0 is assumed to be non-null, like any other. A caller that passes a null pointer with length 0 is not covered.
+- **Read-only regions:** a function may write to one if it restores the bytes before it returns. The theorem speaks about the state at the return.
+- **Structs passed by value** can't be stated in a signature. Pointers to structs are regions of bytes.
