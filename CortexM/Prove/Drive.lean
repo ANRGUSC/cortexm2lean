@@ -925,7 +925,7 @@ def boundOf (small : Std.HashMap Expr Nat) (e : Expr) : MetaM (Option (Nat × Ex
   for d in ← getLCtx do
     if d.isImplementationDetail then continue
     unless d.type.isAppOf ``LT.lt || d.type.isAppOf ``LE.le do continue
-    unless d.type.containsFVar e.appArg!.fvarId! do continue
+    unless (d.type.find? (· == e.appArg!)).isSome do continue
     let n ← mkFreshExprMVar (← mkArrow d.type (← mkAppM ``LT.lt #[e, mkNatLit (2 ^ k)]))
     let ok ← (try
       let known := (← getLCtx).getFVarIds
