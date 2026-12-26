@@ -6,7 +6,7 @@ address constants. Data objects named by reached code are followed through the p
 An indirect call may go to any function whose address is taken in reached code or data, so all of those are
 included. If no address is taken, such a call has no possible target in the image: it is reported as dead, and
 running it would be a fault at the first fetch. Anything that cannot be settled this way raises Refused with its cause."""
-import bisect, collections, json, pathlib, struct, sys
+import bisect, collections, io, json, pathlib, struct, sys
 import capstone
 from capstone import arm
 from elftools.elf.elffile import ELFFile
@@ -39,7 +39,7 @@ class Image:
     def __init__(self, path, profile):
         self.path, self.profile, self.forms = pathlib.Path(path), profile, Forms(profile)
         self.raw = self.path.read_bytes()
-        e = ELFFile(open(self.path, 'rb'))
+        e = ELFFile(io.BytesIO(self.raw))
         if e['e_machine'] != 'EM_ARM' or e['e_type'] != 'ET_EXEC' or not e.little_endian:
             raise Refused('format', 'not a static little-endian ARM executable')
         if not e['e_entry'] & 1:

@@ -64,6 +64,13 @@ def slots : List Param → Nat → Nat
 /-- Bytes of arguments on the stack. -/
 def Signature.argBytes (g : Signature) : Nat := 4 * (slots g.params 0 - 4)
 
+/-- `f(u32, u64, u8, region)`: the pair skips r1, the byte goes to the stack, and so does the rest. -/
+example : place [.int 4 false, .int 8 false, .int 1 false, .region true] [1, 0x300000002, 4] [5] 0 =
+    [(0, 1), (2, 2), (3, 3), (4, 4), (5, 5)] := by decide
+/-- `f(u32, u32, u32, i64, u32, i8)`: the pair does not fit in r3 and nothing goes back there. -/
+example : place [.int 4 false, .int 4 false, .int 4 false, .int 8 true, .int 4 false, .int 1 true] [1, 2, 3, 4, 5, 0xff] [] 0 =
+    [(0, 1), (1, 2), (2, 3), (4, 4), (5, 0), (6, 5), (7, 0xffffffff)] := by decide
+
 /-! ### Addresses chosen by the caller -/
 
 structure Layout where

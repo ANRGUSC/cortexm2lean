@@ -5,12 +5,13 @@
 
 Builds the images if they are missing or differ from bench/manifest.json, imports each one, compares the Lean bytes
 with the ELF again, compiles the module and runs the 200 frozen inputs in Unicorn and in the Lean model."""
-import collections, concurrent.futures as cf, json, os, resource, shutil, subprocess as sp, sys, time
+import collections, concurrent.futures as cf, json, os, re, resource, shutil, subprocess as sp, sys, time
 import calls, check_image
 from common import *
 from importer import Image, Refused, lean_module
 
 LIMIT_S, LIMIT_KB = 300, 6 * 1024 * 1024
+AXIOMS = {'propext', 'Classical.choice', 'Quot.sound'}
 GEN = work() / 'lean'
 
 
@@ -42,6 +43,21 @@ def case_line(c):
     j = lambda xs: ','.join(xs) or '-'
     return ' '.join([j(f'{r:x}' for r in c.before[:13]), f'{c.nzcv:x}', f'{c.sp:x}', f'{calls.RET:x}', j(f'{x:x}' for x in c.scalars),
                      j(f'{a:x}' for a in c.addr), j(bytes(r).hex() or '.' for r in c.regions)])
+
+
+def witness(mod, con, fid, c):
+    """A kernel-checked proof that the entry conditions can be met, for one frozen input."""
+    word = lambda x, n: f'{x:#x}#{n}'
+    regions = ', '.join('[' + ', '.join(word(b, 8) for b in r) + ']' for r in c.regions)
+    return f"""import CortexM.Machine.Entry
+import {mod}
+import {con}
+open CortexM.Machine {mod}
+theorem callable : Callable image signature {fid}.contract :=
+  ⟨⟨[{', '.join(word(x, 64) for x in c.scalars)}], [{regions}]⟩,
+   ⟨[{', '.join(word(a, 32) for a in c.addr)}], {word(c.sp, 32)}, {word(calls.RET, 32)}⟩, by decide +kernel, by decide +kernel⟩
+#print axioms callable
+"""
 
 
 def one(job):
@@ -80,6 +96,12 @@ def one(job):
         out = lean(ROOT / '.lake/build/bin/replay', mod, f'Cohort.Contracts.{profile}_{fid}', f'{fid}.contract', cases, left=left()).split('\n')[:-1]
         if len(out) != len(cs):
             raise Failed(f'replay: {out[-1][:200] if out else "no output"}')
+        wit = src.with_name(f'{fid}_callable.lean')
+        wit.write_text(witness(mod, f'Cohort.Contracts.{profile}_{fid}', fid, min(cs, key=lambda c: sum(map(len, c.regions)))))
+        axioms = lean('lean', '-R', GEN, wit, left=left()).strip()
+        if not axioms.endswith('does not depend on any axioms') and set(re.findall(r'[\w.]+', axioms.split('axioms:')[-1])) - AXIOMS:
+            raise Failed(f'entry witness: {axioms[:200]}')
+        row['entry_witness'] = True
         ref = calls.Reference(profile, im.segs, s['ranges'], im.entry)
         why = collections.Counter()
         for x, l in zip(cs, out):
@@ -119,7 +141,7 @@ def main():
             e = work() / p / f / 'image.elf'
             if e.exists() and sha(e) != man['images'][p][f]['elf_sha256']:
                 raise SystemExit(f'{p} {f}: this build is not the one of the manifest')
-    sp.run(['lake', 'build', 'replay', 'CC2Lean'], cwd=ROOT, check=True, stdout=sp.DEVNULL)
+    sp.run(['lake', 'build', 'replay', 'CC2Lean', 'CortexM.Machine.Entry'], cwd=ROOT, check=True, stdout=sp.DEVNULL)
     res = {p: {} for p in PROFILES}
     with cf.ProcessPoolExecutor(2, max_tasks_per_child=1) as ex:
         for p, f, row in ex.map(one, [(p, f) for p in PROFILES for f in want]):
@@ -128,10 +150,11 @@ def main():
                   row.get('causes', ''), flush=True)
     total = {p: {'functions': len(want), 'measure2_import': sum(r['import'] for r in rs.values()), 'measure3_agree': sum(r['agree'] == 200 for r in rs.values()),
                  'samples_agree': sum(r['agree'] for r in rs.values()), 'contract_holds_on_all_samples': sum(r['post'] == 200 for r in rs.values()),
+                 'entry_witness': sum(r.get('entry_witness', False) for r in rs.values()),
                  'samples': 200 * len(want)} for p, rs in res.items()}
-    print('\n| Profile | Import (measure 2) | Agreement (measure 3) | Samples that agree | Contract holds on all samples |\n|---|---|---|---|---|')
+    print('\n| Profile | Import (measure 2) | Agreement (measure 3) | Samples that agree | Contract holds on all samples | Entry witness |\n|---|---|---|---|---|---|')
     for p, t in total.items():
-        print(f"| {p} | {t['measure2_import']}/{len(want)} | {t['measure3_agree']}/{len(want)} | {t['samples_agree']}/{t['samples']} | {t['contract_holds_on_all_samples']}/{len(want)} |")
+        print(f"| {p} | {t['measure2_import']}/{len(want)} | {t['measure3_agree']}/{len(want)} | {t['samples_agree']}/{t['samples']} | {t['contract_holds_on_all_samples']}/{len(want)} | {t['entry_witness']}/{len(want)} |")
     if not ids:
         (ROOT / 'evidence').mkdir(exist_ok=True)
         (ROOT / 'evidence/cohort-dev.json').write_text(json.dumps(

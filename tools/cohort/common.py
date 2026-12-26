@@ -60,4 +60,5 @@ def samples(fid: str, params: list) -> list:
 
 
 def profiles_dir() -> pathlib.Path:
-    return pathlib.Path(os.environ.get('CC2LEAN_PROFILES', cohort().parent / 'dev-programs-v1/profiles'))
+    """The frozen instruction lists, vendored for the model's own tests."""
+    return pathlib.Path(os.environ.get('CC2LEAN_PROFILES', ROOT / 'tests/machine/profiles'))
