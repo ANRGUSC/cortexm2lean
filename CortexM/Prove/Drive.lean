@@ -359,6 +359,43 @@ def powFacts (ps : List Expr) (le : Expr → MetaM (Option Expr)) : MetaM (List 
       todo := todo ++ e.getAppArgs
   return out
 
+def leE (a b : Expr) : Expr := mkApp4 (mkConst ``LE.le [0]) (mkConst ``Nat) (mkConst ``instLENat) a b
+theorem or_one_cases {w : Nat} (x : BitVec w) (y : BitVec w) (h : y.toNat = 1) : x.toNat ≤ (x ||| y).toNat ∧ (x ||| y).toNat ≤ x.toNat + 1 := by
+  rw [BitVec.toNat_or, h]
+  have h1 : (x.toNat ||| 1) / 2 = x.toNat / 2 := by
+    apply Nat.eq_of_testBit_eq; intro i
+    rw [Nat.testBit_div_two, Nat.testBit_div_two, Nat.testBit_or]; simp [Nat.testBit_succ]
+  have h2 : (x.toNat ||| 1) % 2 = 1 := by
+    have : (x.toNat ||| 1).testBit 0 = true := by rw [Nat.testBit_or]; simp
+    rw [Nat.testBit_zero] at this; exact of_decide_eq_true this
+  clear h
+  generalize x.toNat ||| 1 = z at *; generalize x.toNat = u at *
+  omega
+
+/-- Leading zeros of words that occur in `ps`, in steps of a byte. -/
+def clzFacts (ps : List Expr) : MetaM (List Expr) := do
+  let mut seen : Std.HashSet Expr := {}
+  let mut out := []
+  let mut todo := ps.toArray
+  while !todo.isEmpty do
+    let e := todo.back!; todo := todo.pop
+    if seen.contains e then continue
+    seen := seen.insert e
+    if let .app .. := e then
+      if e.isAppOfArity ``BitVec.clz 2 && !e.hasLooseBVars && e.appFn!.appArg!.nat? == some 32 then
+        let x := e.appArg!
+        for k in [1, 8, 16, 24, 32] do
+          let p := 2 ^ (32 - k)
+          let xn ← mkAppM ``BitVec.toNat #[x]; let cn ← mkAppM ``BitVec.toNat #[e]
+          let h := mkApp3 (mkConst ``clz_cases) x (mkNatLit k) (← leDec k 32)
+          out := mkExpectedPropHint h (mkOr (mkAnd (← mkAppM ``LT.lt #[xn, mkNatLit p]) (leE (mkNatLit k) cn)) (mkAnd (leE (mkNatLit p) xn) (← mkAppM ``LT.lt #[cn, mkNatLit k]))) :: out
+        if let (``HOr.hOr, #[_, _, _, _, a, b]) := x.getAppFnArgs then
+          if wordLit? b == some 1 then out := (← mkAppM ``or_one_cases #[a, b, ← mkExpectedTypeHint (← mkEqRefl (mkNatLit 1)) (← mkEq (← mkAppM ``BitVec.toNat #[b]) (mkNatLit 1))]) :: out
+          else if wordLit? a == some 1 then
+            pure ()
+      todo := todo ++ e.getAppArgs
+  return out
+
 /-- Linear arithmetic with all facts of the context. Words are read as numbers. -/
 def omegaProve (p : Expr) : Y (Option Expr) := do
   modifyThe ES fun s => { s with omegas := s.omegas + 1 }
@@ -450,6 +487,9 @@ def omegaProve (p : Expr) : Y (Option Expr) := do
     let asNat (h : Expr) : MetaM Expr := do
       let (q, _) ← simp (← inferType h) c procs
       match q.proof? with | some e => mkEqMP e h | none => pure h
+    let clz ← (← clzFacts raw).mapM (asNat ·)
+    if !clz.isEmpty then
+      if let some r ← core (clz ++ fs) p 200000 then return some r
     let quots ← quotFacts raw fun p => core fs0 p
     let quots ← quots.mapM fun h => do
       let (q, _) ← simp (← inferType h) c procs
@@ -644,7 +684,6 @@ partial def condProp (c : Cond) (f : Expr) : X (Expr × Expr) := do
 
 inductive Decision | yes (h : Expr) | no (h : Expr) | open_
 
-def leE (a b : Expr) : Expr := mkApp4 (mkConst ``LE.le [0]) (mkConst ``Nat) (mkConst ``instLENat) a b
 /-- Inverse of an odd number modulo `2 ^ 32`. -/
 def inv32 (m : Nat) : Nat := (List.range 5).foldl (fun x _ => x * (2 ^ 33 + 2 - m * x % 2 ^ 32) % 2 ^ 32) m
 

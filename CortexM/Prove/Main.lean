@@ -385,6 +385,22 @@ def splitFor (g : MVarId) (wt : Want) : X (Option (Array MVarId)) := g.withConte
       g := (← (← g.assert `hbnd (leE (mkNatLit best.1) x) best.2).intro1P).2
     return some #[g]
 
+/-- Words in the exponents of the facts: `omega` can't use such a fact before they are known. -/
+def exponents : MetaM (Array Expr) := do
+  let mut out := #[]
+  for d in ← getLCtx do
+    if d.isImplementationDetail || !(← isProp d.type) then continue
+    let ty ← instantiateMVars d.type
+    let mut todo := #[ty]
+    let mut n := 0
+    while !todo.isEmpty && n < 2000 do
+      let e := todo.back!; todo := todo.pop; n := n + 1
+      if let .app .. := e then
+        if e.isAppOfArity ``HPow.hPow 6 && !e.hasLooseBVars then
+          for x in ← smallVars e.appArg! do unless out.contains x do out := out.push x
+        todo := todo ++ e.getAppArgs
+  return out
+
 /-- Prove a goal as a theorem of its own. What was built on the way is given back to the memory, and the kernel starts with
 empty caches. -/
 def isolated (g : MVarId) (act : MVarId → X Unit) : X Unit := do
@@ -440,7 +456,9 @@ partial def runAll (finish : MVarId → X Unit) (g : MVarId) : X Unit := do
           match h? with
           | some h => g.withContext do g.assign (← mkFalseElim (← g.getType) h)
                       return
-          | none => throwError "at {w.pc}: {msg}\n{← ppGoal g}"
+          | none =>
+            let some new ← splitFor g (.vars (← g.withContext exponents)) | throwError "at {w.pc}: {msg}\n{← ppGoal g}"
+            pure new
     if let #[g] := new then runAll finish g
     else for g in new do isolated g (runAll finish)
 
@@ -799,7 +817,7 @@ where
 
 /-- Close a goal about values. -/
 partial def solveValue (g : MVarId) (depth : Nat := 0) : X Unit := do
-  cmLog fun _ => return s!"{← IO.monoMsNow} value {depth} {((toString (← ppExpr (← instantiateMVars (← g.getType)))).replace "\n" " ").take 1600}"
+  cmLog fun _ => return s!"{← IO.monoMsNow} value {depth} {((toString (← ppExpr (← instantiateMVars (← g.getType)))).replace "\n" " ").take 160}"
   let g ← (do let (_, g) ← g.intros; return g : MetaM MVarId)
   let ty0 ← instantiateMVars (← g.getType)
   let some g ← (if ty0.isAppOf ``And || (ty0.find? fun e => e.isAppOf ``mout).isSome then pure (some g) else prepare g) | return
