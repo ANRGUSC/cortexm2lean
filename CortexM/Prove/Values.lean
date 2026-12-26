@@ -4,6 +4,12 @@ import CortexM.Prove.Rules
 import Std.Data.HashMap
 /-! Rewrites for values of registers and conditions, and the simproc for sums. -/
 namespace CortexM.Prove
+
+/-- Debug output, to the file that `CMLOG` names. -/
+def cmLog (s : Unit → Lean.MetaM String) : Lean.MetaM Unit := do
+  if let some f := ← IO.getEnv "CMLOG" then
+    let h ← IO.FS.Handle.mk f .append
+    h.putStrLn (← s ()); h.flush
 open CortexM.Machine
 
 theorem WP.cast {E G r pc f it C Q r' f' C'} (hr : r = r') (hf : f = f') (hC : C = C')
@@ -588,6 +594,53 @@ simproc_decl msbLit (BitVec.msb _) := fun e => do
   let r : Bool := v.toNat ≥ 2 ^ (n - 1) && n > 0
   return .done { expr := toExpr r, proof? := mkApp2 (mkConst ``Eq.refl [1]) (mkConst ``Bool) (toExpr r) }
 
+/-- The mask of a bit field with literal bounds. -/
+simproc_decl maskLit (fieldMask _ _) := fun e => do
+  if e.hasFVar || e.hasMVar then return .continue
+  match Kernel.whnf (← getEnv) {} (mkApp2 (mkConst ``BitVec.toNat) (mkNatLit 32) e) with
+  | .ok r =>
+    let some n := r.rawNatLit? <|> r.nat? | return .continue
+    let v := wordLit n
+    return .done { expr := v, proof? := some (← mkExpectedTypeHint (← mkEqRefl v) (← mkEq e v)) }
+  | .error _ => return .continue
+
+theorem and_lits {w : Nat} (x a b c : BitVec w) (h : a &&& b = c) : x &&& a &&& b = x &&& c := by rw [BitVec.and_assoc, h]
+/-- Two masks are one. -/
+simproc_decl andMasks (_ &&& _ &&& _) := fun e => do
+  let_expr HAnd.hAnd _ _ _ _ xa b := e | return .continue
+  let_expr HAnd.hAnd _ _ _ _ x a := xa | return .continue
+  unless (← inferType x).isAppOf ``BitVec || (← whnfR (← inferType x)).isAppOf ``BitVec do return .continue
+  let some ⟨w, v⟩ ← getBitVecValue? b | return .continue
+  let some ⟨_, u⟩ ← getBitVecValue? a | return .continue
+  let c := mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit w) (mkNatLit (u.toNat &&& v.toNat))
+  let h ← mkExpectedTypeHint (← mkEqRefl c) (← mkEq (← mkAppM ``HAnd.hAnd #[a, b]) c)
+  return .visit { expr := ← mkAppM ``HAnd.hAnd #[x, c], proof? := some (← mkAppM ``and_lits #[x, a, b, c, h]) }
+
+theorem or_mask {w : Nat} (x a b : BitVec w) (h : a &&& b = 0#w) : (x ||| a) &&& b = x &&& b := by
+  apply BitVec.eq_of_getLsbD_eq; intro i hi
+  have h := congrArg (·.getLsbD i) h
+  simp only [BitVec.getLsbD_and, BitVec.getLsbD_or, BitVec.getLsbD_zero] at h ⊢
+  generalize x.getLsbD i = p at *; generalize a.getLsbD i = q at *; generalize b.getLsbD i = r at *
+  revert h; cases p <;> cases q <;> cases r <;> decide
+/-- Bits set outside a mask. -/
+simproc_decl orMask ((_ ||| _) &&& _) := fun e => do
+  let_expr HAnd.hAnd _ _ _ _ xa b := e | return .continue
+  let_expr HOr.hOr _ _ _ _ x a := xa | return .continue
+  unless (← whnfR (← inferType x)).isAppOf ``BitVec do return .continue
+  let some ⟨w, v⟩ ← getBitVecValue? b | return .continue
+  let some ⟨_, u⟩ ← getBitVecValue? a | return .continue
+  unless u.toNat &&& v.toNat == 0 do return .continue
+  let z := mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit w) (mkNatLit 0)
+  let h ← mkExpectedTypeHint (← mkEqRefl z) (← mkEq (← mkAppM ``HAnd.hAnd #[a, b]) z)
+  return .visit { expr := ← mkAppM ``HAnd.hAnd #[x, b], proof? := some (← mkAppM ``or_mask #[x, a, b, h]) }
+
+/-- A mask on the left goes to the right. -/
+simproc_decl maskRight (_ &&& _) := fun e => do
+  let_expr HAnd.hAnd _ _ _ _ a x := e | return .continue
+  unless (← whnfR (← inferType x)).isAppOf ``BitVec do return .continue
+  if (← getBitVecValue? a).isNone || (← getBitVecValue? x).isSome then return .continue
+  return .visit { expr := ← mkAppM ``HAnd.hAnd #[x, a], proof? := some (← mkAppM ``BitVec.and_comm #[a, x]) }
+
 /-- `x &&& mask` as a number, for a mask that is one run of ones. -/
 simproc_decl maskNat (BitVec.toNat (_ &&& _)) := fun e => do
   let_expr BitVec.toNat wE a := e | return .continue
@@ -615,4 +668,58 @@ simproc_decl maskNat (BitVec.toNat (_ &&& _)) := fun e => do
     let some (_, l, _) := (← inferType pf2).eq? | throwError "maskNat"
     return .visit { expr := q, proof? := some (← mkEqTrans (← mkExpectedTypeHint pf (← mkEq e l)) pf2) }
   return .visit { expr := q, proof? := some (← mkExpectedTypeHint pf (← mkEq e q)) }
+
+/-! Quotient and remainder -/
+@[cm_val] theorem sub_udiv_mul (x y : Word) : x - x / y * y = x % y := by
+  apply BitVec.eq_of_toNat_eq
+  have h := Nat.div_add_mod x.toNat y.toNat
+  have hx := x.isLt
+  have hm : x.toNat / y.toNat * y.toNat ≤ x.toNat := Nat.div_mul_le_self ..
+  rw [Nat.mul_comm] at h
+  simp only [BitVec.toNat_sub, BitVec.toNat_mul, BitVec.toNat_udiv, BitVec.toNat_umod]
+  rw [Nat.mod_eq_of_lt (a := x.toNat / y.toNat * y.toNat) (by omega)]
+  omega
+@[cm_val] theorem sub_sdiv_mul (x y : Word) : x - x.sdiv y * y = x.srem y := by
+  apply BitVec.eq_of_toInt_eq
+  rw [BitVec.toInt_sub, BitVec.toInt_mul, BitVec.toInt_sdiv, BitVec.toInt_srem]
+  simp only [Int.bmod_mul_bmod, Int.sub_bmod_bmod]
+  rw [show x.toInt - x.toInt.tdiv y.toInt * y.toInt = x.toInt.tmod y.toInt by have := Int.mul_tdiv_add_tmod x.toInt y.toInt; rw [Int.mul_comm] at this; omega, ← BitVec.toInt_srem]
+  exact BitVec.toInt_bmod_cancel ..
+theorem sdiv_fact (x y : Word) (h : 0 < y.toInt) :
+    (0 ≤ (x.srem y).toInt ∧ (x.srem y).toInt = x.toInt % y.toInt ∧ (x.sdiv y).toInt = x.toInt / y.toInt) ∨
+    ((x.srem y).toInt < 0 ∧ (x.srem y).toInt + y.toInt = x.toInt % y.toInt ∧ (x.sdiv y).toInt = x.toInt / y.toInt + 1) := by
+  have hne : y ≠ -1#32 := by intro e; subst e; simp at h
+  rw [BitVec.toInt_sdiv_of_ne_or_ne _ _ (.inr hne), BitVec.toInt_srem]
+  have h1 := Int.mul_tdiv_add_tmod x.toInt y.toInt
+  have h2 := Int.tmod_lt_of_pos x.toInt h
+  have h3 := Int.lt_tmod_of_pos x.toInt h
+  generalize x.toInt.tdiv y.toInt = q at *
+  generalize x.toInt.tmod y.toInt = r at *
+  rw [← h1]
+  by_cases hr : 0 ≤ r
+  · left
+    rw [Int.add_comm, Int.add_mul_emod_self_left, Int.add_mul_ediv_left _ _ (by omega), Int.emod_eq_of_lt hr h2, Int.ediv_eq_zero_of_lt hr h2]
+    omega
+  · right
+    have e : y.toInt * q + r = (r + y.toInt) + y.toInt * (q - 1) := by rw [Int.mul_sub]; omega
+    rw [e, Int.add_mul_emod_self_left, Int.add_mul_ediv_left _ _ (by omega), Int.emod_eq_of_lt (by omega) (by omega), Int.ediv_eq_zero_of_lt (by omega) (by omega)]
+    omega
+theorem word_cancel (x y : Word) : x - (x - y) = y := by
+  have hx := x.isLt; have hy := y.isLt
+  apply BitVec.eq_of_toNat_eq; simp only [BitVec.toNat_sub]; omega
+theorem sdiv_mul_eq (x y : Word) : (x.sdiv y * y).toNat = (x - x.srem y).toNat := by
+  rw [← sub_sdiv_mul, word_cancel]
+theorem udiv_mul_eq (x y : Word) : (x / y * y).toNat = (x - x % y).toNat := by
+  rw [← sub_udiv_mul, word_cancel]
+@[cm_val] theorem clz5 (x : Word) : x.clz >>> 5 = if x = 0#32 then 1#32 else 0#32 := by
+  by_cases h : x = 0#32
+  · subst h; rw [ite_eq_left rfl]; decide
+  · rw [ite_eq_right h]
+    have h1 := (BitVec.clz_lt_iff_ne_zero (x := x)).2 h
+    apply BitVec.eq_of_toNat_eq
+    rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
+    have h2 : x.clz.toNat < 32 := by have := BitVec.lt_def.1 h1; simpa using this
+    simp; omega
+theorem pair_or (hi lo : Word) : hi.toNat <<< 32 ||| lo.toNat = hi.toNat * 4294967296 + lo.toNat := by
+  rw [← Nat.shiftLeft_add_eq_or_of_lt lo.isLt, Nat.shiftLeft_eq]
 end CortexM.Prove

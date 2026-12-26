@@ -35,6 +35,12 @@ def limit_note(got):
     return ', '.join(bad).replace('seconds', 'seconds per function', 1) or None
 
 
+def proof_note(pro, profile):
+    """The limits of the proof run, and how many rows are still from a quicker run (`limit_s` is missing or lower there)."""
+    quick = sum(x.get('limit_s', 0) < LIMITS['seconds'] for x in pro['functions'][profile].values())
+    return limit_note(pro['limits']) or (f'60 seconds or less instead of {LIMITS["seconds"]} for {quick} of the unproved functions' if quick else None)
+
+
 def short(cause):
     """Causes that quote a proof state, an address or a tactic are given in general words."""
     if cause.startswith('at ') or 'enumeration' in cause or 'failed with' in cause:
@@ -100,7 +106,7 @@ def build():
         full = [x for x in r.get('programs', {}).values() if x['label'] == 'unconditional']
         m['5'] = {'automatic': count(sum(not x['assisted'] for x in full), len(PROGRAMS)), 'assisted': count(sum(x['assisted'] for x in full), len(PROGRAMS))} if prg else None
         m['6'] = count(v(lambda x: x['admitted']), SAMPLES * n) if pro else None
-        r['limits'] = {'scorecard': LIMITS, 'measures 2 and 3': limit_note(coh['limits']) if coh else None, 'measures 4 and 6': limit_note(pro['limits']) if pro else None}
+        r['limits'] = {'scorecard': LIMITS, 'measures 2 and 3': limit_note(coh['limits']) if coh else None, 'measures 4 and 6': proof_note(pro, p) if pro else None}
         over = [x['label'] for x in pro['functions'][p].values() if x.get('peak_mb', 0) > LIMITS['memory_mb']] if pro else []
         r['over_memory_limit'] = {'functions': len(over), 'proved': over.count('unconditional')}
         out['profiles'][p] = r
@@ -202,9 +208,8 @@ def readme(d):
         row('Functions that agree with an emulator on 200 inputs each', lambda m: cell(m['3'])),
         row('Functions proved automatically', lambda m: cell(m['4'])),
         row('Programs proved from reset, with an agent-written proof', five)])
-    notes = sorted({p['limits']['measures 4 and 6'] for p in ps} - {None})
-    if notes:
-        t += f"\n\nThe automatic proofs were run with {', '.join(notes)}, so this row is not yet at the scorecard's limits."
+    if any(p['limits']['measures 4 and 6'] for p in ps):
+        t += "\n\nSome of the unproved functions had less time than the scorecard allows, so this row can still rise ([details](docs/scorecard.md))."
     old = (ROOT / 'README.md').read_text()
     a, _, rest = old.partition('<!-- results -->\n')
     _, _, b = rest.partition('<!-- end of results -->\n')
