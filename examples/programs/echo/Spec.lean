@@ -1,0 +1,128 @@
+import CortexM.Embedded.HostTactic
+/-!
+What `echo` works on, for both images: strings in memory, the output that the host collects, and the
+mailbox. The layout is that of the runtime: the host puts the arguments at 0x20020000 before reset, the
+program puts its output at 0x20021000.
+-/
+namespace Echo
+open CortexM.Machine
+
+/-- The bytes `bs` lie at address `p`. -/
+def Bytes (m : Mem) (p : Nat) (bs : List Byte) : Prop :=
+  ∀ i (h : i < bs.length), m (BitVec.ofNat 32 (p + i)) = bs[i]
+
+/-- A C string: its bytes, none of them 0, and then 0. -/
+structure Str (m : Mem) (p : Nat) (bs : List Byte) : Prop where
+  bytes : Bytes m p bs
+  zero : m (BitVec.ofNat 32 (p + bs.length)) = 0
+  nonzero : 0 ∉ bs
+
+/-- The output so far is `o`: its length at 0x20021008 and its bytes from 0x20021010. -/
+structure Out (m : Mem) (o : List Byte) : Prop where
+  len : m.read .w 0x20021008#32 = BitVec.ofNat 32 o.length
+  bytes : Bytes m 0x20021010 o
+
+/-- What writing output changes. -/
+def outRange : List (Nat × Nat) := [(0x20021008, 0x2002100C), (0x20021010, 0x20022010)]
+
+variable {m m' : Mem} {p q : Nat} {bs o : List Byte} {b : Byte} {R : List (Nat × Nat)}
+
+theorem Bytes.frame (h : Bytes m p bs) (hf : Frame R m m') (hp : p + bs.length < 2 ^ 32)
+    (hR : ∀ i < bs.length, ∀ r ∈ R, ¬ (r.1 ≤ p + i ∧ p + i < r.2)) : Bytes m' p bs := by
+  intro i hi
+  rw [hf _ (by rw [in_ad (by omega)]; rintro ⟨r, hr, hx⟩; exact hR i hi r hr hx)]
+  exact h i hi
+
+theorem Str.frame (h : Str m p bs) (hf : Frame R m m') (hp : p + bs.length < 2 ^ 32)
+    (hR : ∀ i ≤ bs.length, ∀ r ∈ R, ¬ (r.1 ≤ p + i ∧ p + i < r.2)) : Str m' p bs := by
+  refine ⟨h.bytes.frame hf hp fun i hi => hR i (by omega), ?_, h.nonzero⟩
+  rw [hf _ (by rw [in_ad (by omega)]; rintro ⟨r, hr, hx⟩; exact hR _ (Nat.le_refl _) r hr hx)]
+  exact h.zero
+
+theorem byte_ne_zero {b : Byte} (h : b ≠ 0) : ¬ b.setWidth 32 = 0#32 := by
+  intro e; apply h
+  apply BitVec.eq_of_toNat_eq
+  have := congrArg BitVec.toNat e
+  simp only [BitVec.toNat_setWidth, BitVec.toNat_ofNat] at this
+  have := b.isLt; simp; omega
+
+/-- One more byte of output. -/
+theorem Out.push (h : Out m o) (hl : o.length < 4096) :
+    Out (Mem.write (Mem.write m .b (BitVec.ofNat 32 (0x20021010 + o.length)) (b.setWidth 32)) .w
+      0x20021008#32 (BitVec.ofNat 32 (o.length + 1))) (o ++ [b]) := by
+  refine ⟨by simp [Size.trunc], ?_⟩
+  intro i hi
+  simp only [List.length_append, List.length_singleton] at hi
+  rw [show (0x20021008#32 : Word) = BitVec.ofNat 32 0x20021008 from rfl,
+    write_word_ad (by omega) (by omega) (by omega), write_byte_ad (by omega) (by omega)]
+  by_cases e : i = o.length
+  · subst e; simp
+  · rw [ite_eq_right (by omega), h.bytes i (by omega), List.getElem_append_left]
+
+theorem push_frame {v w : Word} {n : Nat} (hl : n < 4096) :
+    Frame outRange m (Mem.write (Mem.write m .b (BitVec.ofNat 32 (0x20021010 + n)) v) .w 0x20021008#32 w) := by
+  refine Frame.write (Frame.write .refl ?_) ?_
+  · intro a ha
+    have := toNat_ad (a := 0x20021010 + n) (by omega)
+    simp only [Size.bytes, BitVec.toNat_sub, this] at ha
+    have := a.isLt
+    simp only [In, outRange]; omega
+  · intro a ha
+    simp only [Size.bytes, BitVec.toNat_sub, BitVec.toNat_ofNat] at ha
+    have := a.isLt
+    simp only [In, outRange]; omega
+
+theorem read_len {v : Word} {n : Nat} (hl : n < 4096) :
+    (Mem.write m .b (BitVec.ofNat 32 (0x20021010 + n)) v).read .w 0x20021008#32 = m.read .w 0x20021008#32 := by
+  apply read_write_disj
+  have := toNat_ad (a := 0x20021010 + n) (by omega)
+  apply Disj.of_nat <;> simp only [Size.bytes, this, BitVec.toNat_ofNat] <;> omega
+
+/-- Registers outside R4 to R11 do not count for the caller. -/
+theorem keep_upd {f g : Reg → Word} {i : Reg} {v : Word} (hi : ¬ (4 ≤ i.val ∧ i.val ≤ 11))
+    (h : ∀ j : Reg, 4 ≤ j.val → j.val ≤ 11 → f j = g j) :
+    ∀ j : Reg, 4 ≤ j.val → j.val ≤ 11 → upd f i v j = g j := by
+  intro j a b
+  rw [upd_ne]; · exact h j a b
+  rintro rfl; exact hi ⟨a, b⟩
+
+macro "keeps" h:term : tactic => `(tactic| (
+  try dsimp only
+  repeat (refine keep_upd (by decide) ?_)
+  exact $h))
+
+/-- Proves that a chain of stores at known addresses stays in known ranges. -/
+macro "frames" : tactic => `(tactic| (
+  repeat (refine Frame.write ?_ (by
+    intro a ha
+    simp only [Size.bytes, BitVec.toNat_sub, BitVec.toNat_ofNat] at ha
+    have := a.isLt
+    simp only [In]
+    omega))
+  exact Frame.refl))
+
+theorem Out.frame (h : Out m o) (hf : Frame R m m') (ho : o.length ≤ 4096)
+    (hR : ∀ r ∈ R, r.2 ≤ 0x20021008 ∨ 0x20022010 ≤ r.1) : Out m' o := by
+  refine ⟨?_, h.bytes.frame hf (by omega) fun i hi r hr hx => ?_⟩
+  · rw [hf.read, h.len]
+    intro i hi
+    rw [show (0x20021008#32 : Word) = BitVec.ofNat 32 0x20021008 from rfl, ad_add,
+      in_ad (by simp only [Size.bytes] at hi; omega)]
+    rintro ⟨r, hr, hx⟩
+    simp only [Size.bytes] at hi
+    have := hR r hr; omega
+  · have := hR r hr; omega
+
+/-- A length below 4096, as the code tests it. -/
+theorem len_shift {n : Nat} (h : n < 4096) : BitVec.ofNat 32 n >>> 12 = 0#32 := by
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_ushiftRight, toNat_ad (by omega), Nat.shiftRight_eq_div_pow]
+  simp; omega
+
+theorem ad_ne_zero {n : Nat} (h : 0 < n) (h' : n < 2 ^ 32) : ¬ BitVec.ofNat 32 n = 0#32 := by
+  intro e; have := (ad_inj h' (by decide)).mp e; omega
+
+theorem ad_sub_one (n : Nat) : BitVec.ofNat 32 (n + 1) - 1#32 = BitVec.ofNat 32 n := by
+  rw [BitVec.ofNat_add, BitVec.add_sub_cancel]
+
+end Echo
