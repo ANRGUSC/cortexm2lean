@@ -42,7 +42,7 @@ end {ns}
 def check(lean, elf):
     t = open(lean, encoding='utf-8').read(); b = open(elf, 'rb').read(); entry, segs = segments(b)
     if re.search(r'sha256 := "([0-9a-f]{64})"', t)[1] != hashlib.sha256(b).hexdigest(): sys.exit('FAIL hash')
-    if int(re.search(r'entry := 0x([0-9a-f]+)#32', t)[1], 16) | 1 != entry: sys.exit('FAIL entry')
+    if int(re.search(r'entry := 0x([0-9a-f]+)#32', t)[1], 16) != entry & ~1: sys.exit('FAIL entry')
     got = {}
     for a, n, bl in re.findall(r'⟨0x([0-9a-f]+)#32, (\d+), \[([^\]]*)\]⟩', t):
         d = b''.join(int(x, 16).to_bytes(1024, 'little') for x in bl.split(', '))

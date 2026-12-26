@@ -2,12 +2,17 @@ import CortexM.Machine.Runner
 import CortexM.Embedded.Stm32
 import blinky.Image
 import systick.Image
+import echo.ImageV6m
+import echo.ImageV7m
+import CortexM.Embedded.Host
 /-!
 Runs the two board programs in the machine model, for the comparison with emulators in
 `tests/embedded`: `board FILE`. Each line is one run, with decimal numbers:
 * `blinky K DELAY r0 r1 r2`: up to `K` device writes. `DELAY` replaces the loop count 999999 in flash
   if it is not 0, because a full delay takes seven million instructions.
 * `systick TAIL r0 r1 r2 r3 gap gap ...`: the schedule of `IRun`.
+* `echo v6m|v7m WORD WORD ...`: the program with these strings in its mailbox, each a number of its
+  bytes with a leading 1. The first one is the program's name. Prints exit status, output length, error length and output.
 `r0 ...` are the values of the device reads in order. Prints the observed events as `size addr value`
 triples (`0 15 0` is a SysTick entry), for systick the word at 0x20000004 and the number of
 instructions at the end. Any fault ends the run with a message that starts with `stopped`.
@@ -67,9 +72,34 @@ def systick (tail : Nat) (r : List Word) (gaps : List Nat) : Except String Strin
   let f ← exact tail f
   return s!"{show_ f.s.trace} | {(f.s.mem.read .w 0x20000004).toNat} | {f.steps}"
 
+/-- Bytes of a word that `tests/embedded/replay.py` packs into one number, `1` first. -/
+partial def unpack (n : Nat) (acc : List Byte := []) : List Byte :=
+  if n ≤ 1 then acc else unpack (n / 256) (.ofNat 8 n :: acc)
+
+def echo (img : Image) (words : List (List Byte)) : Except String String := do
+  let junk : Mem := fun a => .ofNat 8 (a.toNat * 73 + a.toNat / 256 * 151 + 41)
+  let cfg := plainBoard img.profile fun a => if img.has a 1 then img.rom a else junk a
+  let blob := (words.flatMap (· ++ [0])).toArray
+  let m : Mem := fun a => let k := a.toNat - 0x20020008
+    if 0x20020008 ≤ a.toNat && k < blob.size then blob[k]! else junk a
+  let s : State := { r := fun i => .ofNat 32 (0x9E3779B9 * (i.val + 1)), pc := 0
+                     mem := Mem.write m .w 0x20020000 (.ofNat 32 words.length) }
+  let .next s := reset cfg s | throw "stopped at reset"
+  -- 256 KB of RAM are enough for the program, the arrays of the runner cover those
+  let f := Fast.init { cfg with regions := [⟨0, 2048, .rom⟩, ⟨0x20000000, 0x40000, .ram true⟩] } s
+  let (left, f) ← runWhile (fun s => (s.mem.read .w 0x20021000).toNat != 1) 1000000 f
+  if left = 0 then throw "stopped without fuel"
+  let w (a : Word) := (f.s.mem.read .w a).toNat
+  let out := (List.range (w 0x20021008)).map fun i => (f.s.mem (.ofNat 32 (0x20021010 + i))).toNat
+  return s!"{w 0x20021004} {w 0x20021008} {w 0x2002100C} {" ".intercalate (out.map toString)}"
+
 def main (args : List String) : IO Unit := do
   for l in ← IO.FS.lines args.head! do
     let w := (l.splitOn " ").filter (· ≠ "")
+    if w.head! == "echo" then
+      let img := if w[1]! == "v6m" then EchoV6m.image else EchoV7m.image
+      IO.println (match echo img ((w.drop 2).map fun x => unpack x.toNat!) with | .ok s => s | .error e => e)
+      continue
     let x := w.tail.map String.toNat!
     let v (i n : Nat) : List Word := ((x.drop i).take n).map (.ofNat 32)
     let r := match w.head! with

@@ -7,8 +7,8 @@
   "Quot.sound"
  ],
  "machine": "4 cores, 16 GB",
- "proof_build_seconds": 17.4,
- "largest_process_mb": 635,
+ "proof_build_seconds": 38.0,
+ "largest_process_mb": 924,
  "programs": {
   "CD1": {
    "example": "examples/stm32/blinky",
@@ -62,6 +62,50 @@
     "events": 2008,
     "image_unchanged": false,
     "change": "initial SP 0x20020000, the end of the SRAM of this machine"
+   }
+  },
+  "PD1 v6m": {
+   "example": "examples/programs/echo",
+   "elf_sha256": "66c3a4bdd88b00da0a2d142880b9b72e798b6ac7270825dd7e609d9c88e4cdea",
+   "code": "ARMv6-M",
+   "theorem": "EchoV6m.echo_v6m",
+   "profiles": [
+    "armv6-m"
+   ],
+   "inputs": "up to 7 arguments of any bytes but 0, at most 256 bytes with the program name and all zeros",
+   "restricted": false,
+   "frozen_contract": {
+    "proved": true,
+    "sha256": "686edc1a576b1c6aaa0d71d3ad7b7d8d5a6f7cca7f63175ac078fa7bc11e2a19",
+    "connection_sha256": "393940d5327e8b541105742c6ecc3b832509d483b40036a63baf191379b50bd1"
+   },
+   "replay": {
+    "runs": 50,
+    "equal": 50,
+    "image_unchanged": true,
+    "inputs": "made by tests/embedded/replay.py"
+   }
+  },
+  "PD1 v7m": {
+   "example": "examples/programs/echo",
+   "elf_sha256": "04772965d4527cfbddc1a6becf8fec8305116c2ea1bfe2929c94e1a4422aebeb",
+   "code": "ARMv7-M",
+   "theorem": "EchoV7m.echo_v7m",
+   "profiles": [
+    "armv7-m"
+   ],
+   "inputs": "up to 7 arguments of any bytes but 0, at most 256 bytes with the program name and all zeros",
+   "restricted": false,
+   "frozen_contract": {
+    "proved": true,
+    "sha256": "686edc1a576b1c6aaa0d71d3ad7b7d8d5a6f7cca7f63175ac078fa7bc11e2a19",
+    "connection_sha256": "393940d5327e8b541105742c6ecc3b832509d483b40036a63baf191379b50bd1"
+   },
+   "replay": {
+    "runs": 50,
+    "equal": 50,
+    "image_unchanged": true,
+    "inputs": "made by tests/embedded/replay.py"
    }
   }
  },
