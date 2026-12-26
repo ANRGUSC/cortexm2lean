@@ -1,0 +1,72 @@
+{
+ "what": "Whole programs of the development half, Cortex-M, proved about the final ELF from reset on",
+ "toolchain": "Lean 4.37.1",
+ "axioms": [
+  "propext",
+  "Classical.choice",
+  "Quot.sound"
+ ],
+ "machine": "4 cores, 16 GB",
+ "proof_build_seconds": 17.4,
+ "largest_process_mb": 635,
+ "programs": {
+  "CD1": {
+   "example": "examples/stm32/blinky",
+   "elf_sha256": "66dd39edddb6bb3abfd2663db674acbf755790b52d0f71d2a18da2c589bc735d",
+   "code": "ARMv6-M",
+   "theorem": "Blinky.blinky",
+   "profiles": [
+    "armv6-m",
+    "armv7-m"
+   ],
+   "inputs": "every value of the three register reads, every number of events",
+   "restricted": false,
+   "frozen_contract": {
+    "proved": true,
+    "sha256": "560aa0398a796915c3b1e02248dda8ff317d94db83cbe2b23e3a670c34655e5b",
+    "connection_sha256": "8d68f610e12fd497e2584931aca61d0449b42a629431aaa996d03a3c331f5de6"
+   },
+   "replay": {
+    "runs": 24,
+    "equal": 24,
+    "events": 147,
+    "model_instructions": 441000745,
+    "image_unchanged": true
+   }
+  },
+  "CD2": {
+   "example": "examples/stm32/systick",
+   "elf_sha256": "409e4016b248f20d557da2a6fa817db59fdeb7e2d9355392802acbdf3ec8f1b9",
+   "code": "ARMv7-M",
+   "theorem": "Systick.systick",
+   "profiles": [
+    "armv7-m"
+   ],
+   "inputs": "every value of the four register reads, every schedule of 0 to 4000000000 SysTick exceptions with gaps of at least 29 instructions",
+   "restricted": false,
+   "frozen_contract": {
+    "proved": true,
+    "sha256": "5979ba65e9bea41bbf90de38e28f053f808e714a62e535fdc73539c514fcfdc5",
+    "connection_sha256": "bfb404540f5ee341cd4879ab7ad13d7cd4c41e6c25ba82a8047b65775435260c"
+   },
+   "replay": {
+    "runs": 30,
+    "equal": 30,
+    "events": 16662,
+    "model_instructions": 19070588,
+    "image_unchanged": true
+   },
+   "replay_qemu": {
+    "machine": "netduinoplus2 (STM32F405)",
+    "equal": true,
+    "events": 2008,
+    "image_unchanged": false,
+    "change": "initial SP 0x20020000, the end of the SRAM of this machine"
+   }
+  }
+ },
+ "notes": [
+  "The replay used the frozen inputs of both programs and the unchanged images, except where qemu's change is named.",
+  "The connection files and the frozen contracts are not in this repository. tools/embedded/frozen.sh checks them."
+ ]
+}
