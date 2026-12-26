@@ -62,6 +62,9 @@ partial def upper (e : Expr) (fuel : Nat := 40) : MetaM (Option (Nat × Expr)) :
     let some (n, h) ← up a | return none
     let some (m, k) ← up b | return none
     give (n + m) (← mkAppM ``Nat.add_le_add #[h, k])
+  | (``HSub.hSub, #[_, _, _, _, a, b]) =>
+    let some (n, h) ← up a | return none
+    give n (← mkAppM ``Nat.le_trans #[← mkAppM ``Nat.sub_le #[a, b], h])
   | (``HMul.hMul, #[_, _, _, _, a, b]) =>
     let some (n, h) ← up a | return none
     let some (m, k) ← up b | return none
@@ -201,6 +204,79 @@ def iteFacts (ps : List Expr) : MetaM (List Expr) := do
       todo := todo ++ e.getAppArgs
   return out
 
+theorem wrap_cases {a n m : Nat} (h : a ≤ n) (hn : Nat.blt n (2 * m) = true) : (a < m ∧ a % m = a) ∨ (m ≤ a ∧ a % m = a - m) := by
+  rw [Nat.blt_eq] at hn
+  by_cases h1 : a < m
+  · exact .inl ⟨h1, Nat.mod_eq_of_lt h1⟩
+  · refine .inr ⟨by omega, ?_⟩
+    rw [Nat.mod_eq_sub_mod (by omega), Nat.mod_eq_of_lt (by omega)]
+
+/-- Sums that wrap at most once, as two cases each. -/
+def wrapFacts (ps : List Expr) : MetaM (List Expr) := do
+  let mut seen : Array Expr := #[]
+  let mut out := []
+  let mut n := 0
+  let mut todo := ps.toArray
+  while !todo.isEmpty && n < 6000 && out.length < 5 do
+    let e := todo.back!; todo := todo.pop; n := n + 1
+    if let .app .. := e then
+      if let (``HMod.hMod, #[.const ``Nat _, _, _, _, a, b]) := e.getAppFnArgs then
+        if !e.hasLooseBVars && !seen.contains e then
+          seen := seen.push e
+          if let some m := b.nat? then
+            if let some (k, h) ← upper a then
+              if k < 2 * m then
+                out := (← mkAppM ``wrap_cases #[h, ← mkExpectedTypeHint boolRfl (← mkEq (mkApp2 (mkConst ``Nat.blt) (mkNatLit k) (← mkAppM ``HMul.hMul #[mkNatLit 2, b])) (mkConst ``true))]) :: out
+      todo := todo ++ e.getAppArgs
+  return out
+
+def oneOf (n : Nat) : Nat → Prop
+  | 0 => False
+  | k + 1 => n = k ∨ oneOf n k
+theorem oneOf_lt {n : Nat} : ∀ {k}, n < k → oneOf n k
+  | 0, h => absurd h (Nat.not_lt_zero _)
+  | k + 1, h => (Nat.lt_succ_iff_lt_or_eq.1 h).elim (fun h => .inr (oneOf_lt h)) .inl
+theorem quot_cases {w : Nat} (d : Nat) (hd : Nat.blt 0 d = true) (x : BitVec w) : oneOf ((d * x.toNat) / 2 ^ w) d := by
+  apply oneOf_lt
+  rw [Nat.div_lt_iff_lt_mul (Nat.two_pow_pos w)]
+  exact Nat.mul_lt_mul_of_pos_left x.isLt (by simpa using hd)
+theorem inv_mul_neg {w : Nat} (d m x : BitVec w) (h : d * m = -1#w) : (d * (m * x)).toNat = (-x).toNat := by
+  rw [← BitVec.mul_assoc, h, BitVec.neg_mul, BitVec.one_mul]
+theorem inv_mul {w : Nat} (d m x : BitVec w) (k : BitVec w) (h : d * m = k) : (d * (m * x)).toNat = (k * x).toNat := by
+  rw [← h, BitVec.mul_assoc]
+
+/-- Products `m * x` where `m` is, up to the sign, the inverse of a small `d` modulo `2 ^ 32`: compilers test divisibility that way.
+The fact is `d * (m * x) = ± x`. -/
+def inverseFacts (ps : List Expr) : MetaM (List Expr × List Expr) := do
+  let mut prods := []
+  let mut seen : Array Expr := #[]
+  let mut out := []
+  let mut n := 0
+  let mut todo := ps.toArray
+  while !todo.isEmpty && n < 6000 do
+    let e := todo.back!; todo := todo.pop; n := n + 1
+    if let .app .. := e then
+      if e.isAppOfArity ``HMul.hMul 6 && !e.hasLooseBVars && !seen.contains e then
+        seen := seen.push e
+        if let some m := wordLit? e.appFn!.appArg! then
+          for d in [3:1000:2] do
+            let k := d * m % 2 ^ 32
+            if k == 1 || k == 2 ^ 32 - 1 then
+              let r ← if k == 1 then pure (wordLit 1) else mkAppM ``Neg.neg #[mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 32) (mkNatLit 1)]
+              let eq ← mkExpectedTypeHint (← mkEqRefl (wordLit k)) (← mkEq (mkApp6 (mkConst ``HMul.hMul [0, 0, 0]) wordTy wordTy wordTy e.appFn!.appFn!.appArg! (wordLit d) (wordLit m)) r)
+              out := (← if k == 1 then mkAppM ``inv_mul #[wordLit d, wordLit m, e.appArg!, r, eq] else mkAppM ``inv_mul_neg #[wordLit d, wordLit m, e.appArg!, eq]) :: out
+              prods := (← mkAppM ``BitVec.toNat #[e]) :: prods
+              if d ≤ 40 then
+                -- which multiple of `2 ^ 32` is in `d * t`
+                let h ← mkAppM ``quot_cases #[mkNatLit d, ← mkExpectedTypeHint boolRfl (← mkEq (mkApp2 (mkConst ``Nat.blt) (mkNatLit 0) (mkNatLit d)) (mkConst ``true)), e]
+                let quo := (← inferType h).appFn!.appArg!
+                let mut ty := mkConst ``False
+                for k in [0:d] do ty := mkOr (← mkEq quo (mkNatLit k)) ty
+                out := (← mkExpectedTypeHint h ty) :: out
+              break
+      todo := todo ++ e.getAppArgs
+  return (out, prods)
+
 /-- Linear arithmetic with all facts of the context. Words are read as numbers. -/
 def omegaProve (p : Expr) : Y (Option Expr) := do
   modifyThe ES fun s => { s with omegas := s.omegas + 1 }
@@ -224,8 +300,18 @@ def omegaProve (p : Expr) : Y (Option Expr) := do
     if let some r ← core fs p then return some r
     -- a rotated word that is small is a multiple of a power of two
     let mut rots : Array (Expr × Nat) := #[]
-    for e in p :: (← (← getLCtx).decls.toList.reduceOption.filterMapM fun d => do
-        if d.isImplementationDetail || !(← isProp d.type) then return none else return some (← instantiateMVars d.type)) do
+    let raw := p :: (← (← getLCtx).decls.toList.reduceOption.filterMapM fun d => do
+        if d.isImplementationDetail || !(← isProp d.type) then return none else return some (← instantiateMVars d.type))
+    let asNat (h : Expr) : MetaM Expr := do
+      let (q, _) ← simp (← inferType h) c procs
+      match q.proof? with | some e => mkEqMP e h | none => pure h
+    let (inv, prods) ← inverseFacts raw
+    let inv ← inv.mapM (asNat ·)
+    fs := inv ++ fs
+    -- such a product is only known by its inverse
+    let prods ← prods.mapM fun e => return (← simp e c procs).1.expr
+    let core (fs : List Expr) (p : Expr) : MetaM (Option Expr) := if prods.isEmpty then core fs p else hidden prods fs p
+    for e in raw do
       if let some t := e.find? fun t => t.isAppOfArity ``BitVec.rotateRight 3 && !t.hasLooseBVars then
         if let some r := t.appArg!.nat? then unless rots.contains (t.appFn!.appArg!, r) do rots := rots.push (t.appFn!.appArg!, r)
     for (y, r) in rots do
@@ -233,6 +319,9 @@ def omegaProve (p : Expr) : Y (Option Expr) := do
         let (c, procs) ← natSimp
         let (q, _) ← simp (← inferType h) c procs
         fs := (← match q.proof? with | some e => mkEqMP e h | none => pure h) :: fs
+    if !inv.isEmpty || !rots.isEmpty then
+      let w ← wrapFacts (← fs.mapM fun f => do instantiateMVars (← inferType f))
+      if let some r ← core (w ++ fs) p then return some r
     if fs.length == n0 && (ops.isEmpty || ops.size > 6) then return none
     for (n, a, b) in ops do
       for k in [1, 4, 8, 16, 24] do
@@ -248,7 +337,24 @@ def omegaProve (p : Expr) : Y (Option Expr) := do
   if t1 - t0 > 300 then if (← IO.getEnv "CMT").isSome then IO.eprintln s!"omega {t1 - t0} ms {← ppExpr p}"
   return r
 where
-  core (fs : List Expr) (p : Expr) : MetaM (Option Expr) := do
+  /-- As `core`, where the terms `ts` are unknown numbers. -/
+  hidden (ts : List Expr) (fs : List Expr) (p : Expr) : MetaM (Option Expr) := do
+    let (c, procs) ← natSimp
+    let (q, _) ← simp p c procs
+    let mut ty := q.expr
+    for f in fs do ty ← mkArrow (← instantiateMVars (← inferType f)) ty
+    let mut args : Array Expr := #[]
+    for t in ts do
+      ty := .forallE `t (mkConst ``Nat) (← kabstract ty t) .default
+      args := args.push t
+    let goal ← mkFreshExprSyntheticOpaqueMVar ty
+    let (_, g) ← goal.mvarId!.introN (ts.length + fs.length)
+    let r ← g.withContext do core [] (← g.getType) 200000
+    let some r := r | return none
+    g.assign r
+    let h := mkAppN (← instantiateMVars goal) (args.reverse ++ fs.reverse.toArray)
+    return some (match q.proof? with | some e => mkApp4 (mkConst ``Eq.mpr [0]) p q.expr e h | none => h)
+  core (fs : List Expr) (p : Expr) (beats : Nat := 20000) : MetaM (Option Expr) := do
     let saved ← Meta.saveState
     let body : MetaM (Option Expr) := do
       let m ← mkFreshExprMVar p
@@ -259,7 +365,9 @@ where
       let some g ← g.falseOrByContra | return some (← instantiateMVars m)
       g.withContext do
         let new := (← getLCtx).foldl (init := []) fun l d => if known.contains d.fvarId then l else d.toExpr :: l
-        Core.withCurrHeartbeats <| withTheReader Core.Context (fun c => { c with maxHeartbeats := 20000 * 1000 }) do
+        Core.withCurrHeartbeats <| withTheReader Core.Context (fun c => { c with maxHeartbeats := beats * 1000 }) do
+          let lctx ← getLCtx
+          let fs := if fs.isEmpty then lctx.foldl (init := []) fun l d => if d.isImplementationDetail || new.any (·.fvarId! == d.fvarId) then l else d.toExpr :: l else fs
           Omega.omega (new ++ fs) g {}
       return some (← instantiateMVars m)
     let handler (ex : Exception) : MetaM (Option Expr) := do
