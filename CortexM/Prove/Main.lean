@@ -248,7 +248,7 @@ def refuteFacts (full : Bool := true) : Y (Option Expr) := do
   let small ← smallBounds
   for x in hyps.toList.reverse.take 4 do
     let t ← instantiateMVars (← inferType x)
-    if let some h ← truthProve (mkNot t) (hyps.filter (· != x)) (boundOf small) 14 then return some (mkApp h x)
+    if let some h ← truthProve (mkNot t) (hyps.filter (· != x)) (boundOf small) 14 true then return some (mkApp h x)
   if full then omegaProve (mkConst ``False) else return none
 
 /-- Split a goal as the failed step asks. Empty array: no split possible. -/

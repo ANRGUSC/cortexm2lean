@@ -578,16 +578,29 @@ def boundOf (small : Std.HashMap Expr Nat) (e : Expr) : MetaM (Option (Nat × Ex
 
 /-- `decideP` by the truth table, for a condition on few input bits. `open_` if all facts about these inputs were used. -/
 def decideTT (P : Expr) : MetaM (Option (Decision × Option UInt64)) := do
-  let vs := (collectFVars {} P).fvarSet
+  let mut vs := (collectFVars {} P).fvarSet
   if vs.isEmpty then return none
   let small ← smallBounds
-  let mut bits := 0
-  for v in vs do
+  let width (v : FVarId) : MetaM Nat := do
     let ty ← whnfR (← v.getType)
-    let_expr BitVec w := ty | return none
-    let some w := w.nat? | return none
-    bits := bits + min w (small.getD (mkFVar v) 1000)
+    let_expr BitVec w := ty | return 1000
+    let some w := w.nat? | return 1000
+    return min w (small.getD (mkFVar v) 1000)
+  let mut bits := 0
+  for v in vs do bits := bits + (← width v)
   if bits > 14 then return none
+  -- inputs that facts link to these, while they are few
+  for d in ← getLCtx do
+    if d.isImplementationDetail then continue
+    unless ← isProp d.type do continue
+    let ws := (collectFVars {} (← instantiateMVars d.type)).fvarIds
+    unless ws.any vs.contains do continue
+    let new := ws.filter (!vs.contains ·)
+    let mut b := 0
+    for v in new do b := b + (← width v)
+    if bits + b ≤ 12 then
+      bits := bits + b
+      for v in new do vs := vs.insert v
   let mut hyps := #[]
   let mut all := true
   let mut rest : UInt64 := 7
@@ -599,8 +612,8 @@ def decideTT (P : Expr) : MetaM (Option (Decision × Option UInt64)) := do
     if ws.all vs.contains then hyps := hyps.push d.toExpr
     else if ws.any vs.contains then all := false; rest := mixHash rest (hash d.type)
   let narrow := boundOf small
-  if let some h ← truthProve (mkNot P) hyps narrow 14 then return some (.no (← mkEqFalse h), none)
-  if let some h ← truthProve P hyps narrow 14 then return some (.yes (← mkEqTrue h), none)
+  if let some h ← truthProve (mkNot P) hyps narrow 14 true then return some (.no (← mkEqFalse h), none)
+  if let some h ← truthProve P hyps narrow 14 true then return some (.yes (← mkEqTrue h), none)
   return some (.open_, if all then none else some (vs.toList.foldl (fun h v => mixHash h (hash v)) rest))
 
 /-- Is `P` settled by the context? The proof is of `P = True` or `P = False`. -/

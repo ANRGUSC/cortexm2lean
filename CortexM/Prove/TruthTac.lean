@@ -387,18 +387,18 @@ def tRfl : Expr := mkApp2 (mkConst ``Eq.refl [1]) (mkConst ``Bool) (mkConst ``tr
 def trimL (l : List Nat) : List Nat := (l.reverse.dropWhile (· == 0)).reverse
 
 /-- Proof of `P` from its truth table over at most `maxBits` input bits. `hyps` are proofs of facts that may be used.
-`narrow e` gives a bound `e < 2 ^ k` that is better than the width. -/
-partial def truthProve (P : Expr) (hyps : Array Expr) (narrow : Expr → MetaM (Option (Nat × Expr)) := fun _ => return none) (maxBits : Nat := 20) :
-    MetaM (Option Expr) := do
-  try core P hyps narrow maxBits catch ex => do
+With `free` the facts may bring inputs of their own. `narrow e` gives a bound `e < 2 ^ k` that is better than the width. -/
+partial def truthProve (P : Expr) (hyps : Array Expr) (narrow : Expr → MetaM (Option (Nat × Expr)) := fun _ => return none) (maxBits : Nat := 20)
+    (free : Bool := false) : MetaM (Option Expr) := do
+  try core P hyps narrow maxBits free catch ex => do
     cmLog fun _ => return s!"tt: {← ex.toMessageData.toString}"
     return none
 where
- core (P : Expr) (hyps : Array Expr) (narrow : Expr → MetaM (Option (Nat × Expr))) (maxBits : Nat) : MetaM (Option Expr) := do
+ core (P : Expr) (hyps : Array Expr) (narrow : Expr → MetaM (Option (Nat × Expr))) (maxBits : Nat) (free : Bool) : MetaM (Option Expr) := do
   let trace := (← IO.getEnv "CMTT").isSome
   let act : TM (Nat × Array (Nat × Expr)) := do
     let g ← rProp P
-    modify fun s => { s with fixed := true }
+    modify fun s => { s with fixed := !free }
     let mut hs := #[]
     for h in hyps do
       let saved ← get
