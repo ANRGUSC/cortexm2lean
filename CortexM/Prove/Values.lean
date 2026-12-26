@@ -1,0 +1,255 @@
+import CortexM.Prove.Attr
+import CortexM.Prove.Linear
+import CortexM.Prove.Rules
+import Std.Data.HashMap
+/-! Rewrites for values of registers and conditions, and the simproc for sums. -/
+namespace CortexM.Prove
+open CortexM.Machine
+
+theorem WP.cast {E G r pc f it C Q r' f' C'} (hr : r = r') (hf : f = f') (hC : C = C')
+    (h : WP E G r' pc f' it C' Q) : WP E G r pc f it C Q := by subst hr hf hC; exact h
+
+theorem eqHint {α : Type} {a b : α} (h : a = b) : a = b := h
+
+theorem upd_congr {r r' : Reg → Word} {v v' : Word} (k : Reg) (hr : r = r') (hv : v = v') : upd r k v = upd r' k v' := by
+  subst hr hv; rfl
+theorem subFlags_congr {a a' b b' : Word} (ha : a = a') (hb : b = b') : subFlags a b (a - b) = subFlags a' b' (a' - b') := by
+  subst ha hb; rfl
+
+theorem seg_zero (b : Word) (n : Nat) : b = Seg.at (b, n) 0 := by simp [Seg.at]
+theorem seg_sym (b x : Word) (n : Nat) : b + x = Seg.at (b, n) x.toNat := by simp [Seg.at]
+
+theorem holds_ite {c : Cond} {p : Prop} [Decidable p] {f g : Flags} :
+    c.holds (if p then f else g) = if p then c.holds f else c.holds g := by split <;> rfl
+
+theorem holds_ite_prop {c : Cond} {p : Prop} [Decidable p] {f g : Flags} {P1 P2 : Prop} (h1 : (c.holds f = true) = P1)
+    (h2 : (c.holds g = true) = P2) : (c.holds (if p then f else g) = true) = ((p ∧ P1) ∨ (¬ p ∧ P2)) := by
+  subst h1 h2; by_cases h : p <;> simp [h]
+
+/-- CMN with a constant is CMP with its negation. -/
+theorem addFlags_neg (a b : Word) (h0 : b ≠ 0) (h1 : b ≠ 0x80000000#32) :
+    addFlags a b false (a + b) = subFlags a (-b) (a - -b) := by
+  have e : a - -b = a + b := by rw [BitVec.sub_eq_add_neg, BitVec.neg_neg]
+  rw [e]
+  have hb : 0 < b.toNat := by
+    rcases Nat.eq_zero_or_pos b.toNat with h | h
+    · exact absurd (BitVec.eq_of_toNat_eq (by simpa using h)) h0
+    · exact h
+  have hn : (-b).toNat = 2 ^ 32 - b.toNat := by rw [BitVec.toNat_neg]; have := b.isLt; omega
+  have hm : (-b).msb = !b.msb := by
+    have h2 : b.toNat ≠ 2 ^ 31 := fun h => h1 (BitVec.eq_of_toNat_eq (by simpa using h))
+    rw [BitVec.msb_eq_decide, BitVec.msb_eq_decide, hn]; have := b.isLt
+    by_cases h : 2 ^ (32 - 1) ≤ b.toNat <;> simp [h] <;> omega
+  simp only [addFlags, subFlags, hm, BitVec.le_def, hn]
+  congr 1
+  · simp
+  · cases a.msb <;> cases b.msb <;> rfl
+
+theorem logicFlags_logic (f : Flags) (c c' : Bool) (r r' : Word) :
+    logicFlags (logicFlags f c r) c' r' = logicFlags f c' r' := rfl
+
+@[cm_val] theorem setWidth_eq_ofNat {w n : Nat} (x : BitVec w) (k : Nat) (h : w ≤ n) (hk : k < 2 ^ w) :
+    (x.setWidth n = BitVec.ofNat n k) = (x = BitVec.ofNat w k) := by
+  apply propext
+  have : 2 ^ w ≤ 2 ^ n := Nat.pow_le_pow_right (by omega) h
+  have := x.isLt
+  rw [← BitVec.toNat_inj, ← BitVec.toNat_inj, BitVec.toNat_setWidth, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
+    Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt hk]
+@[cm_val] theorem setWidth_ne_ofNat {w n : Nat} (x : BitVec w) (k : Nat) (h : w ≤ n) (hk : 2 ^ w ≤ k ∧ k < 2 ^ n) :
+    (x.setWidth n = BitVec.ofNat n k) = False := by
+  apply propext; simp only [iff_false]; intro e
+  have := x.isLt
+  have := Nat.pow_le_pow_right (n := 2) (by omega) h
+  have := congrArg BitVec.toNat e
+  rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)] at this; omega
+
+@[cm_val] theorem rot0 (x : Word) : x.rotateRight 0 = x := by
+  apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [BitVec.getLsbD_rotateRight, hi]
+
+@[cm_val] theorem subFlags_c (a b r : Word) : (subFlags a b r).c = decide (b ≤ a) := rfl
+@[cm_val] theorem logicFlags_c (f : Flags) (c : Bool) (r : Word) : (logicFlags f c r).c = c := rfl
+@[cm_val] theorem addFlags_c (a b r : Word) (c : Bool) : (addFlags a b c r).c = decide (2 ^ 32 ≤ a.toNat + b.toNat + c.toNat) := rfl
+@[cm_val] theorem sbcFlags_c (a b r : Word) (c : Bool) : (sbcFlags a b c r).c = decide (b.toNat + (!c).toNat ≤ a.toNat) := rfl
+@[cm_val] theorem ite_c (p : Prop) [Decidable p] (f g : Flags) : (if p then f else g).c = if p then f.c else g.c := by split <;> rfl
+theorem zero_ne (x : Word) : (0 = x) = (x = 0#32) := propext eq_comm
+theorem lit_eq (k : Nat) (x : Word) : (BitVec.ofNat 32 k = x) = (x = BitVec.ofNat 32 k) := propext eq_comm
+
+theorem and_mask {n : Nat} (x : Word) (h : n < 32) : x &&& BitVec.ofNat 32 (2 ^ n - 1) = (x.setWidth n).setWidth 32 := by
+  apply BitVec.eq_of_toNat_eq
+  have : 2 ^ n < 2 ^ 32 := Nat.pow_lt_pow_right (by omega) h
+  have := Nat.pos_of_ne_zero (n := 2 ^ n) (by simp)
+  rw [BitVec.toNat_and, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (a := 2 ^ n - 1) (by omega), Nat.and_two_pow_sub_one_eq_mod,
+    BitVec.toNat_setWidth, BitVec.toNat_setWidth]
+  have := Nat.mod_lt x.toNat (show 2 ^ n > 0 by omega)
+  rw [Nat.mod_eq_of_lt (a := x.toNat % 2 ^ n) (by omega)]
+@[cm_val] theorem and_ff (x : Word) : x &&& 0xFF#32 = (x.setWidth 8).setWidth 32 := and_mask x (n := 8) (by decide)
+@[cm_val] theorem and_ffff (x : Word) : x &&& 0xFFFF#32 = (x.setWidth 16).setWidth 32 := and_mask x (n := 16) (by decide)
+@[cm_val] theorem and_ff' (x : Word) : 0xFF#32 &&& x = (x.setWidth 8).setWidth 32 := by rw [BitVec.and_comm]; exact and_ff x
+
+@[cm_val] theorem setWidth_low {w n : Nat} (x : BitVec w) (h : w ≤ n) : (x.setWidth n).setWidth w = x := by
+  apply BitVec.eq_of_toNat_eq
+  have h1 := x.isLt; have := Nat.pow_le_pow_right (n := 2) (by omega) h
+  simp only [BitVec.toNat_setWidth]; rw [Nat.mod_eq_of_lt (a := x.toNat) (by omega), Nat.mod_eq_of_lt h1]
+@[cm_val] theorem setWidth_up {w n k : Nat} (x : BitVec w) (h : w ≤ n) : (x.setWidth n).setWidth k = x.setWidth k := by
+  apply BitVec.eq_of_toNat_eq
+  have := x.isLt; have := Nat.pow_le_pow_right (n := 2) (by omega) h
+  simp only [BitVec.toNat_setWidth]; rw [Nat.mod_eq_of_lt (a := x.toNat) (by omega)]
+@[cm_val] theorem extract_setWidth_low {w n : Nat} (x : BitVec w) (h : w ≤ n) : (x.setWidth n).extractLsb' 0 w = x := by
+  have e : (x.setWidth n).extractLsb' 0 w = (x.setWidth n).setWidth w := by
+    apply BitVec.eq_of_toNat_eq; simp [BitVec.extractLsb'_toNat]
+  rw [e]; exact setWidth_low x h
+
+attribute [cm_val] BitVec.setWidth_eq BitVec.and_self BitVec.or_self BitVec.and_zero BitVec.zero_and BitVec.or_zero BitVec.zero_or
+  BitVec.xor_zero BitVec.zero_xor BitVec.xor_self BitVec.shiftLeft_zero BitVec.ushiftRight_zero BitVec.sshiftRight_zero
+  BitVec.add_zero BitVec.zero_add BitVec.mul_one BitVec.one_mul BitVec.mul_zero BitVec.zero_mul BitVec.sub_zero
+  BitVec.extractLsb'_append_eq_left BitVec.extractLsb'_append_eq_right
+  decide_eq_true_eq Bool.not_eq_true' decide_eq_false_iff_not Bool.not_eq_true Bool.not_eq_false Bool.not_not
+  Bool.and_eq_true Bool.or_eq_true Bool.not_true Bool.not_false ite_true ite_false ite_self beq_iff_eq bne_iff_ne
+  Bool.true_and Bool.and_true Bool.false_and Bool.and_false Bool.or_true Bool.true_or Bool.or_false Bool.false_or
+  not_true_eq_false not_false_eq_true ne_eq eq_self
+  Decidable.not_not and_self true_and and_true false_and and_false or_true true_or or_false false_or
+  decide_true decide_false beq_self_eq_true Bool.decide_eq_true Bool.false_eq_true Bool.decide_eq_false
+  Nat.mod_mod
+
+end CortexM.Prove
+
+namespace CortexM.Prove
+open Lean Meta Simp CortexM.Machine
+
+/-! ### Sums -/
+
+structure LinSt where
+  atoms : Array Expr := #[]
+
+def wordLit (n : Nat) : Expr := mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 32) (mkNatLit n)
+
+def wordLit? (e : Expr) : Option Nat :=
+  if e.isAppOfArity ``BitVec.ofNat 2 then
+    match e.appFn!.appArg!.nat?, e.appArg!.nat? with
+    | some w, some n => some (n % 2 ^ w)
+    | _, _ => none
+  else if e.isAppOfArity ``OfNat.ofNat 3 && e.appFn!.appFn!.appArg!.isConstOf ``Word then
+    e.appFn!.appArg!.rawNatLit?.map (· % 2 ^ 32)
+  else if e.isAppOfArity ``OfNat.ofNat 3 && e.appFn!.appFn!.appArg!.isAppOf ``BitVec then
+    match e.appFn!.appFn!.appArg!.appArg!.nat?, e.appFn!.appArg!.rawNatLit? with
+    | some w, some n => some (n % 2 ^ w)
+    | _, _ => none
+  else none
+
+/-- Deep term, and its coefficients (constant, atoms). -/
+partial def parseLin (e : Expr) : StateM LinSt Expr := do
+  if let some n := wordLit? e then return mkApp (mkConst ``Lin.lit) (mkNatLit n)
+  match e.getAppFnArgs with
+  | (``HAdd.hAdd, #[_, _, _, _, a, b]) => return mkApp2 (mkConst ``Lin.add) (← parseLin a) (← parseLin b)
+  | (``HSub.hSub, #[_, _, _, _, a, b]) => return mkApp2 (mkConst ``Lin.sub) (← parseLin a) (← parseLin b)
+  | (``Neg.neg, #[_, _, a]) => return mkApp (mkConst ``Lin.neg) (← parseLin a)
+  | (``Complement.complement, #[_, _, a]) => return mkApp (mkConst ``Lin.not) (← parseLin a)
+  | (``HMul.hMul, #[_, _, _, _, a, b]) =>
+    if let some n := wordLit? b then return mkApp2 (mkConst ``Lin.mul) (← parseLin a) (mkNatLit n)
+    else atom e
+  | _ => atom e
+where
+  atom (e : Expr) : StateM LinSt Expr := do
+    let s ← get
+    match s.atoms.findIdx? (· == e) with
+    | some i => return mkApp (mkConst ``Lin.atom) (mkNatLit i)
+    | none => set { atoms := s.atoms.push e : LinSt }; return mkApp (mkConst ``Lin.atom) (mkNatLit s.atoms.size)
+
+partial def polyOf (e : Expr) (n : Nat) : Array Nat :=
+  let m := 2 ^ 32
+  let z := Array.replicate (n + 1) 0
+  let nat (e : Expr) := e.rawNatLit?.getD (e.nat?.getD 0)
+  match e.getAppFnArgs with
+  | (``Lin.atom, #[i]) => z.set! (nat i + 1) 1
+  | (``Lin.lit, #[k]) => z.set! 0 (nat k)
+  | (``Lin.add, #[a, b]) => Array.zipWith (fun x y => (x + y) % m) (polyOf a n) (polyOf b n)
+  | (``Lin.sub, #[a, b]) => Array.zipWith (fun x y => (x + (m - y)) % m) (polyOf a n) (polyOf b n)
+  | (``Lin.neg, #[a]) => (polyOf a n).map fun x => (m - x) % m
+  | (``Lin.not, #[a]) => let p := (polyOf a n).map fun x => (m - x) % m; p.set! 0 ((p[0]! + m - 1) % m)
+  | (``Lin.mul, #[a, k]) => (polyOf a n).map fun x => x * nat k % m
+  | _ => z
+
+def wordTy : Expr := mkApp (mkConst ``BitVec) (mkNatLit 32)
+def wBin (inst op : Name) (hop : Name) (a b : Expr) : Expr :=
+  mkApp6 (mkConst hop [0, 0, 0]) wordTy wordTy wordTy
+    (mkApp2 (mkConst inst [0]) wordTy (mkApp (mkConst op) (mkNatLit 32))) a b
+def wAdd (a b : Expr) : Expr := wBin ``instHAdd ``BitVec.instAdd ``HAdd.hAdd a b
+def wSub (a b : Expr) : Expr := wBin ``instHSub ``BitVec.instSub ``HSub.hSub a b
+def wMul (a b : Expr) : Expr := wBin ``instHMul ``BitVec.instMul ``HMul.hMul a b
+def wNeg (a : Expr) : Expr := mkApp3 (mkConst ``Neg.neg [0]) wordTy (mkApp (mkConst ``BitVec.instNeg) (mkNatLit 32)) a
+
+/-- Canonical sum: atoms with small coefficients, then those that are subtracted, constant last. `first`: this atom goes
+in front and is left out of the parentheses. -/
+def buildLin (atoms : Array Expr) (p : Array Nat) : Expr := Id.run do
+  let m := 2 ^ 32
+  let order := (Array.range atoms.size).qsort fun i j => Expr.lt atoms[i]! atoms[j]!
+  let mut acc : Option Expr := none
+  for i in order do
+    let c := p[i + 1]!
+    if c != 0 && c < 2 ^ 31 then
+      let t := if c == 1 then atoms[i]! else wMul atoms[i]! (wordLit c)
+      acc := some (match acc with | none => t | some a => wAdd a t)
+  let mut k := p[0]!
+  for i in order do
+    let c := p[i + 1]!
+    if c ≥ 2 ^ 31 then
+      let c := m - c
+      let t := if c == 1 then atoms[i]! else wMul atoms[i]! (wordLit c)
+      match acc with
+      | none => if k == 0 then acc := some (wNeg t) else acc := some (wSub (wordLit k) t); k := 0
+      | some a => acc := some (wSub a t)
+  match acc with
+  | none => return wordLit k
+  | some a => return if k == 0 then a else wAdd a (wordLit k)
+
+/-- A proof of `raw = new` by `mk`, checked with the values `vals` replaced by variables. The kernel then never has to
+look inside a value, where a condition on unknown words could make evaluation explode. -/
+def absEq (vals : Array Expr) (raw new : Expr) (mk : Array Expr → Expr → MetaM Expr) : MetaM Expr := do
+  let mut seen : Std.HashMap ExprStructEq Nat := {}
+  let mut vs := #[]
+  for v in vals do
+    if v.isFVar || seen.contains ⟨v⟩ then continue
+    seen := seen.insert ⟨v⟩ vs.size; vs := vs.push v
+  let seen' := seen
+  let decls ← vs.mapIdxM fun i v => do
+    let t ← inferType v
+    return (Name.mkSimple s!"v{i}", (fun _ => pure t : Array Expr → MetaM Expr))
+  withLocalDeclsD decls fun xs => do
+    let sub (e : Expr) := e.replace fun t => if t.isApp then (seen'[(⟨t⟩ : ExprStructEq)]?).map (xs[·]!) else none
+    let new' := sub new
+    let ty ← mkEq (sub raw) new'
+    let pf ← mk (vals.map sub) new'
+    let body := mkApp4 (mkConst ``eqHint) (← inferType new') (sub raw) new' pf
+    let _ := ty
+    return mkAppN (← mkLambdaFVars xs body) vs
+
+def absRfl (vals : Array Expr) (raw new : Expr) : MetaM Expr :=
+  absEq vals raw new fun _ new' => mkEqRefl new'
+
+/-- Proof that two sums are equal, if they are. -/
+def linEq? (a b : Expr) : MetaM (Option Expr) := do
+  let ((la, lb), s) := (do let x ← parseLin a; let y ← parseLin b; return (x, y) : StateM LinSt (Expr × Expr)).run {}
+  if polyOf la s.atoms.size != polyOf lb s.atoms.size then return none
+  let h ← absEq s.atoms a b fun atoms _ => do
+    let ρ ← mkListLit wordTy atoms.toList
+    return mkApp4 (mkConst ``Lin.eq) ρ la lb (mkApp2 (mkConst ``Eq.refl [1]) (mkConst ``Bool) (mkConst ``true))
+  return some h
+
+def linNorm (e : Expr) : MetaM (Option (Expr × Expr)) := do
+  let (l, s) := (parseLin e).run {}
+  let e' := buildLin s.atoms (polyOf l s.atoms.size)
+  if e' == e then return none
+  let some h ← linEq? e e' | return none
+  return some (e', h)
+
+simproc_decl linAdd ((_ + _ : BitVec 32)) := fun e => do
+  let some (e', h) ← linNorm e | return .continue
+  return .done { expr := e', proof? := h }
+simproc_decl linSub ((_ - _ : BitVec 32)) := fun e => do
+  let some (e', h) ← linNorm e | return .continue
+  return .done { expr := e', proof? := h }
+simproc_decl linNeg ((-_ : BitVec 32)) := fun e => do
+  let some (e', h) ← linNorm e | return .continue
+  return .done { expr := e', proof? := h }
+
+end CortexM.Prove

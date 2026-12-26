@@ -449,4 +449,71 @@ theorem EX.tb (hE : E.Ok img G) {half rn rm} {x v t : Word}
   rw [show (St E.σ r pc f it m).get rn + (if half = true then (St E.σ r pc f it m).r rm <<< 1 else (St E.σ r pc f it m).r rm) = x from hea, this]
   simp only [hv, ← ht]; rfl
 
+/-! ### Forms with a decided or named condition, for the executor -/
+
+theorem EX.bT {c d} (hc : c.holds f = true) (h : WP E G r (pc + 4 + d) f it C Q) : EX E G (.b c d) len r pc f it C Q :=
+  EX.b (fun _ => h) (fun h' => by rw [hc] at h'; cases h')
+theorem EX.bF {c d} (hc : (c.holds f = true) = False) (h : WP E G r (pc + len) f it C Q) : EX E G (.b c d) len r pc f it C Q :=
+  EX.b (fun h' => (hc ▸ h').elim) (fun _ => h)
+theorem EX.bS {c d} {P : Prop} (hc : (c.holds f = true) = P) (h1 : P → WP E G r (pc + 4 + d) f it C Q)
+    (h2 : ¬ P → WP E G r (pc + len) f it C Q) : EX E G (.b c d) len r pc f it C Q :=
+  EX.b (fun h => h1 (hc ▸ h)) (fun h => h2 (by rw [← hc, h]; simp))
+theorem EX.cbzT {nz rn d} (hc : ((r rn == 0) != nz) = true) (h : WP E G r (pc + 4 + d) f it C Q) :
+    EX E G (.cbz nz rn d) len r pc f it C Q := EX.cbz (fun _ => h) (fun h' => by rw [hc] at h'; cases h')
+theorem EX.cbzF {nz rn d} (hc : (((r rn == 0) != nz) = true) = False) (h : WP E G r (pc + len) f it C Q) :
+    EX E G (.cbz nz rn d) len r pc f it C Q := EX.cbz (fun h' => (hc ▸ h').elim) (fun _ => h)
+theorem EX.cbzS {nz rn d} {P : Prop} (hc : (((r rn == 0) != nz) = true) = P) (h1 : P → WP E G r (pc + 4 + d) f it C Q)
+    (h2 : ¬ P → WP E G r (pc + len) f it C Q) : EX E G (.cbz nz rn d) len r pc f it C Q :=
+  EX.cbz (fun h => h1 (hc ▸ h)) (fun h => h2 (by rw [← hc, h]; simp))
+
+theorem WP.itT (hE : E.Ok img G) {i} (hi : instr img pc = some (i, len)) {c : Cond} {it' : BitVec 8}
+    (h0 : it ≠ 0) (hok : i.itOk (len == 2) (it &&& 15 == 8) = true) (hb : i.isBkpt = false)
+    (hc : condOf (it >>> 4).toNat = c) (ha : itAdvance it = it') (hp : c.holds f = true)
+    (h : EX E G (itInstr i len) len r pc f it' C Q) : WP E G r pc f it C Q :=
+  WP.itx hE hi h0 hok hb hc ha (fun _ => h) (fun h' => by rw [hp] at h'; cases h')
+theorem WP.itF (hE : E.Ok img G) {i} (hi : instr img pc = some (i, len)) {c : Cond} {it' : BitVec 8}
+    (h0 : it ≠ 0) (hok : i.itOk (len == 2) (it &&& 15 == 8) = true) (hb : i.isBkpt = false)
+    (hc : condOf (it >>> 4).toNat = c) (ha : itAdvance it = it') (hp : (c.holds f = true) = False)
+    (h : WP E G r (pc + len) f it' C Q) : WP E G r pc f it C Q :=
+  WP.itx hE hi h0 hok hb hc ha (fun h' => (hp ▸ h').elim) (fun _ => h)
+theorem WP.itS (hE : E.Ok img G) {i} (hi : instr img pc = some (i, len)) {c : Cond} {it' : BitVec 8}
+    (h0 : it ≠ 0) (hok : i.itOk (len == 2) (it &&& 15 == 8) = true) (hb : i.isBkpt = false)
+    (hc : condOf (it >>> 4).toNat = c) (ha : itAdvance it = it') {P : Prop} (hp : (c.holds f = true) = P)
+    (h1 : P → EX E G (itInstr i len) len r pc f it' C Q)
+    (h2 : ¬ P → WP E G r (pc + len) f it' C Q) : WP E G r pc f it C Q :=
+  WP.itx hE hi h0 hok hb hc ha (fun h => h1 (hp ▸ h)) (fun h => h2 (by rw [← hp, h]; simp))
+
+/-- A register instruction under a condition `P`, as a value. -/
+theorem WP.itV (hE : E.Ok img G) {i} (hi : instr img pc = some (i, len)) {c : Cond} {it' : BitVec 8}
+    (h0 : it ≠ 0) (hok : i.itOk (len == 2) (it &&& 15 == 8) = true) (hb : i.isBkpt = false)
+    (hc : condOf (it >>> 4).toNat = c) (ha : itAdvance it = it') {P : Prop} [Decidable P] (hp : (c.holds f = true) = P)
+    {rd : Reg} {v : Word} {f' : Flags}
+    (hx : ∀ Q, WP E G (upd r rd v) (pc + len) f' it' C Q → EX E G (itInstr i len) len r pc f it' C Q)
+    (h : WP E G (upd r rd (if P then v else r rd)) (pc + len) (if P then f' else f) it' C Q) :
+    WP E G r pc f it C Q := by
+  refine WP.itS hE hi h0 hok hb hc ha hp (fun hh => hx Q ?_) (fun hh => ?_)
+  · simpa [hh] using h
+  · have e : upd r rd (r rd) = r := by funext k; simp only [upd]; split <;> simp_all
+    simpa [hh, e] using h
+
+/-- Load with the value given. -/
+theorem EX.ldrV (hE : E.Ok img G) {sz sg rt a} {k off : Nat} {g : Seg} {c : Mm} {v : Word} (hG : G[k]? = some g) (hC : C[k]? = some c)
+    (hea : ael a r pc = g.at off) (hn : off + sz.bytes ≤ g.2) (ha : alignOk img.profile sz g.1 off) (hrt : rt ≠ 15)
+    (hv : c.load sz off = v)
+    (h : WP E G (upd (awb a r r) rt (spv rt (ldv sg sz v))) (pc + len) f it C Q) :
+    EX E G (.ldr sz sg rt a) len r pc f it C Q := by
+  subst hv; exact EX.ldr hE hG hC hea hn ha hrt h
+
+theorem load_skip {o off : Nat} {s sz : Size} {v x : Word} {m : Mm} (h : o + s.bytes ≤ off ∨ off + sz.bytes ≤ o)
+    (hx : m.load sz off = x) : (Mm.wr o s v m).load sz off = x := by
+  rw [Mm.load_eq, rdf_wr_ne h, ← Mm.load_eq]; exact hx
+theorem load_same {o off : Nat} {s sz : Size} {v : Word} {m : Mm} (h : o = off) (hs : s = sz) :
+    (Mm.wr o s v m).load sz off = sz.trunc v := by
+  subst h hs; rw [Mm.load_eq, rdf_wr_same]
+theorem load_ite {o off : Nat} {v x : Word} {m : Mm} (hx : m.load .b off = x) :
+    (Mm.wr o .b v m).load .b off = if o = off then Size.b.trunc v else x := by
+  split
+  · rename_i h; exact load_same h rfl
+  · rename_i h; exact load_skip (by simp only [Size.bytes]; omega) hx
+
 end CortexM.Prove
