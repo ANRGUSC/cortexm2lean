@@ -196,13 +196,27 @@ def join : List (List Byte) → List Byte
 /-- What `echo` prints for these arguments: they are joined by spaces, and a newline follows unless
 the first one is `-n`, which is not printed. -/
 def echo : List (List Byte) → List Byte
-  | [] => [10]
-  | a :: as => if a = [45, 110] then join as else join (a :: as) ++ [10]
+  | [] => [10#8]
+  | a :: as => if a = [45#8, 110#8] then join as else join (a :: as) ++ [10#8]
 
 /-- Room for the words and one byte after each. -/
 def total : List (List Byte) → Nat
   | [] => 0
   | w :: ws => w.length + 1 + total ws
+
+theorem tails_length (ws : List (List Byte)) : (tails ws).length = total ws := by
+  induction ws with
+  | nil => rfl
+  | cons w ws ih => simp only [tails, total, List.length_append, List.length_cons, ih]
+
+theorem clz_zero : (0#32).clz >>> 5 = 1#32 := by decide
+
+theorem clz_ne_zero {x : Word} (h : ¬ x = 0#32) : x.clz >>> 5 = 0#32 := by
+  have h1 : x.clz < 32#32 := BitVec.clz_lt_iff_ne_zero.mpr h
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
+  rw [BitVec.lt_def] at h1
+  simp only [BitVec.toNat_ofNat] at h1 ⊢; omega
 
 /-- A length below 4096, as the code tests it. -/
 theorem len_shift {n : Nat} (h : n < 4096) : BitVec.ofNat 32 n >>> 12 = 0#32 := by

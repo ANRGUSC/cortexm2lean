@@ -879,7 +879,152 @@ theorem main_ {name : List Byte} {args : List (List Byte)} (hl : Link l) (hpc : 
         rcases j with ⟨j, hj⟩; simp only [Fin.ext_iff] at *; omega
       rcases this with rfl | rfl | rfl <;> simp
     all_goals simp (disch := decide) [read_write_disj, Size.trunc, h14]
-  sorry
+  have hc : Clear [(0x20000028, 0x2000002C), (0x2000FF00, 0x2000FFF8)] := by simp [Clear]
+  have hm : ∀ {m m' : Mem}, Frame [(0x20000028, 0x2000002C), (0x2000FF00, 0x2000FFF8)] m m' → Frame mainRange m m' :=
+    fun hf => hf.mono fun a ha => by
+      simp only [mainRange, touched, In] at ha ⊢
+      rcases ha with x | x | x
+      · exact .inl (by omega)
+      · exact .inr (.inl x)
+      · exact x.elim
+  have flagOf : ∀ {m : Mem}, Frame [(0x20000028, 0x2000002C), (0x2000FF00, 0x2000FFF8)] s.mem m →
+      m.read .b 0x2000002C#32 = 0#32 := fun hf => (hf.read (by decide)).trans hfl
+  cases args with
+  | nil =>
+    simp only [Args] at a5
+    refine Reach.seq (start 0#32 a5) ?_
+    rintro u ⟨u1, u2, u0, ur1, u6, u13, uk, us, uf⟩
+    hstep (i05e h) [u1, u0]
+    simpa [echo] using main_newline h (o := []) hl h13 (u := { u with pc := 168#32 }) rfl u2 u13 uk us
+      (hout.frame uf (by simp) (by simp)) (by simp) ((uf.word (by decide)).trans hs) (hm uf)
+  | cons a as =>
+    obtain ⟨⟨p, b1, b2, b3, b4⟩, b5⟩ := a5
+    simp only [List.length_cons] at hn
+    simp only [total] at ho
+    have hpz := ad_ne_zero (n := p) (by omega) (by omega)
+    refine Reach.seq (start _ b1) ?_
+    rintro u ⟨u1, u2, u0, ur1, u6, u13, uk, us, uf⟩
+    have b5' := b5.frame uf hc (by omega) (by omega)
+    have b4' := b4.frame uf (by omega) fun i hi r hr => by have := (hc r hr).2; omega
+    have b1' := (uf.word (p := 0x20000034#32) (by decide)).trans b1
+    have hs' : Stdout u.mem := (uf.word (by decide)).trans hs
+    have hout' := hout.frame uf (by simp) (by simp)
+    hstep (i05e h) [u1, u0, hpz]
+    hstep (i060 h) [ur1]
+    hstep (i062 h) [ur1, u6]
+    hstep (i066 h) []
+    hstep (i06a h) []
+    hstep (i06e h) []
+    refine Reach.seq (strcmp_n h (l := 0x73#32) (p := p) (bs := a) (by decide) rfl u2 (by simp [u0]) (by simp) (by simp)
+      (by omega) (by omega) b4') ?_
+    rintro t ⟨⟨t1, t2, t3, t4⟩, t5, t6⟩
+    simp only at t6
+    obtain ⟨k4, k5, k6, k7, k8, k9, k10, k11⟩ := each t4
+    simp [u6, u13] at t1 t3 k4 k5 k6 k7 k8 k9 k10 k11
+    have kk : ∀ j : Reg, 9 ≤ j.val → j.val ≤ 11 → t.r j = s.r j := by
+      intro j a b
+      rw [← uk j a b]
+      have h4 : j ≠ 4 := by rintro rfl; exact absurd a (by decide)
+      have h5 : j ≠ 5 := by rintro rfl; exact absurd a (by decide)
+      have h1 : j ≠ 1 := by rintro rfl; exact absurd a (by decide)
+      have h14 : j ≠ 14 := by rintro rfl; exact absurd b (by decide)
+      simpa [h1, h4, h5, h14] using t4 j (by omega) b
+    hstep (i072 h) [t1]
+    by_cases ha : a = [45#8, 110#8]
+    · have hr := t5.mpr ha
+      have e : echo (a :: as) = join as := by simp only [echo]; rw [ite_eq_left ha]
+      rw [e]
+      have hsv := us
+      have hou := hout'
+      rw [← t6] at hsv hou
+      cases as with
+      | nil =>
+        have b5' : u.mem.read .w 0x20000038#32 = 0#32 := b5'
+        hstep (i074 h) [hr]
+        hstep (i078 h) [clz_zero]
+        hstep (i07a h) [k4, t6, b5']
+        hstep (i07e h) []
+        hstep (i0a2 h) [hr]
+        hstep (i0a6 h) [Cond.holds, subFlags]
+        refine main_end h hl h13 ?_ t2 (by simp [t3]) ?_ us hout' (by simp [join]) (hm uf)
+        · rfl
+        · intro j a b
+          rw [← kk j a b]
+          have h0 : j ≠ 0 := by rintro rfl; exact absurd a (by decide)
+          have h1 : j ≠ 1 := by rintro rfl; exact absurd a (by decide)
+          have h8 : j ≠ 8 := by rintro rfl; exact absurd a (by decide)
+          simp [h0, h1, h8]
+      | cons b bs =>
+        obtain ⟨⟨p', c1, c2, c3, c4⟩, c5⟩ := b5'
+        have c1 : u.mem.read .w 0x20000038#32 = BitVec.ofNat 32 p' := c1
+        have hpz' := ad_ne_zero (n := p') (by omega) (by omega)
+        simp only [total] at ho
+        simp only [List.length_cons] at hn
+        hstep (i074 h) [hr]
+        hstep (i078 h) [clz_zero]
+        hstep (i07a h) [k4, t6, c1]
+        hstep (i07e h) [hpz']
+        hstep (i080 h) []
+        hstep (i082 h) [k6]
+        hstep (i086 h) [k5]
+        hstep (i088 h) []
+        hstep (i08c h) []
+        hstep (i08e h) []
+        hstep (i092 h) []
+        refine Reach.seq (words h bs b p' 0x2000003C [] true _ rfl t2 (by simp) (by simp) (by simp) (by simp [t3]) c2 c3
+          c4 c5 (by decide) (by omega) (by decide)
+          (flagOf uf) (by simp; omega) hs' hout') ?_
+        rintro v ⟨v1, v2, v3, v4, v5, v6⟩
+        have v8 := v4 8 (by decide) (by decide)
+        simp at v5 v6 v8
+        hstep (i0a2 h) [v1, v8, hr]
+        hstep (i0a6 h) [Cond.holds, subFlags]
+        have hlen := tails_length bs
+        refine main_end h hl h13 ?_ v2 v3 ?_ (us.frame v6 (by simp [wordRange, touched, outRange])) v5
+          (by simp [join]; omega) ((hm uf).trans (toMain v6))
+        · rfl
+        · intro j a b
+          rw [← kk j a b]
+          have h0 : j ≠ 0 := by rintro rfl; exact absurd a (by decide)
+          have h1 : j ≠ 1 := by rintro rfl; exact absurd a (by decide)
+          have h5 : j ≠ 5 := by rintro rfl; exact absurd a (by decide)
+          have h6 : j ≠ 6 := by rintro rfl; exact absurd a (by decide)
+          have h8 : j ≠ 8 := by rintro rfl; exact absurd a (by decide)
+          simpa [h0, h1, h5, h6, h8] using v4 j (by omega) b
+    · have hr : ¬ t.r 0 = 0#32 := fun e => ha (t5.mp e)
+      hstep (i074 h) []
+      hstep (i078 h) [clz_ne_zero hr]
+      hstep (i07a h) [k4, t6, b1']
+      hstep (i07e h) [hpz]
+      hstep (i080 h) []
+      hstep (i082 h) [k6]
+      hstep (i086 h) [k5]
+      hstep (i088 h) []
+      hstep (i08c h) []
+      hstep (i08e h) []
+      hstep (i092 h) []
+      refine Reach.seq (words h as a p 0x20000038 [] true _ rfl t2 (by simp) (by simp) (by simp) (by simp [t3]) b2 b3
+        (by simpa [t6] using b4') (by simpa [t6] using b5') (by decide) (by omega) (by decide)
+        (by simpa [t6] using flagOf uf) (by simp; omega) (by simpa [t6] using hs') (by simpa [t6] using hout')) ?_
+      rintro v ⟨v1, v2, v3, v4, v5, v6⟩
+      have v8 := v4 8 (by decide) (by decide)
+      simp [t6] at v5 v6 v8
+      hstep (i0a2 h) [v1, v8]
+      hstep (i0a6 h) [Cond.holds, subFlags, hr]
+      have e : echo (a :: as) = a ++ tails as ++ [10#8] := by simp only [echo]; rw [ite_eq_right ha]; rfl
+      rw [e]
+      have hlen := tails_length as
+      refine main_newline h hl h13 ?_ v2 v3 ?_ (us.frame v6 (by simp [wordRange, touched, outRange])) v5
+        (by simp; omega) ((v6.word (by decide)).trans hs') ((hm uf).trans (toMain v6))
+      · rfl
+      · intro j a b
+        rw [← kk j a b]
+        have h0 : j ≠ 0 := by rintro rfl; exact absurd a (by decide)
+        have h1 : j ≠ 1 := by rintro rfl; exact absurd a (by decide)
+        have h5 : j ≠ 5 := by rintro rfl; exact absurd a (by decide)
+        have h6 : j ≠ 6 := by rintro rfl; exact absurd a (by decide)
+        have h8 : j ≠ 8 := by rintro rfl; exact absurd a (by decide)
+        simpa [h0, h1, h5, h6, h8] using v4 j (by omega) b
 
 end
 end EchoV7m
