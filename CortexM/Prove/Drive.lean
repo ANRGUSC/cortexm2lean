@@ -918,7 +918,7 @@ def decideBounds (P : Expr) : MetaM (Option Decision) := do
     if let some h ← no then
       if neg then return some (.yes (← mkEqTrue (← mkAppM ``of_eq_false #[h]))) else return some (.no h)
     if let some (m, _) := lo then if m ≥ 2 && m == n then
-      if let some (m', _) := hi then if n < m' then return some .open_
+      if let some (m', _) := hi then if n < m' then if ← alone t then return some .open_
     return none
   | .lo t n _ | .hi t n _ =>
     let up := c matches .hi ..
@@ -934,9 +934,20 @@ def decideBounds (P : Expr) : MetaM (Option Decision) := do
       if isTrue.isSome then return some (.yes (← mkEqTrue h)) else return some (.no (← mkEqFalse h))
     -- `t ≤ m` for the lower bound `m` of a counter
     if let (some (m, _), some (m', _)) := (lo, hi) then
-      if m ≥ 2 && m < m' && (if up then n == m || n == m + 1 else n == m + 1 || n == m + 2) && n < m' then return some .open_
+      if m ≥ 2 && m < m' && (if up then n == m || n == m + 1 else n == m + 1 || n == m + 2) && n < m' then if ← alone t then return some .open_
     return none
 where
+  /-- No other word with bounds depends on the inputs in `t`: such a word may count along with `t`. -/
+  alone (t : Expr) : MetaM Bool := do
+    let vs := (collectFVars {} t).fvarSet
+    for d in ← getLCtx do
+      if d.isImplementationDetail || !d.type.isAppOfArity ``LE.le 4 then continue
+      let ty ← instantiateMVars d.type
+      let a := ty.appFn!.appArg!; let b := ty.appArg!
+      let x := if a.nat?.isSome then b else a
+      unless (a.nat?.isSome || b.nat?.isSome) && x.isAppOfArity ``BitVec.toNat 2 do continue
+      if x.appArg! != t && (collectFVars {} x).fvarIds.any vs.contains then return false
+    return true
   boundProof (goal _t : Expr) (f : FVarId) : MetaM (Option Expr) := do
     let m ← mkFreshExprMVar (← mkArrow (← f.getType) goal)
     try
