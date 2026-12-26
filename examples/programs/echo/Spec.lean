@@ -91,6 +91,34 @@ macro "keeps" h:term : tactic => `(tactic| (
   repeat (refine keep_upd (by decide) ?_)
   exact $h))
 
+theorem each {f g : Reg → Word} (h : ∀ j : Reg, 4 ≤ j.val → j.val ≤ 11 → f j = g j) :
+    f 4 = g 4 ∧ f 5 = g 5 ∧ f 6 = g 6 ∧ f 7 = g 7 ∧ f 8 = g 8 ∧ f 9 = g 9 ∧ f 10 = g 10 ∧ f 11 = g 11 :=
+  ⟨h 4 (by decide) (by decide), h 5 (by decide) (by decide), h 6 (by decide) (by decide),
+    h 7 (by decide) (by decide), h 8 (by decide) (by decide), h 9 (by decide) (by decide),
+    h 10 (by decide) (by decide), h 11 (by decide) (by decide)⟩
+
+theorem byte_at {m : Mem} {a : Nat} {v : Word} (h : a < 2 ^ 32) :
+    Mem.write m .b (BitVec.ofNat 32 a) v (BitVec.ofNat 32 a) = v.setWidth 8 := by
+  rw [write_byte_ad h h, ite_eq_left rfl]
+
+theorem Bytes.single {m : Mem} {a : Nat} {b : Byte} (h : a < 2 ^ 32) :
+    Bytes (Mem.write m .b (BitVec.ofNat 32 a) (b.setWidth 32)) a [b] := by
+  intro i hi
+  have : i = 0 := by simpa using hi
+  subst this
+  exact (byte_at h).trans (by simp)
+
+/-- What a function changes that has its frame and those of its callees between `lo` and its stack
+pointer and that writes output. -/
+def touched (lo sp : Nat) : List (Nat × Nat) := (lo, sp) :: outRange
+
+theorem _root_.CortexM.Machine.Frame.grow {lo lo' sp sp' : Nat} (h : Frame (touched lo sp) m m')
+    (h1 : lo' ≤ lo) (h2 : sp ≤ sp') : Frame (touched lo' sp') m m' :=
+  h.mono fun _ => Or.imp (fun x => ⟨Nat.le_trans h1 x.1, Nat.lt_of_lt_of_le x.2 h2⟩) id
+
+theorem _root_.CortexM.Machine.Frame.stack {lo sp : Nat} (h : Frame [(lo, sp)] m m') :
+    Frame (touched lo sp) m m' := h.mono fun _ => Or.imp id False.elim
+
 /-- Proves that a chain of stores at known addresses stays in known ranges. -/
 macro "frames" : tactic => `(tactic| (
   repeat (refine Frame.write ?_ (by
