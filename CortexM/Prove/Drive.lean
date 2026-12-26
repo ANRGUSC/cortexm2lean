@@ -360,7 +360,7 @@ def powFacts (ps : List Expr) (le : Expr → MetaM (Option Expr)) : MetaM (List 
   return out
 
 def leE (a b : Expr) : Expr := mkApp4 (mkConst ``LE.le [0]) (mkConst ``Nat) (mkConst ``instLENat) a b
-theorem or_one_cases {w : Nat} (x : BitVec w) (y : BitVec w) (h : y.toNat = 1) : x.toNat ≤ (x ||| y).toNat ∧ (x ||| y).toNat ≤ x.toNat + 1 := by
+theorem or_one_cases {w : Nat} (x : BitVec w) (y : BitVec w) (h : y.toNat = 1) : (x ||| y).toNat = 2 * (x.toNat / 2) + 1 := by
   rw [BitVec.toNat_or, h]
   have h1 : (x.toNat ||| 1) / 2 = x.toNat / 2 := by
     apply Nat.eq_of_testBit_eq; intro i

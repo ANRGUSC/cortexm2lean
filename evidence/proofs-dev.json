@@ -336,10 +336,19 @@
     "seconds": 4.5
    },
    "D41": {
+    "bytes_checked": 726,
     "cause": "time limit",
+    "contract_sha256": "eb60b261f4dc4347edeae6ec25728f2bb5aecc1f11c2d40ddb04f3d7f648b8df",
+    "elf_sha256": "69e6a5964b62c62f65a7f75c3ae400ce96fe2502dd751539e2bfcbff1a5802ce",
     "label": "inconclusive",
-    "peak_mb": 2839,
-    "seconds": 60.1
+    "limits": {
+     "memory_mb": 6144,
+     "seconds": 300
+    },
+    "peak_mb": 2867,
+    "prover_sha256": "a9ab3dbefda174872cbebd2814226bd7886c545bacbc7f0c284ec06e1310542d",
+    "seconds": 285.7,
+    "tool_commit": "467ab1b04ffcfaeff67ebd46a523d6b40e239a76"
    },
    "D42": {
     "cause": "time limit",
@@ -393,10 +402,19 @@
     "seconds": 9.2
    },
    "D48": {
+    "bytes_checked": 968,
     "cause": "time limit",
+    "contract_sha256": "de849d737b867fc4f8285272fbe06f885751fe6f0fd8f140a588d112dd3296ab",
+    "elf_sha256": "068699d8c0a1b136fb54dc6d84a018ca77f7872bd05fc169f6cdd4f7ca7dd804",
     "label": "inconclusive",
-    "peak_mb": 1923,
-    "seconds": 60.1
+    "limits": {
+     "memory_mb": 6144,
+     "seconds": 300
+    },
+    "peak_mb": 1811,
+    "prover_sha256": "a9ab3dbefda174872cbebd2814226bd7886c545bacbc7f0c284ec06e1310542d",
+    "seconds": 285.7,
+    "tool_commit": "467ab1b04ffcfaeff67ebd46a523d6b40e239a76"
    },
    "D49": {
     "axioms": [
@@ -424,10 +442,19 @@
     "seconds": 2.9
    },
    "D02": {
-    "cause": "access that could not be placed",
+    "bytes_checked": 873,
+    "cause": "no output",
+    "contract_sha256": "4bf37e44c88583e9d1c606414b556ab20f2d96abadb2c75ae0ef613d17dc50b3",
+    "elf_sha256": "35179b5277952027876efc5fd2bc2a9ba0c0fab1113adb09ed1d37d2231486ce",
     "label": "inconclusive",
-    "peak_mb": 1458,
-    "seconds": 5.5
+    "limits": {
+     "memory_mb": 6144,
+     "seconds": 300
+    },
+    "peak_mb": 2119,
+    "prover_sha256": "a9ab3dbefda174872cbebd2814226bd7886c545bacbc7f0c284ec06e1310542d",
+    "seconds": 185.7,
+    "tool_commit": "467ab1b04ffcfaeff67ebd46a523d6b40e239a76"
    },
    "D03": {
     "axioms": [
@@ -693,10 +720,19 @@
     "seconds": 21.4
    },
    "D34": {
-    "cause": "at 134218044#32: load",
+    "bytes_checked": 5094,
+    "cause": "time limit",
+    "contract_sha256": "bdfd6a3fb8e129254c024a7b0ef0ab68d84964379997d9ed9b6e9b284383e751",
+    "elf_sha256": "8451e44b44d4ad943f690de0950a7e5b8418c9353949defa10675edb41870678",
     "label": "inconclusive",
-    "peak_mb": 1723,
-    "seconds": 26.6
+    "limits": {
+     "memory_mb": 6144,
+     "seconds": 300
+    },
+    "peak_mb": 2741,
+    "prover_sha256": "a9ab3dbefda174872cbebd2814226bd7886c545bacbc7f0c284ec06e1310542d",
+    "seconds": 285.7,
+    "tool_commit": "467ab1b04ffcfaeff67ebd46a523d6b40e239a76"
    },
    "D35": {
     "axioms": [
@@ -824,10 +860,19 @@
     "seconds": 62.6
    },
    "D48": {
-    "cause": "time limit",
+    "bytes_checked": 1004,
+    "cause": "a proof step failed",
+    "contract_sha256": "de849d737b867fc4f8285272fbe06f885751fe6f0fd8f140a588d112dd3296ab",
+    "elf_sha256": "2de07bb2825241489d6b586ecbf11a15e84e98f1d220ba41fe61c28b79e09da7",
     "label": "inconclusive",
-    "peak_mb": 2070,
-    "seconds": 60.1
+    "limits": {
+     "memory_mb": 6144,
+     "seconds": 300
+    },
+    "peak_mb": 1647,
+    "prover_sha256": "a9ab3dbefda174872cbebd2814226bd7886c545bacbc7f0c284ec06e1310542d",
+    "seconds": 91.0,
+    "tool_commit": "467ab1b04ffcfaeff67ebd46a523d6b40e239a76"
    },
    "D49": {
     "axioms": [
@@ -876,17 +921,18 @@
    },
    "measure4_unconditional": 18,
    "measure6_samples_accepted": 3600,
+   "measured": 50,
    "samples": 10000
   },
   "armv7m": {
    "causes": {
-    "access that could not be placed": 4,
-    "at 134218044#32: load": 1,
+    "a proof step failed": 1,
+    "access that could not be placed": 3,
     "contract goal not solved": 5,
     "load from a table at an unknown index": 4,
     "memory bound not proved": 3,
     "memory limit": 1,
-    "no output": 4,
+    "no output": 5,
     "no rule for an instruction": 1,
     "time limit": 3
    },
@@ -899,6 +945,7 @@
    },
    "measure4_unconditional": 22,
    "measure6_samples_accepted": 4400,
+   "measured": 50,
    "samples": 10000
   }
  }

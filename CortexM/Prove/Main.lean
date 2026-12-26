@@ -330,7 +330,11 @@ def splitFor (g : MVarId) (wt : Want) : X (Option (Array MVarId)) := g.withConte
         if ok.isSome then
           let mut out := #[]
           let mut g := g
-          for k in [0:n] do
+          -- bounds that are known already
+          let (lo, hi) ← if top then pure (none, none) else boundsOf x
+          let from_ := (lo.map (·.1)).getD 0
+          let to_ := min n ((hi.map (·.1 + 1)).getD n)
+          for k in [from_:to_] do
             let lit := mkApp2 (mkConst ``BitVec.ofNat) w (mkNatLit (base + k))
             let p ← mkEq x lit
             let (d, _) ← g.withContext ((decideP p).run #[])
@@ -731,7 +735,7 @@ theorem all_getD {l : List Byte} {P : Byte → Prop} (h : ∀ x ∈ l, P x) (h0 
 
 /-- Decide which argument of `min` and `max` it is, write indexes as sums of numbers, and use facts about all elements of a list
 for the elements that occur. -/
-def prepare (g : MVarId) : X (Option MVarId) := g.withContext do
+partial def prepare (g : MVarId) (fuel : Nat := 4) : X (Option MVarId) := g.withContext do
   let ty ← instantiateMVars (← g.getType)
   let mut eqs : Array Expr := #[]
   let mut idx : Std.HashSet Expr := {}
@@ -746,6 +750,16 @@ def prepare (g : MVarId) : X (Option MVarId) := g.withContext do
       seen := seen.insert e
       if !e.hasLooseBVars then
         match e.getAppFnArgs with
+        | (``List.length, #[_, l]) =>
+          if l.isFVar then
+            for d in ← getLCtx do
+              if d.isImplementationDetail then continue
+              let some (_, a, b) := d.type.eq? | continue
+              if a.isAppOfArity ``List.length 2 && a.appArg! == l then
+                let b ← instantiateMVars b
+                if b.hasFVar || b.nat?.isSome then
+                  if b.nat?.isSome then eqs := eqs.push (← mkExpectedTypeHint d.toExpr (← mkEq e b))
+                else if let some k ← closedNat? b then eqs := eqs.push (← mkExpectedTypeHint d.toExpr (← mkEq e (mkNatLit k)))
         | (``Min.min, #[.const ``Nat _, _, a, b]) =>
           if a.nat?.isNone || b.nat?.isNone then
             if let some h := (← (omegaProve (leE a b)).run #[]).1 then eqs := eqs.push (← mkAppM ``Nat.min_eq_left #[h])
@@ -763,9 +777,15 @@ def prepare (g : MVarId) : X (Option MVarId) := g.withContext do
               let x := l.appFn!.appArg!
               if l != e.getAppArgs[1]! || k == 0 then
                 eqs := eqs.push (← mkExpectedTypeHint (← mkEqRefl x) (← mkEq e x)); continue
+          if let (``HAppend.hAppend, #[_, _, _, _, l1, l2]) := l.getAppFnArgs then
+            let h ← mkAppM ``getD_append #[l1, l2, i]
+            let some (_, _, r) := (← inferType h).eq? | continue
+            eqs := eqs.push (← mkExpectedTypeHint h (← mkEq e r))
           unless elems.contains e do elems := elems.push e
           if (natLit? i).isNone && !idx.contains i then
             idx := idx.insert i
+            if !i.hasFVar then
+              if let some k ← closedNat? i then eqs := eqs.push (← mkExpectedTypeHint (← mkEqRefl i) (← mkEq i (mkNatLit k))); continue
             let i' ← plain i
             if i' != i then
               if let some h := (← (omegaProve (← mkEq i i')).run #[]).1 then eqs := eqs.push h
@@ -802,7 +822,7 @@ def prepare (g : MVarId) : X (Option MVarId) := g.withContext do
         if (← g.getDecl).lctx.any fun d => d.type == q then continue
         g := (← (← g.assert `hall q h).intro1P).2
     return g
-  if new then return some g else return some g
+  if new && fuel > 0 then prepare g (fuel - 1) else return some g
 where
   /-- The number of a word as a sum of numbers, if it doesn't wrap. -/
   plain (i : Expr) : MetaM Expr := do
@@ -1216,6 +1236,12 @@ elab "cm_run" : tactic => do
     let cx ← unsafe mkCx imgE
     let t0 ← IO.monoMsNow
     let finish (g : MVarId) : X Unit := do
+     let gs ← (do
+       -- the contract may ask for `x ^ n`, or for `n` bytes: `n` is known at the end of most paths
+       let xs ← g.withContext exponents
+       if xs.isEmpty then return #[g]
+       return (← splitFor g (.vars xs)).getD #[g] : X (Array MVarId))
+     for g in gs do
       let (gs, _) ← Elab.runTactic g (← `(tactic| first | (cm_post <;> cm_solve)))  -- `first`: an error is an error, not a `sorry`
       unless gs.isEmpty do throwError "open goals"
     let (_, st) ← ((runAll finish g).run cx).run {}
