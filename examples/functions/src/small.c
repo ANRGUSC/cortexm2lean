@@ -1,0 +1,10 @@
+/* Small functions of our own, compiled with clang -Os. SPDX: same licence as the repository. */
+#include <stdint.h>
+uint32_t clamp_u32(uint32_t x, uint32_t lo, uint32_t hi) { return x < lo ? lo : x > hi ? hi : x; }
+uint32_t is_digit(uint8_t c) { return c >= '0' && c <= '9'; }
+uint32_t abs_diff(uint32_t a, uint32_t b) { return a > b ? a - b : b - a; }
+uint64_t add64(uint64_t a, uint64_t b) { return a + b; }
+uint32_t load_be16(const uint8_t *p) { return (uint32_t)p[0] << 8 | p[1]; }
+void store_le32(uint8_t *p, uint32_t v) { for (int i = 0; i < 4; i++) p[i] = (uint8_t)(v >> 8 * i); }
+void clear16(uint8_t *p) { for (int i = 0; i < 16; i++) p[i] = 0; }
+uint32_t sum8(const uint8_t *p) { uint32_t s = 0; for (int i = 0; i < 8; i++) s += p[i]; return s; }

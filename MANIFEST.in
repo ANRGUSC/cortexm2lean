@@ -1,0 +1,7 @@
+include CortexM.lean CC2Lean.lean CheckMain.lean lakefile.toml lake-manifest.json lean-toolchain LICENSE CHANGELOG.md
+graft CortexM
+graft licenses
+graft tools
+graft tests/machine/profiles
+global-exclude __pycache__ *.pyc
+include examples/functions/elf/clamp_u32-armv7m.elf examples/functions/contracts/clamp_u32.json examples/functions/contracts/clamp_u32.lean

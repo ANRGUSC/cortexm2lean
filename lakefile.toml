@@ -1,6 +1,42 @@
 name = "cortexm2lean"
-version = "0.1.0"
-defaultTargets = ["CortexM"]
+version = "0.2.0"
+defaultTargets = ["CortexM", "CC2Lean", "Stm32", "Programs"]
 
 [[lean_lib]]
 name = "CortexM"
+
+[[lean_lib]]
+name = "CC2Lean"
+
+[[lean_exe]]
+name = "thumb"
+root = "ThumbMain"
+
+[[lean_exe]]
+name = "replay"
+root = "ReplayMain"
+supportInterpreter = true
+
+# The separate judge of the proof tool's theorems
+[[lean_exe]]
+name = "checkproof"
+root = "CheckMain"
+
+# Whole programs proved from reset
+[[lean_lib]]
+name = "Stm32"
+srcDir = "examples/stm32"
+roots = ["blinky", "systick"]
+globs = ["blinky.+", "systick.+"]
+
+# The two programs in the model, for the comparison with emulators
+[[lean_exe]]
+name = "board"
+root = "BoardMain"
+
+# Programs that talk to a host through a mailbox in RAM
+[[lean_lib]]
+name = "Programs"
+srcDir = "examples/programs"
+roots = ["echo"]
+globs = ["echo.+"]
