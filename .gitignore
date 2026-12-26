@@ -1,6 +1,6 @@
-.lake/
-__pycache__/
 *.pyc
+.lake/
 .venv/
+__pycache__/
 build/
 dist/

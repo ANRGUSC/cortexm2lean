@@ -124,3 +124,65 @@ CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
 OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
+
+# Thumb machine model (`CortexM/Machine`)
+
+The full model, separate from the register-only one above. It covers every form of the two lists
+in `tests/machine/profiles`: 82 for ARMv6-M and 225 for ARMv7-M (no DSP, no floating point).
+`Config.profile` selects the list, and ARMv6-M rejects what it lacks.
+
+| File | Content |
+|---|---|
+| `State.lean` | Registers, flags, system registers, memory, region map, checked loads and stores, read-over-write and frame lemmas |
+| `Decode.lean` | `Instr` and `decode` |
+| `Exec.lean` | `exec` for one instruction, IT blocks, exception entry and return, `step`, `run` |
+| `Lemmas.lean` | `step_at` (a step at a ROM address without fetch or decoding), conditions after CMP, composition of runs |
+| `Runner.lean`, `ThumbMain.lean` | Fast execution and test driver, about 1.8 s per million instructions. Not used by proofs |
+
+## Outcomes
+`step` gives a next state, a `fault` with its kind, `unsupported` with the words, or a `host` call
+(SVC or BKPT, with the state after it). The caller serves a host call, or applies
+`enterException cfg 11` for the architectural SVC. `run` stops at a given PC.
+
+## Memory
+- Flash is in `Config.rom`, RAM in `State.mem`. A store cannot change flash, so code never depends on the state.
+- An access must lie in one region that permits it. Anything else is a fault, also an access that crosses from one region into the next.
+- A device read takes the next value of the oracle `State.dev` and is counted. A device write is appended to `State.trace`. A word written to 0xE000ED08 also moves the vector table. No other device register has an effect, which includes the SysTick and NVIC registers and SCB_AIRCR.
+- Unaligned LDR, STR, LDRH and STRH work on ARMv7-M in ROM and RAM, and fault on ARMv6-M, in device regions and with `unalignTrap`. LDM, STM, LDRD, STRD and exclusives always need alignment.
+
+## Exceptions
+`takeException n` can be applied at any instruction boundary. It checks PRIMASK, BASEPRI, FAULTMASK and
+the priorities in `Config.prio`, which are group priorities and stay fixed during a run. Entry pushes the
+8-word frame with 8-byte alignment. Return accepts 0xFFFFFFF1, 0xFFFFFFF9 and 0xFFFFFFFD and checks
+the frame. Not modelled: tail-chaining, late arrival, lazy stacking, an interrupted LDM or STM, the entry of fault
+handlers (a fault ends the run), and NONBASETHRDENA.
+
+## Rejected
+- Encodings: UNDEFINED, UNPREDICTABLE, reserved hints, other groups (DSP, coprocessor, PLDW). Also a 16-bit STM whose written-back base is in the list but not lowest, because it stores an UNKNOWN value.
+- States: a branch in an IT block that is not last, IT, CBZ or CPS in an IT block, a load of the PC from an address that is not a multiple of 4, LDRD (literal) at such an address, STREX to another address or size than the open LDREX.
+
+## Choices
+- Hints and barriers do nothing. WFI and WFE finish at once.
+- SP keeps bits 1:0 clear. 16-bit stack adjustments, PUSH and POP rely on SP being aligned in the start state.
+- R0-R3 and R12 keep their values at exception entry. The architecture leaves them UNKNOWN.
+- A plain store leaves the exclusive monitor open. Unprivileged code sees the same memory as privileged code.
+- ARMv6-M is taken without its Unprivileged Extension. BASEPRI has 8 bits unless `prioMask` says otherwise.
+- MSR can clear FAULTMASK at any priority, as in qemu.
+- No timing.
+
+## Validation
+`tests/machine/coverage.py` makes the vectors with a fixed seed, replays them in Lean and compares the counts
+with `evidence/instruction-coverage.json`.
+
+- **Forms:** 307 pairs of form and profile, each with at least 64 vectors: 25,216 in all, and 128 for exception return. 0 disagreements.
+- **Unicorn 2.1.4** serves the forms outside IT blocks, with accesses at and over the ends of RAM and stores to flash.
+- **qemu-system-arm 8.2** serves IT blocks, system instructions, exclusives, unaligned faults, SVC entry and exception return.
+- **Decoder:** all 65,536 halfwords per profile and about 450,000 words. The model accepts a word exactly if a form owns it and it has a defined meaning, by a second set of rules written in Python from the same knowledge of the manuals.
+
+Limits:
+- The immediates of UDF and BKPT come from the generator, because no emulator reports them.
+- ARMv6-M MSR is compared without the Q flag, which qemu keeps and the architecture lacks.
+- An unaligned STREX without an open monitor faults in the model but not in qemu, so it is not compared.
+- WFI is compared only with a pending interrupt.
+- Unicorn does not clear SP bits 1:0, so results where that matters are not taken from it.
+- External interrupts, nested exceptions and devices have only the kernel-checked examples in `CortexM/Machine/Tests.lean`. Neither emulator is silicon.
