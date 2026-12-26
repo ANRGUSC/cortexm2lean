@@ -516,6 +516,9 @@ partial def solveValue (g : MVarId) (depth : Nat := 0) : X Unit := do
     if let some c := findIte ty then
       if !c.hasLooseBVars && !c.hasExprMVar && !ty.isAppOf ``And then
         let viaFact (g : MVarId) (h : Expr) : X (Option MVarId) := g.withContext do
+          -- as a rule for the condition itself: an equation `x = f x` would loop
+          let hT ← instantiateMVars (← inferType h)
+          let h ← if hT.isAppOf ``Eq && hT == c then mkEqTrue h else pure h
           let ts ← ({} : SimpTheorems).add (.stx `h .missing) #[] h
           let cx ← Simp.mkContext (config := { failIfUnchanged := false }) (simpTheorems := #[ts]) (congrTheorems := ← getSimpCongrTheorems)
           let (g?, _) ← simpTarget g cx #[(← Simp.getSimprocs)]
@@ -601,7 +604,9 @@ partial def solveValue (g : MVarId) (depth : Nat := 0) : X Unit := do
         if !c.hasLooseBVars then
           let (s1, s2) ← g.byCases c `h
           for s in #[s1, s2] do
-            let hS ← s.mvarId.withContext <| pure (mkFVar s.fvarId)
+            let hS ← s.mvarId.withContext do
+              let h := mkFVar s.fvarId
+              if (← instantiateMVars (← inferType h)).isAppOf ``Eq then mkEqTrue h else pure h
             let r ← s.mvarId.withContext do
               let ts ← ({} : SimpTheorems).add (.fvar s.fvarId) #[] hS
               let cx ← read
