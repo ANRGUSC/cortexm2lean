@@ -228,9 +228,9 @@ theorem toNat_pair' (hi lo : Word) : (hi ++ lo : BitVec 64).toNat = hi.toNat * 4
   rw [BitVec.toNat_append, ← Nat.shiftLeft_add_eq_or_of_lt lo.isLt, Nat.shiftLeft_eq]
 
 theorem field0 (n k : Nat) : n / 1 % k * 1 = n % k := by simp
-theorem toNat_field (x : Word) (a b : Nat) (h : a + b ≤ 32) :
-    (x &&& BitVec.ofNat 32 ((2 ^ a - 1) * 2 ^ b)).toNat = x.toNat / 2 ^ b % 2 ^ a * 2 ^ b := by
-  have hlt : (2 ^ a - 1) * 2 ^ b < 2 ^ 32 := by
+theorem toNat_field {w : Nat} (x : BitVec w) (a b : Nat) (h : a + b ≤ w) :
+    (x &&& BitVec.ofNat w ((2 ^ a - 1) * 2 ^ b)).toNat = x.toNat / 2 ^ b % 2 ^ a * 2 ^ b := by
+  have hlt : (2 ^ a - 1) * 2 ^ b < 2 ^ w := by
     have h1 : (2 ^ a - 1) * 2 ^ b < 2 ^ a * 2 ^ b :=
       Nat.mul_lt_mul_of_pos_right (by have := Nat.two_pow_pos a; omega) (Nat.two_pow_pos b)
     rw [← Nat.pow_add] at h1
@@ -521,6 +521,30 @@ simproc_decl natApp (BitVec.toNat _) := fun e => do
   let h := mkAppN (mkConst ``toNat_app) #[mkNatLit m, mkNatLit k, x, y]
   return .visit { expr := new, proof? := some (← mkExpectedTypeHint h (← mkEq e new)) }
 
+theorem bit_low {k m i : Nat} (y : BitVec k) (x : BitVec m) (h : i < m) : (y ++ x).getLsbD i = x.getLsbD i := by
+  rw [BitVec.getLsbD_append]; simp [h]
+theorem bit_high {k m i : Nat} (y : BitVec k) (x : BitVec m) (h : m ≤ i) : (y ++ x).getLsbD i = y.getLsbD (i - m) := by
+  rw [BitVec.getLsbD_append]; simp [Nat.not_lt.2 h]
+/-- A bit of an append. -/
+simproc_decl bitApp (BitVec.getLsbD _ _) := fun e => do
+  let_expr BitVec.getLsbD _ a i := e | return .continue
+  let some n := i.nat? | return .continue
+  let some (k, m, y, x) := appParts? a | return .continue
+  let (h, new) ← if n < m then
+      pure (mkAppN (mkConst ``bit_low) #[mkNatLit k, mkNatLit m, i, y, x, ← mkDecideProof (← mkAppM ``LT.lt #[i, mkNatLit m])],
+        mkApp3 (mkConst ``BitVec.getLsbD) (mkNatLit m) x i)
+    else pure (mkAppN (mkConst ``bit_high) #[mkNatLit k, mkNatLit m, i, y, x, ← leDec m n],
+        mkApp3 (mkConst ``BitVec.getLsbD) (mkNatLit k) y (mkNatLit (n - m)))
+  return .visit { expr := new, proof? := some (← mkExpectedTypeHint h (← mkEq e new)) }
+
+/-- A bit of a literal. -/
+simproc_decl bitLit (BitVec.getLsbD _ _) := fun e => do
+  let_expr BitVec.getLsbD _ a i := e | return .continue
+  let some n := i.nat? | return .continue
+  let some ⟨_, v⟩ ← getBitVecValue? a | return .continue
+  let r := toExpr (v.toNat.testBit n)
+  return .done { expr := r, proof? := some (← mkExpectedTypeHint (mkApp2 (mkConst ``Eq.refl [1]) (mkConst ``Bool) r) (← mkEq e r)) }
+
 /-- An append as a word, shifted right. -/
 simproc_decl shrApp (_ >>> _) := fun e => do
   let_expr HShiftRight.hShiftRight _ _ _ _ a r := e | return .continue
@@ -565,24 +589,26 @@ simproc_decl msbLit (BitVec.msb _) := fun e => do
   return .done { expr := toExpr r, proof? := mkApp2 (mkConst ``Eq.refl [1]) (mkConst ``Bool) (toExpr r) }
 
 /-- `x &&& mask` as a number, for a mask that is one run of ones. -/
-simproc_decl maskNat (BitVec.toNat (_ &&& _ : BitVec 32)) := fun e => do
-  let_expr BitVec.toNat _ a := e | return .continue
+simproc_decl maskNat (BitVec.toNat (_ &&& _)) := fun e => do
+  let_expr BitVec.toNat wE a := e | return .continue
+  let some w := wE.nat? | return .continue
+  let lit? (x : Expr) : MetaM (Option Nat) := return (← getBitVecValue? x).map (·.2.toNat)
   let_expr HAnd.hAnd _ _ _ _ x y := a | return .continue
-  let (x, y, flip) := if (wordLit? x).isSome then (y, x, true) else (x, y, false)
-  let some n := wordLit? y | return .continue
+  let (x, y, flip) := if (← lit? x).isSome then (y, x, true) else (x, y, false)
+  let some n ← lit? y | return .continue
   if n == 0 then return .continue
   let mut b := 0
-  while n >>> b % 2 == 0 && b < 32 do b := b + 1
+  while n >>> b % 2 == 0 && b < w do b := b + 1
   let m := n >>> b
   let a' := (m + 1).log2
   if 2 ^ a' != m + 1 then return .continue
-  let h ← mkDecideProof (← mkAppM ``LE.le #[mkNatLit (a' + b), mkNatLit 32])
+  let h ← mkDecideProof (← mkAppM ``LE.le #[mkNatLit (a' + b), wE])
   let pf ← mkAppM ``toNat_field #[x, mkNatLit a', mkNatLit b, h]
   let nat ← mkAppM ``BitVec.toNat #[x]
   let q ← if b == 0 then pure nat else mkAppM ``HDiv.hDiv #[nat, mkNatLit (2 ^ b)]
   let q ← mkAppM ``HMod.hMod #[q, mkNatLit (2 ^ a')]
   let q ← if b == 0 then pure q else mkAppM ``HMul.hMul #[q, mkNatLit (2 ^ b)]
-  let pf ← if flip then mkEqTrans (← mkCongrArg (mkApp (mkConst ``BitVec.toNat) (mkNatLit 32)) (← mkAppM ``BitVec.and_comm #[y, x])) pf else pure pf
+  let pf ← if flip then mkEqTrans (← mkCongrArg (mkApp (mkConst ``BitVec.toNat) wE) (← mkAppM ``BitVec.and_comm #[y, x])) pf else pure pf
   if b == 0 then
     -- n / 2^0 % k * 2^0
     let pf2 ← mkAppM ``field0 #[nat, mkNatLit (2 ^ a')]

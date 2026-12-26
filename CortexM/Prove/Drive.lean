@@ -152,15 +152,20 @@ def mulFacts (p : Expr) : MetaM (List Expr) := do
 
 theorem xor_small {w k : Nat} {x y : BitVec w} (hx : x.toNat < 2 ^ k) (hy : y.toNat < 2 ^ k) : (x ^^^ y).toNat < 2 ^ k := by
   rw [BitVec.toNat_xor]; exact Nat.xor_lt_two_pow hx hy
+theorem xor_parity_nat (x y : Nat) : (x ^^^ y) % 2 = (x + y) % 2 := by
+  have h := Nat.testBit_xor x y 0
+  simp only [Nat.testBit_zero] at h
+  have hx := Nat.mod_two_eq_zero_or_one x; have hy := Nat.mod_two_eq_zero_or_one y; have hz := Nat.mod_two_eq_zero_or_one (x ^^^ y)
+  rcases hx with hx | hx <;> rcases hy with hy | hy <;> rcases hz with hz | hz <;> simp only [hx, hy, hz] at h ⊢ <;> first | omega | simp at h
+theorem xor_parity {w : Nat} (x y : BitVec w) : (x ^^^ y).toNat % 2 = (x.toNat + y.toNat) % 2 := by
+  rw [BitVec.toNat_xor]; exact xor_parity_nat ..
 theorem or_small {w k : Nat} {x y : BitVec w} (hx : x.toNat < 2 ^ k) (hy : y.toNat < 2 ^ k) : (x ||| y).toNat < 2 ^ k := by
   rw [BitVec.toNat_or]; exact Nat.or_lt_two_pow hx hy
 
-/-- Operations on bits of two numbers that occur in `p`. -/
-def bitOps (p : Expr) : MetaM (Array (Name × Expr × Expr)) := do
-  let (c, procs) ← natSimp
-  let (r, _) ← simp p c procs
+/-- Operations on bits of two numbers that occur in `ps`, which are read as numbers already. -/
+def bitOps (ps : List Expr) : MetaM (Array (Name × Expr × Expr)) := do
   let mut out := #[]
-  let mut todo := #[r.expr]
+  let mut todo := ps.toArray
   let mut n := 0
   while !todo.isEmpty && n < 3000 do
     let e := todo.back!; todo := todo.pop; n := n + 1
@@ -177,6 +182,25 @@ def bitOps (p : Expr) : MetaM (Array (Name × Expr × Expr)) := do
       todo := todo ++ e.getAppArgs
   return out.reverse
 
+theorem ite_cases {c : Prop} [Decidable c] (a b : Nat) : (c ∧ (if c then a else b) = a) ∨ (¬c ∧ (if c then a else b) = b) := by
+  by_cases h : c <;> simp [h]
+
+/-- Both values of the numbers in `p` that are chosen by a condition. -/
+def iteFacts (ps : List Expr) : MetaM (List Expr) := do
+  let mut seen : Array Expr := #[]
+  let mut out := []
+  let mut n := 0
+  let mut todo := ps.toArray
+  while !todo.isEmpty && n < 6000 && out.length < 12 do
+    let e := todo.back!; todo := todo.pop; n := n + 1
+    if let .app .. := e then
+      if let (``ite, #[.const ``Nat _, c, inst, a, b]) := e.getAppFnArgs then
+        if !e.hasLooseBVars && !seen.contains e then
+          seen := seen.push e
+          out := mkAppN (mkConst ``ite_cases) #[c, inst, a, b] :: out
+      todo := todo ++ e.getAppArgs
+  return out
+
 /-- Linear arithmetic with all facts of the context. Words are read as numbers. -/
 def omegaProve (p : Expr) : Y (Option Expr) := do
   modifyThe ES fun s => { s with omegas := s.omegas + 1 }
@@ -186,8 +210,18 @@ def omegaProve (p : Expr) : Y (Option Expr) := do
   let r ← (do
     if let some r ← core fs p then return some r
     let mut fs := fs
-    let ops ← bitOps p
     let n0 := fs.length
+    let (c, procs) ← natSimp
+    let ps := (← simp p c procs).1.expr :: (← fs.mapM fun f => do instantiateMVars (← inferType f))
+    fs := (← iteFacts ps) ++ fs
+    let ops ← bitOps ps
+    for (n, a, b) in ops do
+      let l? ← if n == ``xor_small then some <$> mkAppM ``xor_parity #[a.appArg!, b.appArg!]
+        else if n == ``Nat.xor_lt_two_pow then pure (some (mkApp2 (mkConst ``xor_parity_nat) a b)) else pure none
+      if let some l := l? then
+        let (q, _) ← simp (← inferType l) c procs
+        fs := (← match q.proof? with | some e => mkEqMP e l | none => pure l) :: fs
+    if let some r ← core fs p then return some r
     -- a rotated word that is small is a multiple of a power of two
     let mut rots : Array (Expr × Nat) := #[]
     for e in p :: (← (← getLCtx).decls.toList.reduceOption.filterMapM fun d => do

@@ -563,6 +563,7 @@ partial def solveValue (g : MVarId) (depth : Nat := 0) : X Unit := do
     if let some h := r then
       if p == ty then g.assign h else g.assign (← mkAppM ``BitVec.eq_of_toNat_eq #[h])
       return
+    if ← bitwise g then return
     if !ty.hasFVar then
       if let some h ← observing? (m := MetaM) (decideChecked ty) then g.assign h; return
     -- enumeration
@@ -613,6 +614,31 @@ partial def solveValue (g : MVarId) (depth : Nat := 0) : X Unit := do
         return
     throwError "not solved: {← ppGoal g}"
 where
+  /-- Equal bit by bit, for goals with bit operations only. -/
+  bitwise (g : MVarId) : X Bool := g.withContext do
+    let ty ← instantiateMVars (← g.getType)
+    let some (α, _, _) := ty.eq? | return false
+    let some w := (← whnfR α).getAppArgs[0]?.bind natLit? | return false
+    if !(← whnfR α).isAppOf ``BitVec || w > 64 then return false
+    if (ty.find? fun t => [``HAdd.hAdd, ``HSub.hSub, ``HMul.hMul, ``Neg.neg, ``ite, ``Mem.read].any (t.isAppOf ·) && !(t.isAppOf ``HAdd.hAdd && t.getAppArgs[0]!.isConstOf ``Nat)).isSome then return false
+    let saved ← Meta.saveState
+    try
+      let [g] ← g.apply (mkConst ``BitVec.eq_of_getLsbD_eq) | throwError "bits"
+      let (i, g) ← g.intro `i
+      let (hi, g) ← g.intro `hi
+      let mut g := g
+      for k in [0:w] do
+        let (s1, s2) ← g.withContext do g.byCases (← mkEq (mkFVar i) (mkNatLit k)) `hk
+        let g1 ← subst s1.mvarId s1.fvarId
+        let gs ← script g1 (← `(tactic| simp [-BitVec.getLsbD_eq_getElem, bitApp, bitLit, BitVec.getLsbD_setWidth, BitVec.getLsbD_extractLsb', BitVec.getLsbD_signExtend, BitVec.getLsbD_sshiftRight, Bool.and_comm, Bool.or_comm, Bool.xor_comm, Bool.and_left_comm, Bool.or_left_comm, Bool.xor_left_comm]))
+        unless gs.isEmpty do throwError "bit {k}"
+        g := s2.mvarId
+      g.withContext do
+        let some h := (← (omegaProve (mkConst ``False)).run #[]).1 | throwError "bits"
+        let _ := hi
+        g.assign (← mkFalseElim (← g.getType) h)
+      return true
+    catch _ => saved.restore; return false
   clean (g : MVarId) : X MVarId := do
     let c ← read
     let (g?, _) ← simpTarget g c.sctx c.procs
