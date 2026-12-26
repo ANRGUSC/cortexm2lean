@@ -12,7 +12,7 @@ It is a research tool. It covers ARMv6-M (Cortex-M0, M0+) and ARMv7-M (Cortex-M3
 
 <!-- commands -->
 ```sh
-sudo apt-get install -y elan python3-venv      # other systems: https://lean-lang.org/install/
+sudo apt-get update && sudo apt-get install -y elan python3-venv  # other systems: https://lean-lang.org/install/
 python3 -m venv .venv && . .venv/bin/activate
 pip install git+https://github.com/ANRGUSC/cortexm2lean
 cortexm2lean setup                             # builds the Lean library, about half a minute

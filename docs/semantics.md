@@ -159,7 +159,7 @@ handlers (a fault ends the run), and NONBASETHRDENA.
 
 - **SVC:** `enterException cfg 11` ignores priorities. On hardware an SVC that can't be taken at the current priority becomes a HardFault. That is not modelled.
 - **Nested return:** the model checks the stacked IPSR when it returns to a handler, and faults if it doesn't fit. This may be stricter than the architecture
-  manual. It can only turn a run into a fault, so no proof gains from it.
+  manual. It can only turn a run into a fault, so no proof of correct behaviour gains from it.
 
 ## Rejected
 - Encodings: UNDEFINED, UNPREDICTABLE, reserved hints, other groups (DSP, coprocessor, PLDW). Also a 16-bit STM whose written-back base is in the list but not lowest, because it stores an UNKNOWN value.
