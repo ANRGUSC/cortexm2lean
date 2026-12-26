@@ -714,7 +714,30 @@ theorem words : ∀ (ws : List (List Byte)) (w : List Byte) (p q : Nat) (o : Lis
   induction ws with
   | nil =>
     intro w p q o first s hpc hit h1 h5 h6 h13 hp hp' hw hargs hq hq' hq4 hfl ho hs hout
-    sorry
+    simp only [Args] at hargs
+    simp only [total] at ho
+    simp only [List.length_nil] at hq'
+    hstep (i094 h) [hpc, h5]
+    hstep (i096 h) []
+    refine Reach.seq (putword h (l := 0x9b#32) (p := p) (bs := w) (o := o) (first := first) (by decide) rfl hit
+      (by simp) (by simp [h1]) (by simp [h13]) (by simp) hp hp' hw hfl (by omega) hs hout) ?_
+    rintro t ⟨⟨t1, t2, t3, t4⟩, t5, t6, t7⟩
+    have hc : Clear (wordRange 0x2000FFE0) := by simp [Clear, wordRange, touched, outRange]
+    have hld := ldw (p := .v7m) (flash := flash) (a := q) (by omega) (by omega) hq4
+    have hrd := read_word_ad (q := q) t7 (by omega) fun r hr => by have := (hc r hr).1; omega
+    obtain ⟨k4, k5, k6, k7, k8, k9, k10, k11⟩ := each t4
+    simp [h5, h6, h13] at t1 t3 k4 k5 k6 k7 k8 k9 k10 k11
+    hstep (i09a h) [t1, k6, hld, hrd, hargs, ad_add]
+    hstep (i09e h) []
+    hstep (i0a0 h) [Cond.holds, subFlags]
+    refine .done ⟨rfl, t2, by simp [t3], ?_, by simpa [tails] using t5, t7⟩
+    intro j a b
+    have h1 : j ≠ 1 := by rintro rfl; exact absurd a (by decide)
+    have h0 : j ≠ 0 := by rintro rfl; exact absurd a (by decide)
+    have h6 : j ≠ 6 := by rintro rfl; exact absurd a (by decide)
+    have h14 : j ≠ 14 := by rintro rfl; exact absurd b (by decide)
+    have := t4 j (by omega) b
+    simpa [h0, h1, h6, h14] using this
   | cons w' ws ih =>
     intro w p q o first s hpc hit h1 h5 h6 h13 hp hp' hw hargs hq hq' hq4 hfl ho hs hout
     obtain ⟨⟨p', a1, a2, a3, a4⟩, a5⟩ := hargs
@@ -749,6 +772,114 @@ theorem words : ∀ (ws : List (List Byte)) (w : List Byte) (p q : Nat) (o : Lis
       have := t4 j (by omega) b
       simpa [h0, h1, h6, h14] using this
     · simpa [tails] using u5
+
+/-- What `main` changes: the name for error messages, the flag of `putword`, output and stack. -/
+def mainRange : List (Nat × Nat) := (0x20000028, 0x2000002D) :: touched 0x2000FF00 0x2000FFF8
+
+omit h in
+theorem toMain {m m' : Mem} (hf : Frame (wordRange 0x2000FFE0) m m') : Frame mainRange m m' := by
+  refine hf.mono fun a ha => ?_
+  simp only [wordRange, mainRange, touched, In] at ha ⊢
+  rcases ha with x | x | x
+  · exact .inl (by omega)
+  · exact .inr (.inl (by omega))
+  · exact .inr (.inr x)
+
+/-- The caller's registers in the frame of `main`. -/
+structure Saved (l : Word) (s : State) (m : Mem) : Prop where
+  r8 : m.read .w 0x2000FFE0#32 = s.r 8
+  r4 : m.read .w 0x2000FFE4#32 = s.r 4
+  r5 : m.read .w 0x2000FFE8#32 = s.r 5
+  r6 : m.read .w 0x2000FFEC#32 = s.r 6
+  r7 : m.read .w 0x2000FFF0#32 = s.r 7
+  lr : m.read .w 0x2000FFF4#32 = l
+
+omit h in
+theorem Saved.frame {R} {m m' : Mem} (hs : Saved l s m) (hf : Frame R m m')
+    (hR : ∀ r ∈ R, r.2 ≤ 0x2000FFE0 ∨ 0x2000FFF8 ≤ r.1) : Saved l s m' := by
+  have k : ∀ q, 0x2000FFE0 ≤ q → q ≤ 0x2000FFF4 → m'.read .w (BitVec.ofNat 32 q) = m.read .w (BitVec.ofNat 32 q) :=
+    fun q h1 h2 => read_word_ad hf (by omega) fun r hr => by have := hR r hr; omega
+  exact ⟨(k 0x2000FFE0 (by decide) (by decide)).trans hs.r8, (k 0x2000FFE4 (by decide) (by decide)).trans hs.r4,
+    (k 0x2000FFE8 (by decide) (by decide)).trans hs.r5, (k 0x2000FFEC (by decide) (by decide)).trans hs.r6,
+    (k 0x2000FFF0 (by decide) (by decide)).trans hs.r7, (k 0x2000FFF4 (by decide) (by decide)).trans hs.lr⟩
+
+/-- What `main` achieves, seen from the state `s` at its entry. -/
+def Ends (l : Word) (s : State) (out : List Byte) (t : State) : Prop :=
+  Returned l s t ∧ t.r 0 = 0#32 ∧ Out t.mem out ∧ Frame mainRange s.mem t.mem
+
+/-- The end of `main`. -/
+theorem main_end {u : State} (hl : Link l) (h13 : s.r 13 = 0x2000FFF8#32) (hpc : u.pc = 0x000000ae#32) (hit : u.it = 0)
+    (hsp : u.r 13 = 0x2000FFE0#32) (hk : ∀ j : Reg, 9 ≤ j.val → j.val ≤ 11 → u.r j = s.r j)
+    (hsv : Saved l s u.mem) (hout : Out u.mem o) (ho : o.length ≤ 4096) (hf : Frame mainRange s.mem u.mem) :
+    Reach (cfg flash) u (Ends l s o) := by
+  have k9 := hk 9 (by decide) (by decide); have k10 := hk 10 (by decide) (by decide)
+  have k11 := hk 11 (by decide) (by decide)
+  hstep (i0ae h) [hpc]
+  hstep (i0b2 h) []
+  hstep (i0b6 h) []
+  hstep (i0ba h) []
+  hstep (i0be h) [hsp, hsv.r8]
+  hstep (i0c2 h) [hsv.r4, hsv.r5, hsv.r6, hsv.r7, hsv.lr]
+  hstep (i0c6 h) [Cond.holds]
+  refine Reach.seq (fshut h hl rfl hit (by simp) (by simp)) ?_
+  rintro t ⟨⟨t1, t2, t3, t4⟩, t5, t6⟩
+  obtain ⟨m4, m5, m6, m7, m8, m9, m10, m11⟩ := each t4
+  simp [k9, k10, k11] at t1 t3 m4 m5 m6 m7 m8 m9 m10 m11
+  exact .done ⟨⟨t1, t2, by simp [t3, h13], keep_of m4 m5 m6 m7 m8 m9 m10 m11⟩, t5,
+    hout.frame t6 ho (by simp), hf.trans (t6.stack.mono fun _ => .inr)⟩
+
+/-- The newline, and the end. -/
+theorem main_newline {u : State} (hl : Link l) (h13 : s.r 13 = 0x2000FFF8#32) (hpc : u.pc = 0x000000a8#32) (hit : u.it = 0)
+    (hsp : u.r 13 = 0x2000FFE0#32) (hk : ∀ j : Reg, 9 ≤ j.val → j.val ≤ 11 → u.r j = s.r j)
+    (hsv : Saved l s u.mem) (hout : Out u.mem o) (ho : o.length + 1 ≤ 4096) (hs : Stdout u.mem)
+    (hf : Frame mainRange s.mem u.mem) : Reach (cfg flash) u (Ends l s (o ++ [10#8])) := by
+  hstep (i0a8 h) [hpc]
+  hstep (i0aa h) []
+  refine Reach.seq (putchar h (l := 0xaf#32) (b := 10#8) (o := o) (by decide) rfl hit (by simp) (by simp [hsp]) (by simp)
+    ho hs hout) ?_
+  rintro t ⟨⟨t1, t2, t3, t4⟩, t5, t6⟩
+  refine main_end h hl h13 t1 t2 (by simpa [hsp] using t3) ?_
+    (hsv.frame t6 (by simp [touched, outRange])) t5 (by simpa using ho)
+    (hf.trans ((t6.grow (Nat.le_refl _) (by decide)).mono fun _ => .inr))
+  intro j a b
+  rw [← hk j a b]
+  have h0 : j ≠ 0 := by rintro rfl; exact absurd a (by decide)
+  have h14 : j ≠ 14 := by rintro rfl; exact absurd b (by decide)
+  simpa [h0, h14] using t4 j (by omega) b
+
+/-- `main`, entered through `rt_main` with the array of pointers in R1. -/
+theorem main_ {name : List Byte} {args : List (List Byte)} (hl : Link l) (hpc : s.pc = 0x000001fc#32) (hit : s.it = 0)
+    (h1 : s.r 1 = 0x20000030#32) (h13 : s.r 13 = 0x2000FFF8#32) (h14 : s.r 14 = l)
+    (hargs : Args s.mem 0x20000030 (name :: args)) (hn : args.length ≤ 7) (ho : total args + 1 ≤ 4096)
+    (hs : Stdout s.mem) (hfl : s.mem.read .b 0x2000002C#32 = 0#32) (hout : Out s.mem []) :
+    Reach (cfg flash) s (Ends l s (echo args)) := by
+  obtain ⟨⟨p0, a1, a2, a3, a4⟩, a5⟩ := hargs
+  have hz := ad_ne_zero (n := p0) (by omega) (by omega)
+  -- up to the test of argv[1]
+  have start : ∀ v, s.mem.read .w 0x20000034#32 = v → Reach (cfg flash) s fun u => u.pc = 0x0000005e#32 ∧ u.it = 0 ∧
+      u.r 0 = v ∧ u.r 1 = 0x20000030#32 ∧ u.r 6 = 1#32 ∧ u.r 13 = 0x2000FFE0#32 ∧
+      (∀ j : Reg, 9 ≤ j.val → j.val ≤ 11 → u.r j = s.r j) ∧ Saved l s u.mem ∧
+      Frame [(0x20000028, 0x2000002C), (0x2000FF00, 0x2000FFF8)] s.mem u.mem := by
+    intro v hv
+    hstep (i1fc h) [hpc, Cond.holds]
+    hstep (i040 h) [h13]
+    hstep (i042 h) []
+    hstep (i044 h) []
+    hstep (i048 h) [h1, a1]
+    hstep (i04a h) []
+    hstep (i04e h) []
+    hstep (i052 h) []
+    hstep (i054 h) []
+    hstep (i056 h) []
+    hitstep (i058 h) [Cond.holds, subFlags, hz]
+    hstep (i05a h) [h1, hv]
+    refine .done ⟨rfl, rfl, by simp, by simp [h1], by simp, by simp, ?_, ⟨?_, ?_, ?_, ?_, ?_, ?_⟩, by frames⟩
+    · intro j a b
+      have : j = 9 ∨ j = 10 ∨ j = 11 := by
+        rcases j with ⟨j, hj⟩; simp only [Fin.ext_iff] at *; omega
+      rcases this with rfl | rfl | rfl <;> simp
+    all_goals simp (disch := decide) [read_write_disj, Size.trunc, h14]
+  sorry
 
 end
 end EchoV7m
