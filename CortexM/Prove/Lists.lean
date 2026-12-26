@@ -88,6 +88,30 @@ theorem mout_eq {n : Nat} {m : Mm} {l : List Byte} (hl : l.length = n) (h : ∀ 
 theorem get_skip {o j : Nat} {s : Size} {v : Word} {m : Mm} {x : Byte} (h : ¬ (o ≤ j ∧ j < o + s.bytes)) (hx : m.get j = x) :
     (Mm.wr o s v m).get j = x := by simp only [Mm.get]; rw [ite_eq_right h]; exact hx
 
+theorem flat_len (w n : Nat) (f : Nat → Nat) : ((List.range n).flatMap fun k => bytes w (f k)).length = w * n := by
+  induction n with
+  | zero => simp
+  | succ n ih => rw [List.range_succ, List.flatMap_append, List.length_append, ih]; simp [bytes_length, Nat.mul_succ]
+theorem getD_flat (w n : Nat) (f : Nat → Nat) (j : Nat) :
+    ((List.range n).flatMap fun k => bytes w (f k)).getD j 0 = if j < w * n then (bytes w (f (j / w))).getD (j % w) 0 else 0 := by
+  induction n with
+  | zero => simp
+  | succ n ih =>
+    rw [List.range_succ, List.flatMap_append, getD_append, flat_len, ih]
+    by_cases h : j < w * n
+    · rw [ite_eq_left h, ite_eq_left h, ite_eq_left (by rw [Nat.mul_succ]; omega)]
+    · rw [ite_eq_right h]
+      simp only [List.flatMap_cons, List.flatMap_nil, List.append_nil]
+      by_cases h2 : j < w * (n + 1)
+      · have hw : 0 < w := Nat.pos_of_ne_zero fun e => by simp [e] at h2
+        have e : j = w * n + (j - w * n) := by omega
+        have hlt : j - w * n < w := by rw [Nat.mul_succ] at h2; omega
+        rw [ite_eq_left h2]
+        have h3 : j / w = n := by rw [e, Nat.mul_add_div hw, Nat.div_eq_of_lt hlt, Nat.add_zero]
+        have h4 : j % w = j - w * n := by conv => lhs; rw [e, Nat.mul_add_mod, Nat.mod_eq_of_lt hlt]
+        rw [h3, h4]
+      · rw [ite_eq_right h2, getD_bytes, ite_eq_right (by rw [Nat.mul_succ] at h2; omega)]
+
 /-! ### Enumeration -/
 
 def allB : Nat → (Nat → Bool) → Bool

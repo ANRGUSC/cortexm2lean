@@ -664,4 +664,13 @@ theorem sdiv_mul_eq (x y : Word) : (x.sdiv y * y).toNat = (x - x.srem y).toNat :
   rw [← sub_sdiv_mul, word_cancel]
 theorem udiv_mul_eq (x y : Word) : (x / y * y).toNat = (x - x % y).toNat := by
   rw [← sub_udiv_mul, word_cancel]
+@[cm_val] theorem clz5 (x : Word) : x.clz >>> 5 = if x = 0#32 then 1#32 else 0#32 := by
+  by_cases h : x = 0#32
+  · subst h; rw [ite_eq_left rfl]; decide
+  · rw [ite_eq_right h]
+    have h1 := (BitVec.clz_lt_iff_ne_zero (x := x)).2 h
+    apply BitVec.eq_of_toNat_eq
+    rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
+    have h2 : x.clz.toNat < 32 := by have := BitVec.lt_def.1 h1; simpa using this
+    simp; omega
 end CortexM.Prove
