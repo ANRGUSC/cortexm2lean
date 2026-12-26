@@ -526,5 +526,4 @@ theorem systick (s₀ : State) : ∃ s, reset (cfg flash) s₀ = .next s ∧
 
 end
 
-#print axioms systick
 end Systick

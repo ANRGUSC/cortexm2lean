@@ -279,5 +279,4 @@ theorem blinky (s₀ : State) : ∃ s, reset (stm32f4 p flash) s₀ = .next s �
 
 end
 
-#print axioms blinky
 end Blinky

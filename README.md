@@ -26,6 +26,7 @@ ISA, an STM32 SoC model, or a verifier for whole C/Rust applications yet.
 | `tools/certify.py` | Generate a candidate Lean register-body theorem from extracted halfwords |
 | `CortexM/Machine/Aapcs.lean` | What "a compiled function meets its contract" means, for calls by the Arm procedure call standard |
 | `bench/run.py`, `tools/cohort/` | Builds the 50 shared development functions, imports whole images and replays them ([cohort](docs/cohort.md)) |
+| `CortexM/Embedded/`, `examples/stm32/` | Whole STM32F4 programs proved from reset: a blinking LED, and one timed by the SysTick interrupt ([embedded](docs/embedded.md)) |
 | `CortexM/Tests.lean` | Deterministic executable-model validation |
 | `tests/` | Ingestion, certificate-generation and rejection regression tests |
 
