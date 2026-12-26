@@ -30,7 +30,14 @@ structure Site where
   len : Nat
   pf : Expr
 
+/-- What a step waits for: a condition to split on, or words to enumerate. -/
+inductive Want where
+  | cond (p : Expr)
+  | vars (xs : Array Expr)
+
 structure ES where
+  want : Option Want := none
+  fresh : Array (MVarId × FVarId) := #[]
   sites : Std.HashMap Nat Site := {}
   done : Std.HashSet ExprStructEq := {}
   steps : Nat := 0
@@ -305,15 +312,15 @@ def listLits (e : Expr) : MetaM (Array Expr) := do
     | _ => throwError "list literal expected: {e}"
   return r
 
-/-- Contents with evaluated values, equal by evaluation, and the index of the segment that changed. -/
-partial def evC (e : Expr) : X (Expr × Option Nat) := do
+/-- Contents with evaluated values, equal by evaluation. -/
+partial def evC (e : Expr) : X Expr := do
   match e.getAppFnArgs with
   | (``List.set, #[_, l, k, m]) =>
     let some k' := natLit? k | throwError "segment index"
     let m' ← evM m
     let xs ← listLits l
-    return (← mkListLit (mkConst ``Mm) (xs.set! k' m').toList, some k')
-  | _ => return (e, none)
+    mkListLit (mkConst ``Mm) (xs.set! k' m').toList
+  | _ => return e
 where
   evM (m : Expr) : X Expr := do
     match m.getAppFnArgs with

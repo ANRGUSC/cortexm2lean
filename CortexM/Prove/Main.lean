@@ -70,6 +70,10 @@ unsafe def mkCx (imgE : Expr) : MetaM Cx := do
   let sctx ← Simp.mkContext (config := { failIfUnchanged := false, ground := false }) (simpTheorems := #[← ext.getTheorems])
     (congrTheorems := ← getSimpCongrTheorems)
   let procs ← Simp.getSimprocs
+  let mut sctx := sctx
+  for d in ← getLCtx do
+    if d.userName == `halign then
+      sctx := sctx.setSimpTheorems (sctx.simpTheorems.push (← ({} : SimpTheorems).add (.fvar d.fvarId) #[] d.toExpr))
   let mut own : Simp.Simprocs := {}
   for n in #[``linAdd, ``linSub, ``linNeg] do own ← own.add n true
   return { image, imgE, sctx, procs := #[procs, own] }
@@ -158,6 +162,79 @@ elab "cm_pre" : tactic => do
       evalTactic (← `(tactic| try simp only [List.length_cons, List.length_nil, Nat.zero_add, Nat.reduceAdd] at *))
       evalTactic (← `(tactic| cm_facts))
 
+/-- Use a new fact: substitute a variable, or rewrite the state with it. `none` if it settles the goal. -/
+def absorb (g : MVarId) (h : FVarId) : X (Option MVarId) := g.withContext do
+  let P ← instantiateMVars (← h.getType)
+  if let some (_, a, b) := P.eq? then
+    if (a.isFVar && !b.containsFVar a.fvarId!) || (b.isFVar && !a.containsFVar b.fvarId!) then
+      if let some g ← (observing? (m := MetaM) (subst g h) : MetaM _) then return ← renorm g none
+  renorm g (some h)
+where
+  renorm (g : MVarId) (h? : Option FVarId) : X (Option MVarId) := g.withContext do
+    let some w := wp? (← instantiateMVars (← g.getType)).consumeMData | return some g
+    let c ← read
+    let mut ctx := c.sctx
+    let mut key : Option Expr := none
+    if let some h := h? then
+      let ts ← ({} : SimpTheorems).add (.fvar h) #[] (mkFVar h)
+      ctx := ctx.setSimpTheorems (ctx.simpTheorems.push ts)
+      let P ← instantiateMVars (← h.getType)
+      if let some (_, a, b) := P.eq? then
+        if (wordLit? b).isSome || b.isAppOf ``BitVec.ofNat then key := some a
+      -- nothing to rewrite
+      let hit (e : Expr) : Bool := (e.find? fun t => t.isAppOfArity ``ite 5 || some t == key).isSome
+      unless hit w.r || hit w.f || hit w.C do return some g
+    let dos (e : Expr) : MetaM (Expr × Expr) := do
+      let (r, _) ← simp e ctx c.procs
+      return (r.expr, ← r.getProof)
+    let (r', hr) ← dos w.r
+    let (f', hf) ← match w.f.getAppFnArgs with
+      | (``subFlags, #[a, b, _]) =>
+        let (a', ha) ← dos a; let (b', hb) ← dos b
+        pure (mkApp3 (mkConst ``subFlags) a' b' (wSub a' b'), mkApp6 (mkConst ``subFlags_congr) a a' b b' ha hb)
+      | _ => pure (w.f, ← mkEqRefl w.f)
+    let (C', hC) ← dos w.C
+    let w' := { w with r := r', f := f', C := C' }
+    let m ← mkFreshExprSyntheticOpaqueMVar w'.expr
+    g.assign (← mkNamed ``WP.cast [(`E, w.E), (`G, w.G), (`r, w.r), (`pc, w.pc), (`f, w.f), (`it, w.it), (`C, w.C), (`Q, w.Q),
+      (`r', r'), (`f', f'), (`C', C'), (`hr, hr), (`hf, hf), (`hC, hC), (`h, m)])
+    return some m.mvarId!
+
+/-- Split a goal as the failed step asks. Empty array: no split possible. -/
+def splitFor (g : MVarId) (wt : Want) : X (Option (Array MVarId)) := g.withContext do
+  match wt with
+  | .cond p =>
+    let (s1, s2) ← g.byCases p `h
+    let a ← absorb s1.mvarId s1.fvarId
+    let b ← absorb s2.mvarId s2.fvarId
+    return some (a.toArray ++ b.toArray)
+  | .vars xs =>
+    for x in xs do
+      for n in [2, 4, 8, 16, 24, 40, 72] do
+        let nat ← mkAppM ``BitVec.toNat #[x]
+        let (ok, _) ← (omegaProve (← mkAppM ``LT.lt #[nat, mkNatLit n])).run #[]
+        if ok.isSome then
+          let some w := (← whnfR (← inferType x)).getAppArgs[0]? | continue
+          let mut out := #[]
+          let mut g := g
+          for k in [0:n] do
+            let lit := mkApp2 (mkConst ``BitVec.ofNat) w (mkNatLit k)
+            let p ← mkEq x lit
+            let (d, _) ← g.withContext ((decideP p).run #[])
+            match d with
+            | .no _ => continue
+            | _ => pure ()
+            let (s1, s2) ← g.byCases p `h
+            if let some a ← absorb s1.mvarId s1.fvarId then out := out.push a
+            g := s2.mvarId
+          -- the rest is impossible
+          g.withContext do
+            let (h, _) ← (omegaProve (mkConst ``False)).run #[]
+            let some h := h | throwError "enumeration of {x} is not complete"
+            g.assign (← mkFalseElim (← g.getType) h)
+          return some out
+    return none
+
 /-- Run all paths. Goals at the return address are given back. -/
 def runAll (g : MVarId) : X (Array MVarId) := do
   let mut todo := #[g]
@@ -169,9 +246,29 @@ def runAll (g : MVarId) : X (Array MVarId) := do
     match wp? ty with
     | none => out := out.push g
     | some w =>
-      match ← (try stepWP g w catch ex => throwError "at {w.pc}: {ex.toMessageData}\n{← ppGoal g}") with
-      | none => out := out.push g
-      | some new => todo := todo ++ new.reverse
+      let saved ← Meta.saveState
+      modify fun s => { s with want := none, fresh := #[] }
+      let res : Except MessageData (Option (Array MVarId)) ← (try return .ok (← stepWP g w) catch ex => return .error ex.toMessageData)
+      match res with
+      | .ok none => out := out.push g
+      | .ok (some new) =>
+        let fresh := (← get).fresh
+        let mut new' := #[]
+        for g in new do
+          match fresh.find? (·.1 == g) with
+          | none => new' := new'.push g
+          | some (_, h) => if let some g ← absorb g h then new' := new'.push g
+        todo := todo ++ new'.reverse
+      | .error msg =>
+        let st ← get
+        saved.restore
+        set { st with want := none }
+        let new? ← match st.want with
+          | none => pure none
+          | some wt => splitFor g wt
+        match new? with
+        | some new => todo := todo ++ new.reverse
+        | none => throwError "at {w.pc}: {msg}\n{← ppGoal g}"
   return out
 
 elab "cm_run" : tactic => do
@@ -260,6 +357,7 @@ elab "cm_init" : tactic => do
   let hbd := mkIdent `hbd
   evalTactic (← `(tactic| have $hbd := Env.Ok.bounds $hE))
   evalTactic (← `(tactic| simp only [List.forall_mem_cons, List.not_mem_nil, false_implies, implies_true, and_true] at $hbd:ident))
+  evalTactic (← `(tactic| have $(mkIdent `halign) := align_and $hb (by decide)))
   for k in [0:16] do
     let i := quote k
     evalTactic (← `(tactic| try generalize $r $i = $(mkIdent (.mkSimple s!"r{k}"))))

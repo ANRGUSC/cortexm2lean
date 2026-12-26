@@ -20,12 +20,26 @@ def wp? (e : Expr) : Option WPv :=
 
 def WPv.expr (w : WPv) : Expr := mkAppN (mkConst ``WP) #[w.E, w.G, w.r, w.pc, w.f, w.it, w.C, w.Q]
 
+/-- A case split that the current step needs. -/
+def want (w : Want) {α} (msg : MessageData) : X α := do
+  modify fun s => { s with want := some w }; throwError msg
+
+partial def findIte (e : Expr) : Option Expr :=
+  (e.find? fun t => t.isAppOfArity ``ite 5).map fun t => t.getAppArgs[1]!
+
+/-- Words in `e` that may be small enough for a case split. -/
+def smallVars (e : Expr) : MetaM (Array Expr) := do
+  let fs := (collectFVars {} e).fvarIds.map mkFVar
+  fs.filterM fun x => do return (← whnfR (← inferType x)).isAppOf ``BitVec
+
 /-- New goals of the current step. -/
+
 abbrev Y := StateRefT (Array MVarId) X
 
 def natSimp : MetaM (Simp.Context × Simp.SimprocsArray) := do
   let some ext ← getSimpExtension? `bitvec_to_nat | throwError "bitvec_to_nat"
   let mut t ← ext.getTheorems
+  for n in #[``toNat_m1, ``toNat_m3, ``toNat_m7, ``toNat_m15, ``toNat_m31, ``toNat_m63, ``toNat_m127, ``toNat_pair', ``toNat_up'] do t ← t.addConst n (prio := 2000)
   for n in #[``Size.bytes, ``Nat.mod_eq_of_lt] do
     if n == ``Size.bytes then t ← t.addDeclToUnfold n
   let ctx ← Simp.mkContext (config := { failIfUnchanged := false }) (simpTheorems := #[t]) (congrTheorems := ← getSimpCongrTheorems)
@@ -91,7 +105,7 @@ partial def condProp (c : Cond) (f : Expr) : X (Expr × Expr) := do
     let h2 ← r.getProof
     match pre? with
     | none =>
-      let h1 ← absRfl (valuesOf f f (mkConst ``Unit)) lhs e2
+      let (_, h1) ← absEq (m := MetaM) (valuesOf f f (mkConst ``Unit)) lhs fun sub _ => return (sub e2, ← mkEqRefl (sub e2))
       return (r.expr, ← mkEqTrans h1 h2)
     | some p =>
       let g ← withLocalDeclD `b (mkConst ``Bool) fun x => do mkLambdaFVars #[x] (← mkEq x (mkConst ``true))
@@ -175,28 +189,38 @@ def mkNamed (n : Name) (named : List (Name × Expr)) : MetaM Expr := do
     | _ => break
   return e
 
+/-- Evaluate with the values as variables; proof of `raw = new`, none if nothing changed. -/
+def evAbs (vals : Array Expr) (raw : Expr) (evf : Expr → X Expr) : X (Expr × Option Expr) := do
+  let (new, h) ← absEq (m := X) vals raw fun _ raw' => do
+    let new' ← evf raw'
+    return (new', ← mkEqRefl new')
+  if new == raw then return (raw, none) else return (new, some h)
+
+def changed (C : Expr) : Option Nat :=
+  if C.isAppOfArity ``List.set 4 then natLit? C.appFn!.appArg! else none
+
 /-- Proof of a raw `WP` from a new goal in normal form. -/
 def next (w0 : WPv) (ty : Expr) : Y Expr := do
   let some w := wp? ty | throwError "WP expected, got {ty}"
   let vals := valuesOf w0.r w0.f w0.C
-  let r1 ← evRegs w.r
-  let f1 ← evFlags w.f
-  let (C1, k?) ← evC w.C
+  let (r1, hr1) ← evAbs vals w.r evRegs
+  let (f1, hf1) ← evAbs vals w.f evFlags
+  let k? := changed w.C
+  let (C1, hC1) ← evAbs vals w.C evC
   let (r', pr) ← normRegs r1
   let (f', pf) ← normFlags f1
   let (C', pC) ← normC C1 k?
   let w' := { w with r := r', f := f', C := C', pc := evalPc w.pc }
   let m ← mkFreshExprSyntheticOpaqueMVar w'.expr
   modify (·.push m.mvarId!)
-  let g (raw e1 new : Expr) (p : Option Expr) : MetaM Expr := do
-    let h1 ← if raw == e1 then pure none else some <$> absRfl vals raw e1
+  let g (raw e1 new : Expr) (h1 p : Option Expr) : MetaM Expr := do
     match h1, p with
     | none, none => mkEqRefl new
     | some h, none => return h
     | none, some p => return p
     | some h, some p => return mkApp6 (mkConst ``Eq.trans [1]) (← inferType raw) raw e1 new h p
   mkNamed ``WP.cast [(`E, w.E), (`G, w.G), (`r, w.r), (`pc, w'.pc), (`f, w.f), (`it, w.it), (`C, w.C), (`Q, w.Q), (`r', r'), (`f', f'), (`C', C'),
-    (`hr, ← g w.r r1 r' pr), (`hf, ← g w.f f1 f' pf), (`hC, ← g w.C C1 C' pC), (`h, m)]
+    (`hr, ← g w.r r1 r' hr1 pr), (`hf, ← g w.f f1 f' hf1 pf), (`hC, ← g w.C C1 C' hC1 pC), (`h, m)]
 
 /-- Instantiate a rule by argument names. Arguments that are left and are `WP` goals become new goals. -/
 def rule (n : Name) (w : WPv) (named : List (Name × Expr)) : Y Expr := do
@@ -217,10 +241,9 @@ def rule (n : Name) (w : WPv) (named : List (Name × Expr)) : Y Expr := do
 
 /-- Evaluate and simplify; proof of `raw = result`. -/
 def evS (w : WPv) (raw : Expr) : Y (Expr × Expr) := do
-  let e ← ev raw
+  let (e, h?) ← evAbs (valuesOf w.r w.f w.C) raw ev
   let r ← sv e
-  if raw == e then return (r.expr, ← r.getProof)
-  let h ← absRfl (valuesOf w.r w.f w.C) raw e
+  let some h := h? | return (r.expr, ← r.getProof)
   match r.proof? with
   | none => return (r.expr, h)
   | some p => return (r.expr, mkApp6 (mkConst ``Eq.trans [1]) (← inferType raw) raw e r.expr h p)
@@ -294,6 +317,7 @@ def resolve (w : WPv) (raw : Expr) : Y (Sum Expr SegAt × Expr) := do
         let some h ← linEq? A (wAdd b rest) | throwError "address"
         let h ← mkEqTrans h (mkApp3 (mkConst ``seg_sym) b rest n)
         return (.inr (← mk k (mkApp2 (mkConst ``BitVec.toNat) (mkNatLit 32) rest) h), pA)
+  if let some p := findIte A then want (.cond p) m!"address {A}"
   return (.inl A, pA)
 
 def leProof (a b : Expr) : Y Expr := do
@@ -303,7 +327,7 @@ def leProof (a b : Expr) : Y Expr := do
     if x ≤ y then return ← mkExpectedTypeHint (← mkAppOptM ``Nat.le_of_ble_eq_true #[a, b, boolRfl]) p
     else throwError "access outside the segment: {p}"
   | _, _ =>
-    let some h ← omegaProve p | throwError "bound not proved: {p}"
+    let some h ← omegaProve p | want (.vars (← smallVars a)) m!"bound not proved: {p}"
     return h
 
 def modProof (s : SegAt) (n : Nat) : Y Expr := do
@@ -340,7 +364,7 @@ partial def symLoad (m sz off : Expr) : Y (Expr × Expr) := do
         let pr ← mkAppOptM ``load_ite #[o, off, v, x, m', hx]
         let_expr Eq _ _ rhs := ← inferType pr | throwError "load"
         return (rhs, pr)
-    throwError "load over a store at an unknown distance"
+    want (.vars (← smallVars off)) m!"load over a store at an unknown distance {off} {o}"
   | (``Mm.base, #[f]) =>
     let v := mkApp3 (mkConst ``rdf) f sz off
     return (v, ← mkExpectedTypeHint (← mkEqRefl v) (← mkEq lhs v))
@@ -380,7 +404,8 @@ def jump (hE : Expr) (w : WPv) (raw : Expr) : Y (Expr × Expr × Expr × Expr ×
   if v == wAdd (mkApp (mkConst ``Env.stop) w.E) (wordLit 1) then
     let stop := mkApp (mkConst ``Env.stop) w.E
     return (v, he, ← mkAppM ``stop_odd #[hE], stop, ← mkAppM ``stop_even #[hE])
-  let some n := wordLit? v | throwError "indirect jump to {v}"
+  if let some p := findIte v then want (.cond p) m!"jump to {v}"
+  let some n := wordLit? v | want (.vars (← smallVars v)) m!"indirect jump to {v}"
   let t := wordLit (n &&& 0xFFFFFFFE)
   let hv ← mkExpectedTypeHint boolRfl (← mkEq (mkApp3 (mkConst ``BitVec.getLsbD) (mkNatLit 32) v (mkNatLit 0)) (mkConst ``true))
   let ht ← mkExpectedTypeHint (← mkEqRefl t) (← mkEq (← mkAppM ``HAnd.hAnd #[v, wordLit 0xFFFFFFFE]) t)
@@ -389,8 +414,12 @@ def jump (hE : Expr) (w : WPv) (raw : Expr) : Y (Expr × Expr × Expr × Expr ×
 /-- Split on `P` : both continuations as functions of the new fact. -/
 def branch (ty : Expr) (k : Expr → Y Expr) : Y Expr := do
   let .forallE n d b _ := ty | throwError "branch"
-  withLocalDeclD (if n.isAnonymous then `h else `h) d fun x => do
+  let _ := n
+  withLocalDeclD `h d fun x => do
+    let k0 := (← getThe (Array MVarId)).size
     let body ← k (b.instantiate1 x)
+    let gs ← getThe (Array MVarId)
+    for i in [k0:gs.size] do modifyThe ES fun s => { s with fresh := s.fresh.push (gs[i]!, x.fvarId!) }
     mkLambdaFVars #[x] body
 
 /-- As `rule`, for rules with two continuations that take a fact. -/
@@ -471,8 +500,10 @@ def exProof (hE : Expr) (w : WPv) (i : Instr) (len : Nat) : Y Expr := do
       let ha ← alignProof s sz
       let (v, hv) ← match s.offN with
         | some o =>
-          let some v ← loadAt (toExpr sz) o s.c | throwError "load"
-          pure (v, ← absRfl (valuesOf w.r w.f w.C) (mkApp3 (mkConst ``Mm.load) (toExpr sz) s.off s.c) v)
+          let (v, h) ← absEq (m := X) (valuesOf w.r w.f w.C) (mkApp3 (mkConst ``Mm.load) (toExpr sz) s.off s.c) fun sub _ => do
+            let some v ← loadAt (toExpr sz) o (sub s.c) | throwError "load"
+            return (v, ← mkEqRefl v)
+          pure (v, h)
         | none => symLoad s.c (toExpr sz) s.off
       rule ``EX.ldrV w (nm ++ args ++ [(`ha, ha), (`hrt, hrt), (`v, v), (`hv, hv)])
   | .str sz rt a =>
@@ -512,7 +543,7 @@ def exProof (hE : Expr) (w : WPv) (i : Instr) (len : Nat) : Y Expr := do
     let raw := wAdd (mkApp3 (mkConst ``gt) w.r w.pc (toExpr rn)) (← mkAppM ``ite #[← mkEq (toExpr half) (mkConst ``true),
       ← mkAppM ``HShiftLeft.hShiftLeft #[mkApp w.r (toExpr rm), mkNatLit 1], mkApp w.r (toExpr rm)])
     let (rexpr, rpf) ← evS w raw
-    let some x := wordLit? rexpr | throwError "table index {rexpr}"
+    let some x := wordLit? rexpr | want (.vars (← smallVars rexpr)) m!"table index {rexpr}"
     let sz : Size := if half then .h else .b
     let v := ((← read).image.rom.read sz (BitVec.ofNat 32 x)).toNat
     let ty (p : Expr) (h : Expr) := mkExpectedTypeHint h p
@@ -534,8 +565,20 @@ where
     | .open_ =>
       modifyThe ES fun s => { s with paths := s.paths + 1 }
       ruleB nS w (nm ++ [(`P, P), (`hc, h)]) (next w)
+  tableLoad (nm : List (Name × Expr)) (A pA : Expr) (sz : Size) (rt : Reg) : Y Expr := do
+    let vs ← smallVars A
+    let img := (← read).image
+    let (l, s) := (parseLin A).run {}
+    let p := polyOf l s.atoms.size
+    let k := p[0]!
+    let i := buildLin s.atoms (p.set! 0 0)
+    unless codeHas img (BitVec.ofNat 32 k) sz.bytes do want (.vars vs) m!"load from {A}"
+    for v in vs do
+      if (← omegaProve (← mkAppM ``LT.lt #[← mkAppM ``BitVec.toNat #[v], mkNatLit 40])).isSome then want (.vars #[v]) m!"table {A}"
+    let _ := (nm, pA, rt, i)
+    throwError "table load from {A}"
   codeLoad (nm : List (Name × Expr)) (A pA : Expr) (sz : Size) (rt : Reg) : Y Expr := do
-    let some a := wordLit? A | throwError "load from {A}"
+    let some a := wordLit? A | tableLoad nm A pA sz rt
     let img := (← read).image
     unless codeHas img (BitVec.ofNat 32 a) sz.bytes do throwError "load from {A}, outside the segments"
     let v := wordLit (img.rom.read sz (BitVec.ofNat 32 a)).toNat
@@ -547,6 +590,9 @@ where
       (`ha, ← ty (← mkEq (← mkAppM ``Nat.beq #[← mkAppM ``HMod.hMod #[← mkAppM ``BitVec.toNat #[A], bytesE], mkNatLit 0]) (mkConst ``true)) boolRfl),
       (`hv, ← ty (← mkEq (mkApp3 (mkConst ``Mem.read) (mkApp (mkConst ``Image.rom) imgE) (toExpr sz) A) v) (← mkEqRefl v)),
       (`hrt, ← decideK (← mkAppM ``Ne #[toExpr rt, toExpr (15 : Reg)]))])
+
+/-- Load from a table: a split if the index is small, otherwise a value that depends on it. -/
+def tableDummy : Unit := ()
 
 /-- Whether the instruction only writes one register and flags. -/
 def pureDest : Instr → Option Reg
@@ -622,7 +668,7 @@ where
       | .alu op sf rd rn o => (``EX.alu, [(`op, toExpr op), (`sf, toExpr sf), (`rd, toExpr rd), (`rn, toExpr rn), (`o, toExpr o)])
       | .mov sf rd o => (``EX.mov, [(`sf, toExpr sf), (`rd, toExpr rd), (`o, toExpr o)])
       | .mvn sf rd o => (``EX.mvn, [(`sf, toExpr sf), (`rd, toExpr rd), (`o, toExpr o)])
-      | .test op rn o => (``EX.test, [(`op, toExpr op), (`rn, toExpr rn), (`o, toExpr o)])
+      | .test op rn o => (``EX.testU, [(`op, toExpr op), (`rn, toExpr rn), (`o, toExpr o)])
       | .shift t sf rd rn rm => (``EX.shift, [(`t, toExpr t), (`sf, toExpr sf), (`rd, toExpr rd), (`rn, toExpr rn), (`rm, toExpr rm)])
       | .un op rd rm => (``EX.un, [(`op, toExpr op), (`rd, toExpr rd), (`rm, toExpr rm)])
       | .ext sg sz rd rm rot => (``EX.ext, [(`sg, toExpr sg), (`sz, toExpr sz), (`rd, toExpr rd), (`rm, toExpr rm), (`rot, toExpr rot)])

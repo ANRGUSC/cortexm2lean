@@ -71,6 +71,56 @@ theorem logicFlags_logic (f : Flags) (c c' : Bool) (r r' : Word) :
 @[cm_val] theorem addFlags_c (a b r : Word) (c : Bool) : (addFlags a b c r).c = decide (2 ^ 32 ≤ a.toNat + b.toNat + c.toNat) := rfl
 @[cm_val] theorem sbcFlags_c (a b r : Word) (c : Bool) : (sbcFlags a b c r).c = decide (b.toNat + (!c).toNat ≤ a.toNat) := rfl
 @[cm_val] theorem ite_c (p : Prop) [Decidable p] (f g : Flags) : (if p then f else g).c = if p then f.c else g.c := by split <;> rfl
+/-- Aligned addresses of a segment. -/
+theorem align_and {b : Word} {t : Nat} (hb : (b.toNat + t) % 8 = 0) (ht : t % 8 = 0) (k : Nat) :
+    (k % 4 = 0 → (b + BitVec.ofNat 32 k) &&& 0xFFFFFFFC#32 = b + BitVec.ofNat 32 k) ∧
+    (k % 8 = 0 → (b + BitVec.ofNat 32 k) &&& 0xFFFFFFF8#32 = b + BitVec.ofNat 32 k) ∧
+    (k % 4 = 0 → (b + BitVec.ofNat 32 k) &&& 3#32 = 0#32) ∧
+    ((b + BitVec.ofNat 32 k) &&& 7#32 = BitVec.ofNat 32 (k % 8)) := by
+  have hi (n : Nat) (hn : n < 32) (x : Word) (h : x.toNat % 2 ^ n = 0) : x &&& (BitVec.allOnes 32 <<< n) = x := by
+    apply BitVec.eq_of_getLsbD_eq; intro i hi
+    simp only [BitVec.getLsbD_and, BitVec.getLsbD_shiftLeft, BitVec.getLsbD_allOnes, hi, decide_true, Bool.true_and]
+    by_cases h1 : i < n
+    · have : x.getLsbD i = false := by
+        have := Nat.testBit_mod_two_pow x.toNat n i
+        rw [h] at this; simp only [h1, decide_true, Bool.true_and, Nat.zero_testBit] at this
+        exact this.symm
+      simp [this]
+    · simp [h1, show i - n < 32 by omega]
+  have lo (n : Nat) (hn : n < 32) (x : Word) : x &&& BitVec.ofNat 32 (2 ^ n - 1) = BitVec.ofNat 32 (x.toNat % 2 ^ n) := by
+    apply BitVec.eq_of_toNat_eq
+    have : 2 ^ n < 2 ^ 32 := Nat.pow_lt_pow_right (by omega) hn
+    have h0 := Nat.pos_of_ne_zero (n := 2 ^ n) (by simp)
+    rw [BitVec.toNat_and, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (a := 2 ^ n - 1) (by omega), Nat.and_two_pow_sub_one_eq_mod,
+      BitVec.toNat_ofNat, Nat.mod_eq_of_lt (a := x.toNat % 2 ^ n)]
+    have := Nat.mod_lt x.toNat h0; omega
+  have hs : (b + BitVec.ofNat 32 k).toNat % 8 = k % 8 := by
+    rw [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
+  refine ⟨fun h => hi 2 (by omega) _ (by omega), fun h => hi 3 (by omega) _ (by omega), fun h => ?_, ?_⟩
+  · have := lo 2 (by omega) (b + BitVec.ofNat 32 k); simp only [show 2 ^ 2 = 4 from rfl] at this; rw [this]
+    rw [show (b + BitVec.ofNat 32 k).toNat % 4 = 0 by omega]
+  · have := lo 3 (by omega) (b + BitVec.ofNat 32 k); simp only [show 2 ^ 3 = 8 from rfl] at this; rw [this, hs]
+
+section
+variable (x : Word)
+theorem toNat_lo (n : Nat) (h : n < 32) : (x &&& BitVec.ofNat 32 (2 ^ n - 1)).toNat = x.toNat % 2 ^ n := by
+  have : 2 ^ n < 2 ^ 32 := Nat.pow_lt_pow_right (by omega) h
+  have h0 := Nat.pos_of_ne_zero (n := 2 ^ n) (by simp)
+  rw [BitVec.toNat_and, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (a := 2 ^ n - 1) (by omega), Nat.and_two_pow_sub_one_eq_mod]
+theorem toNat_m1 : (x &&& 1#32).toNat = x.toNat % 2 := toNat_lo x 1 (by omega)
+theorem toNat_m3 : (x &&& 3#32).toNat = x.toNat % 4 := toNat_lo x 2 (by omega)
+theorem toNat_m7 : (x &&& 7#32).toNat = x.toNat % 8 := toNat_lo x 3 (by omega)
+theorem toNat_m15 : (x &&& 15#32).toNat = x.toNat % 16 := toNat_lo x 4 (by omega)
+theorem toNat_m31 : (x &&& 31#32).toNat = x.toNat % 32 := toNat_lo x 5 (by omega)
+theorem toNat_m63 : (x &&& 63#32).toNat = x.toNat % 64 := toNat_lo x 6 (by omega)
+theorem toNat_m127 : (x &&& 127#32).toNat = x.toNat % 128 := toNat_lo x 7 (by omega)
+end
+
+theorem toNat_up' {w n : Nat} (x : BitVec w) (h : w ≤ n) : (x.setWidth n).toNat = x.toNat := by
+  rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le x.isLt (Nat.pow_le_pow_right (by omega) h))]
+theorem toNat_pair' (hi lo : Word) : (hi ++ lo : BitVec 64).toNat = hi.toNat * 4294967296 + lo.toNat := by
+  rw [BitVec.toNat_append, ← Nat.shiftLeft_add_eq_or_of_lt lo.isLt, Nat.shiftLeft_eq]
+
 theorem zero_ne (x : Word) : (0 = x) = (x = 0#32) := propext eq_comm
 theorem lit_eq (k : Nat) (x : Word) : (BitVec.ofNat 32 k = x) = (x = BitVec.ofNat 32 k) := propext eq_comm
 
@@ -202,37 +252,36 @@ def buildLin (atoms : Array Expr) (p : Array Nat) : Expr := Id.run do
   | none => return wordLit k
   | some a => return if k == 0 then a else wAdd a (wordLit k)
 
-/-- A proof of `raw = new` by `mk`, checked with the values `vals` replaced by variables. The kernel then never has to
-look inside a value, where a condition on unknown words could make evaluation explode. -/
-def absEq (vals : Array Expr) (raw new : Expr) (mk : Array Expr → Expr → MetaM Expr) : MetaM Expr := do
+/-- Work on `raw` with the values `vals` replaced by variables: `mk` gives `new` and a proof of `raw = new` there.
+The kernel then never has to look inside a value, where a condition on unknown words could make evaluation explode. -/
+def absEq {m : Type → Type} [Monad m] [MonadControlT MetaM m] [MonadLiftT MetaM m] (vals : Array Expr) (raw : Expr)
+    (mk : (Expr → Expr) → Expr → m (Expr × Expr)) : m (Expr × Expr) := do
   let mut seen : Std.HashMap ExprStructEq Nat := {}
   let mut vs := #[]
   for v in vals do
     if v.isFVar || seen.contains ⟨v⟩ then continue
     seen := seen.insert ⟨v⟩ vs.size; vs := vs.push v
   let seen' := seen
-  let decls ← vs.mapIdxM fun i v => do
-    let t ← inferType v
-    return (Name.mkSimple s!"v{i}", (fun _ => pure t : Array Expr → MetaM Expr))
+  let decls : Array (Name × (Array Expr → m Expr)) := vs.mapIdx fun i v =>
+    (Name.mkSimple s!"v{i}", fun _ => liftM (inferType v : MetaM Expr))
+  let vs' := vs
   withLocalDeclsD decls fun xs => do
     let sub (e : Expr) := e.replace fun t => if t.isApp then (seen'[(⟨t⟩ : ExprStructEq)]?).map (xs[·]!) else none
-    let new' := sub new
-    let ty ← mkEq (sub raw) new'
-    let pf ← mk (vals.map sub) new'
-    let body := mkApp4 (mkConst ``eqHint) (← inferType new') (sub raw) new' pf
-    let _ := ty
-    return mkAppN (← mkLambdaFVars xs body) vs
-
-def absRfl (vals : Array Expr) (raw new : Expr) : MetaM Expr :=
-  absEq vals raw new fun _ new' => mkEqRefl new'
+    let raw' := sub raw
+    let (new', pf) ← mk sub raw'
+    let r : Expr × Expr ← liftM (do
+      let body := mkApp4 (mkConst ``eqHint) (← inferType new') raw' new' pf
+      return (new'.replaceFVars xs vs', mkAppN (← mkLambdaFVars xs body) vs') : MetaM (Expr × Expr))
+    return r
 
 /-- Proof that two sums are equal, if they are. -/
 def linEq? (a b : Expr) : MetaM (Option Expr) := do
   let ((la, lb), s) := (do let x ← parseLin a; let y ← parseLin b; return (x, y) : StateM LinSt (Expr × Expr)).run {}
   if polyOf la s.atoms.size != polyOf lb s.atoms.size then return none
-  let h ← absEq s.atoms a b fun atoms _ => do
-    let ρ ← mkListLit wordTy atoms.toList
-    return mkApp4 (mkConst ``Lin.eq) ρ la lb (mkApp2 (mkConst ``Eq.refl [1]) (mkConst ``Bool) (mkConst ``true))
+  let vals := s.atoms.filter (·.isApp)
+  let (_, h) ← absEq (m := MetaM) vals a fun sub _ => do
+    let ρ ← mkListLit wordTy (s.atoms.map sub).toList
+    return (sub b, mkApp4 (mkConst ``Lin.eq) ρ la lb (mkApp2 (mkConst ``Eq.refl [1]) (mkConst ``Bool) (mkConst ``true)))
   return some h
 
 def linNorm (e : Expr) : MetaM (Option (Expr × Expr)) := do

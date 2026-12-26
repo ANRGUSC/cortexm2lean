@@ -516,4 +516,21 @@ theorem load_ite {o off : Nat} {v x : Word} {m : Mm} (hx : m.load .b off = x) :
   · rename_i h; exact load_same h rfl
   · rename_i h; exact load_skip (by simp only [Size.bytes]; omega) hx
 
+/-- `EX.test` in the shape of an instruction that writes a register. -/
+theorem EX.testU {op rn o} (h : WP E G (upd r 0 (r 0)) (pc + len) (op.flags f (gt r pc rn) (oval o r pc f.c) (ocar o r pc f.c)) it C Q) :
+    EX E G (.test op rn o) len r pc f it C Q := by
+  have e : upd r 0 (r 0) = r := by funext k; simp only [upd]; split <;> simp_all
+  rw [e] at h; exact EX.test h
+
+/-- Load from a table in the image at an index that is not known. -/
+theorem EX.ldrTab (hE : E.Ok img G) {sz sg rt a} {k n : Nat} {i : Word} (hea : ael a r pc = i + BitVec.ofNat 32 k)
+    (hi : i.toNat < n) (hk : ∀ j < n, codeHas img (BitVec.ofNat 32 j + BitVec.ofNat 32 k) sz.bytes = true ∧
+      (BitVec.ofNat 32 j + BitVec.ofNat 32 k).toNat % sz.bytes = 0 ∨ i.toNat ≠ j) (hrt : rt ≠ 15)
+    (h : WP E G (upd (awb a r r) rt (spv rt (ldv sg sz (img.rom.read sz (i + BitVec.ofNat 32 k))))) (pc + len) f it C Q) :
+    EX E G (.ldr sz sg rt a) len r pc f it C Q := by
+  rcases hk i.toNat hi with ⟨h1, h2⟩ | h1
+  · simp only [BitVec.ofNat_toNat, BitVec.setWidth_eq] at h1 h2
+    exact EX.ldrCode hE hea h1 (by rw [h2]; rfl) rfl hrt h
+  · exact absurd rfl h1
+
 end CortexM.Prove
