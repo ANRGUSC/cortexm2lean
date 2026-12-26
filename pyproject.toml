@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools==80.9.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cortexm2lean"
+description = "Lean 4 proofs about compiled ARM Cortex-M firmware"
+readme = "README.md"
+license = "BSD-3-Clause"
+license-files = ["LICENSE", "licenses/*"]
+requires-python = ">=3.11"
+dependencies = ["capstone==5.0.9", "pyelftools==0.33"]
+dynamic = ["version"]  # from lakefile.toml, see setup.py
+
+[project.optional-dependencies]
+replay = ["unicorn==2.1.4"]
+
+[project.scripts]
+cortexm2lean = "cortexm2lean.cli:main"
+
+[project.urls]
+Source = "https://github.com/ANRGUSC/cortexm2lean"
+
+[tool.setuptools]
+packages = ["cortexm2lean"]

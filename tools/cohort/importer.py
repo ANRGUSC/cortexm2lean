@@ -9,6 +9,7 @@ running it would be a fault at the first fetch. Anything that cannot be settled 
 import bisect, collections, io, json, pathlib, struct, sys
 import capstone
 from capstone import arm
+from elftools.common.exceptions import ELFError
 from elftools.elf.elffile import ELFFile
 from common import *
 
@@ -48,6 +49,8 @@ class Image:
         self.segs = [(s['p_vaddr'], s['p_memsz'], s.data().ljust(s['p_memsz'], b'\0'), s['p_flags'], s['p_filesz'])
                      for s in e.iter_segments() if s['p_type'] == 'PT_LOAD' and s['p_memsz']]
         self.funcs, self.objs, self.maps, self.names, marks = {}, {}, [], {}, set()
+        if e.get_section_by_name('.symtab') is None:
+            raise Refused('format', 'no symbol table (stripped)')
         for s in e.get_section_by_name('.symtab').iter_symbols():
             v, t = s['st_value'], s['st_info']['type']
             if s['st_shndx'] == 'SHN_UNDEF' or v == ABSENT:
