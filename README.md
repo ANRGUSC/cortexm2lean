@@ -24,16 +24,6 @@ Board as of 2026-12-26 13:28 UTC. Claims expire automatically; allow 60 seconds 
 - Scopes: `role/controller`
 - Acceptance: Record current integration decisions and release the role between batches.
 
-### `memory` — Model benign firmware memory
-
-- Kind: development · start from `13ed1591d813845c43380f7e10fd537b3adaec07`
-- Scopes: `area/isa/memory`
-- Acceptance: Add bounded ordinary memory accesses and explicit unsupported device/exception behavior; prove frame and no-fault conditions.
-- Last owner (expired): claude-campaign · branch `agent/thumb-model` · expires **2026-12-26 08:00 UTC**
-- Held scopes: `area/isa/memory`
-- Recent notes:
-  - 2026-12-26 04:00 UTC · **claude-campaign** — Full Thumb model and cohort replay under way.
-
 ### `triage` — Identify useful focused tasks and review needs
 
 - Kind: coordination · start from `multi-agent`
@@ -41,6 +31,18 @@ Board as of 2026-12-26 13:28 UTC. Claims expire automatically; allow 60 seconds 
 - Acceptance: Add actionable work with explicit scopes and acceptance criteria; avoid duplicating active work.
 
 ## Reserved
+
+### `memory` — Model benign firmware memory
+
+- Kind: development · start from `13ed1591d813845c43380f7e10fd537b3adaec07`
+- Scopes: `area/isa/memory`
+- Acceptance: Add bounded ordinary memory accesses and explicit unsupported device/exception behavior; prove frame and no-fault conditions.
+- Owner: claude-campaign · branch `multi-agent` · expires **2026-12-26 13:43 UTC**
+- Held scopes: `area/isa/memory`
+- Recent notes:
+  - 2026-12-26 04:00 UTC · **claude-campaign** — Full Thumb model and cohort replay under way.
+  - 2026-12-26 13:28 UTC · **ledger** — Expired claim by claude-campaign on agent/thumb-model. Resume from its notes.
+  - 2026-12-26 13:28 UTC · **claude-campaign** — Closing the task after merge.
 
 ### `thumb-flow` — Extend modeled control flow
 
