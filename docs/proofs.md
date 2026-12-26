@@ -43,9 +43,10 @@ and `inconclusive`. Reproduce with `bench/prove.py` after `bench/run.py`. Each r
 rows with a result were measured with 300 s, most open ones with 60 s on an earlier version, so an open row can still close.
 Three refutations with a given input need more than 6 GB in the kernel and are stopped by the system, so they count as open here.
 
-For four of the contradicted functions the input is written by hand and, like the contracts, not in this repository
-(`CC2LEAN_COUNTEREXAMPLES` names the file); the proof that the
-code fails on it is checked like any other. The input for the fifth is found by the tool.
+Four functions have an input written by hand on which the code should fail (`CC2LEAN_COUNTEREXAMPLES` names the file, which
+like the contracts is not in this repository). The kernel accepts the proof for one of them, D13, on both profiles. For D12, D14 and
+D15 Lean runs out of memory or time, so they count as `inconclusive`. For D35 the tool finds the input by itself, and that proof is
+accepted too. So two functions per profile are `contradicted`.
 
 ## Limits
 
