@@ -226,7 +226,21 @@ partial def absorb (g : MVarId) (h : FVarId) : X (Option MVarId) := g.withContex
     if (a.isFVar && !b.containsFVar a.fvarId!) || (b.isFVar && !a.containsFVar b.fvarId!) then
       if let some g ← (observing? (m := MetaM) (subst g h) : MetaM _) then return ← renorm g none
   let some g ← renorm g (some h) | return none
-  return some ((← compact g h).getD g)
+  let some g ← compact g h | return some g
+  -- an input whose bounds have met is known
+  let eq? ← g.withContext do
+    for d in (← getLCtx).decls.toList.reduceOption.reverse.take 3 do
+      if d.type.isAppOfArity ``LE.le 4 then
+        for x in [d.type.appFn!.appArg!, d.type.appArg!] do
+          if x.isAppOfArity ``BitVec.toNat 2 && x.appArg!.isFVar then
+            if let (some (n, f1), some (m, f2)) ← boundsOf x.appArg! then
+              if n == m then
+                let v := mkApp2 (mkConst ``BitVec.ofNat) x.appFn!.appArg! (mkNatLit n)
+                return some (← mkEq x.appArg! v, mkAppN (mkConst ``eq_of_bounds) #[x.appFn!.appArg!, mkNatLit n, x.appArg!, mkFVar f1, mkFVar f2])
+    return none
+  let some (q, h) := eq? | return some g
+  let (h, g) ← (← g.assert `h q h).intro1P
+  absorb g h
 where
   renorm (g : MVarId) (h? : Option FVarId) : X (Option MVarId) := g.withContext do
     let some w := wp? (← instantiateMVars (← g.getType)).consumeMData | return some g

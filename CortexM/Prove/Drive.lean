@@ -733,6 +733,10 @@ theorem below_no {w lo : Nat} {t v : BitVec w} {p : Prop} (hlo : lo ≤ t.toNat)
 theorem above_no {w hi : Nat} {t v : BitVec w} {p : Prop} (hhi : t.toNat ≤ hi) (he : p → t = v) (hv : Nat.blt hi v.toNat = true) : p = False :=
   eq_false fun h => by rw [he h] at hhi; simp at hv; omega
 
+theorem eq_of_bounds {w n : Nat} {t : BitVec w} (h1 : n ≤ t.toNat) (h2 : t.toNat ≤ n) : t = BitVec.ofNat w n := by
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by have := t.isLt; omega)]; omega
+
 /-- What a condition says about a word: a value, or a bound on its number. The proofs are about the condition without `¬`. -/
 inductive Cmp where
   /-- `p ↔ t = v` with both directions -/
