@@ -210,6 +210,9 @@ def bitOps (ps : List Expr) : MetaM (Array (Name × Expr × Expr)) := do
 theorem ite_cases {c : Prop} [Decidable c] (a b : Nat) : (c ∧ (if c then a else b) = a) ∨ (¬c ∧ (if c then a else b) = b) := by
   by_cases h : c <;> simp [h]
 
+theorem ite_cases_int {c : Prop} [Decidable c] (a b : Int) : (c ∧ (if c then a else b) = a) ∨ (¬c ∧ (if c then a else b) = b) := by
+  by_cases h : c <;> simp [h]
+
 /-- Both values of the numbers in `p` that are chosen by a condition. -/
 def iteFacts (ps : List Expr) : MetaM (List Expr) := do
   let mut seen : Array Expr := #[]
@@ -223,6 +226,10 @@ def iteFacts (ps : List Expr) : MetaM (List Expr) := do
         if !e.hasLooseBVars && !seen.contains e then
           seen := seen.push e
           out := mkAppN (mkConst ``ite_cases) #[c, inst, a, b] :: out
+      if let (``ite, #[.const ``Int _, c, inst, a, b]) := e.getAppFnArgs then
+        if !e.hasLooseBVars && !seen.contains e then
+          seen := seen.push e
+          out := mkAppN (mkConst ``ite_cases_int) #[c, inst, a, b] :: out
       todo := todo ++ e.getAppArgs
   return out
 
@@ -317,7 +324,10 @@ def quotFacts (ps : List Expr) (pos : Expr → MetaM (Option Expr)) : MetaM (Lis
         | (``BitVec.sdiv, #[w, x, y]) =>
           if w.nat? == some 32 && !(wordLit? y).isSome then
             out := mkApp2 (mkConst ``sdiv_mul_eq) x y :: out
-            if let some h ← pos (← mkAppM ``LT.lt #[toExpr (0 : Int), mkApp2 (mkConst ``BitVec.toInt) w y]) then out := mkApp3 (mkConst ``sdiv_fact) x y h :: out
+            if let some h ← pos (← mkAppM ``LT.lt #[toExpr (0 : Int), mkApp2 (mkConst ``BitVec.toInt) w y]) then out := mkApp3 (mkConst ``sdiv_fact') x y h :: out
+        | (``BitVec.srem, #[w, x, y]) =>
+          if w.nat? == some 32 && !(wordLit? y).isSome && (e.find? fun t => t.isAppOf ``BitVec.sdiv).isNone && !(ps.any fun p => (p.find? fun t => t.isAppOf ``BitVec.sdiv).isSome) then
+            if let some h ← pos (← mkAppM ``LT.lt #[toExpr (0 : Int), mkApp2 (mkConst ``BitVec.toInt) w y]) then out := mkApp3 (mkConst ``sdiv_fact') x y h :: out
         | (``HDiv.hDiv, #[t, _, _, _, x, y]) =>
           if (← isDefEq t wordTy) && !(wordLit? y).isSome then out := mkApp2 (mkConst ``udiv_mul_eq) x y :: out
         | _ => pure ()

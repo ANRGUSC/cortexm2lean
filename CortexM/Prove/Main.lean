@@ -363,8 +363,9 @@ def runAll (g : MVarId) : X (Array MVarId) := do
       if let some a := wordLit? w.pc then discard <| site a
       let saved ← Meta.saveState
       let nst := (← get).steps; cmLog fun _ => return s!"{← IO.monoMsNow} pc {(wordLit? w.pc).getD 0} todo {todo.size} steps {nst}"
-      modify fun s => { s with want := none, fresh := #[] }
+      modify fun s => { s with want := none, fresh := #[], loops := true }
       let res : Except MessageData (Option (Array MVarId)) ← (try return .ok (← stepWP g w) catch ex => return .error ex.toMessageData)
+      modify fun s => { s with loops := false }
       match res with
       | .ok none => out := out.push g
       | .ok (some new) =>
@@ -400,7 +401,7 @@ elab "cm_run" : tactic => do
     let imgE := (← inferType hE).getAppArgs[1]!
     let cx ← unsafe mkCx imgE
     let t0 ← IO.monoMsNow
-    let (gs, st) ← ((runAll g).run cx).run { loops := true }
+    let (gs, st) ← ((runAll g).run cx).run {}
     let t1 ← IO.monoMsNow
     if (← IO.getEnv "CMSTAT").isSome then
       IO.eprintln s!"steps {st.steps} splits {st.paths} omega {st.omegas} ends {gs.size} ms {t1 - t0}"
@@ -606,7 +607,7 @@ elab "cm_post" : tactic => do
       evalTactic (← `(tactic| (first | exact True.intro | (simp only [roOk, List.drop_succ_cons, List.drop_zero, List.length_nil, List.length_cons, forall_const, reduceCtorEq, false_implies, Mm.get, implies_true, and_true, Nat.zero_add, Bool.true_eq_false]))))
     left := left ++ (← getUnsolvedGoals)
   setGoals left
-  evalTactic (← `(tactic| any_goals simp [-BitVec.setWidth_and, -BitVec.setWidth_or, -BitVec.setWidth_xor, -BitVec.toNat_setWidth, -BitVec.toNat_append, -BitVec.toNat_and, -BitVec.toNat_or, -BitVec.toNat_xor, -BitVec.toNat_not, -BitVec.toNat_shiftLeft, -BitVec.toNat_ushiftRight, -BitVec.toNat_add, -BitVec.toNat_sub, -BitVec.toNat_neg, -BitVec.toNat_mul, -BitVec.extractLsb'_toNat, linAdd, linSub, litFirst, msbLit, extApp, setApp, shrApp, -List.getD_eq_getElem?_getD, -List.headD_eq_head?_getD, List.getD_cons_zero, List.getD_cons_succ, $[$ids:ident],*, cm_val, cm_post, slice, le]))
+  evalTactic (← `(tactic| any_goals simp [-BitVec.toInt_setWidth, -BitVec.toInt_srem, -BitVec.toInt_add, -BitVec.toInt_sdiv, -BitVec.toInt_sub, -BitVec.toInt_neg, -BitVec.toInt_ushiftRight, hi_append, lo_append, -BitVec.setWidth_and, -BitVec.setWidth_or, -BitVec.setWidth_xor, -BitVec.toNat_setWidth, -BitVec.toNat_append, -BitVec.toNat_and, -BitVec.toNat_or, -BitVec.toNat_xor, -BitVec.toNat_not, -BitVec.toNat_shiftLeft, -BitVec.toNat_ushiftRight, -BitVec.toNat_add, -BitVec.toNat_sub, -BitVec.toNat_neg, -BitVec.toNat_mul, -BitVec.extractLsb'_toNat, linAdd, linSub, litFirst, msbLit, extApp, setApp, shrApp, -List.getD_eq_getElem?_getD, -List.headD_eq_head?_getD, List.getD_cons_zero, List.getD_cons_succ, $[$ids:ident],*, cm_val, cm_post, slice, le]))
 
 /-- Four bytes that are the digits of a sum, as one word. -/
 theorem le4_more (b0 b1 b2 b3 : Byte) (r : Nat) : b0.toNat + 256 * (b1.toNat + 256 * (b2.toNat + 256 * (b3.toNat + 256 * r))) =

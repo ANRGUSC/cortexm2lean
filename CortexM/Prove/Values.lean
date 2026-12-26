@@ -707,6 +707,20 @@ theorem sdiv_fact (x y : Word) (h : 0 < y.toInt) :
 theorem word_cancel (x y : Word) : x - (x - y) = y := by
   have hx := x.isLt; have hy := y.isLt
   apply BitVec.eq_of_toNat_eq; simp only [BitVec.toNat_sub]; omega
+/-- As `sdiv_fact`, with a bound: a remainder that isn't 0 needs a divisor of at least 2. -/
+theorem sdiv_fact' (x y : Word) (h : 0 < y.toInt) :
+    (0 ≤ (x.srem y).toInt ∧ (x.srem y).toInt = x.toInt % y.toInt ∧ (x.sdiv y).toInt = x.toInt / y.toInt) ∨
+    ((x.srem y).toInt < 0 ∧ (x.srem y).toInt + y.toInt = x.toInt % y.toInt ∧ (x.sdiv y).toInt = x.toInt / y.toInt + 1 ∧ -1073741824 ≤ x.toInt / y.toInt) := by
+  rcases sdiv_fact x y h with h1 | ⟨h1, h2, h3⟩
+  · exact .inl h1
+  · refine .inr ⟨h1, h2, h3, ?_⟩
+    have h4 := Int.emod_nonneg x.toInt (show y.toInt ≠ 0 by omega)
+    have hx := BitVec.le_toInt x
+    simp only [Nat.add_one_sub_one, Int.reducePow] at hx
+    have h5 := Int.lt_tmod_of_pos x.toInt h
+    rw [← BitVec.toInt_srem] at h5
+    refine (Int.le_ediv_iff_mul_le h).2 ?_
+    omega
 theorem sdiv_mul_eq (x y : Word) : (x.sdiv y * y).toNat = (x - x.srem y).toNat := by
   rw [← sub_sdiv_mul, word_cancel]
 theorem udiv_mul_eq (x y : Word) : (x / y * y).toNat = (x - x % y).toNat := by
