@@ -11,3 +11,8 @@ name = "CC2Lean"
 [[lean_exe]]
 name = "thumb"
 root = "ThumbMain"
+
+[[lean_exe]]
+name = "replay"
+root = "ReplayMain"
+supportInterpreter = true

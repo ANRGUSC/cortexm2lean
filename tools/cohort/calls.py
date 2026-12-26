@@ -33,6 +33,7 @@ class Call:
             a += len(self.regions[k]) + rng.randrange(1, 24)
         self.sp = (a + STACK + rng.randrange(64) + 7) & ~7
         self.regs = [rng.getrandbits(32) for _ in range(13)] + [self.sp, RET | 1]
+        self.before = list(self.regs)  # without the arguments
         self.nzcv = rng.getrandbits(4)
         core, self.stack = 0, b''
         si, ri = iter(self.scalars), iter(self.addr)

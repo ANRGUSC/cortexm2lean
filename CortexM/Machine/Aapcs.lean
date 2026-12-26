@@ -113,7 +113,7 @@ structure Fits (img : Image) (g : Signature) (i : In) (l : Layout) : Prop where
   /-- Every region has an address. -/
   addrs : l.addrs.length = i.regions.length
   /-- No pointer is null, that of an empty region included. Any alignment is allowed. -/
-  nonnull : ∀ a ∈ l.addrs, a ≠ 0
+  nonnull : 0 ∉ l.addrs
   /-- SP is a multiple of 8, as the AAPCS asks at a call. -/
   aligned : l.sp.toNat % 8 = 0
   /-- There is room for the stack that the function needs. -/
@@ -128,7 +128,7 @@ structure Fits (img : Image) (g : Signature) (i : In) (l : Layout) : Prop where
 instance (img g i l) : Decidable (Fits img g i l) :=
   decidable_of_iff
     (typed g.params i.scalars i.regions = true ∧ l.addrs.length = i.regions.length ∧
-      (∀ a ∈ l.addrs, a ≠ 0) ∧ l.sp.toNat % 8 = 0 ∧ g.stack ≤ l.sp.toNat ∧
+      0 ∉ l.addrs ∧ l.sp.toNat % 8 = 0 ∧ g.stack ≤ l.sp.toNat ∧
       (∀ r ∈ ranges img g i l, r.1 + r.2 < 2 ^ 32) ∧ (ranges img g i l).Pairwise Range.apart ∧
       l.ret.toNat % 2 = 0 ∧ l.ret.toNat < 0xE0000000 ∧ ∀ r ∈ ranges img g i l, ¬ r.has l.ret.toNat)
     ⟨fun ⟨a, b, c, d, e, f, g, h⟩ => ⟨a, b, c, d, e, f, g, h⟩,
