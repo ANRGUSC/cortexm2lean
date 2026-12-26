@@ -1,0 +1,35 @@
+import CortexM.Embedded.Host
+import CortexM.Embedded.Tactic
+/-! Symbolic execution on `plainBoard`, see `CortexM.Embedded.Host`. -/
+namespace CortexM.Machine
+
+/-- One line of an instruction listing, from `h : Holds flash image`. -/
+macro "pcode" h:ident : tactic => `(tactic| exact Holds.plain_instr $h (by decide +kernel))
+
+/-- A value in flash, from `h : Holds flash image`. -/
+macro "pword" h:ident : tactic => `(tactic| exact Holds.plain_read $h (by decide +kernel))
+
+macro "hsimp" "[" ls:Lean.Parser.Tactic.simpLemma,* "]" : tactic => `(tactic|
+  simp -implicitDefEqProofs (disch := decide) [exec, State.get, Opnd.val, Opnd.carry, alu_and,
+    alu_orr, alu_eor, alu_bic, alu_orn, alu_add, alu_sub, alu_rsb, alu_adc, alu_sbc, Alu.flags,
+    State.wr, State.pcA, Addr.ea, Addr.wb, Sh.val, Sh.carry, State.storeWords, State.loadRegs,
+    State.setR, plain_load_ram, plain_load_rom, plain_store_ram,
+    read_write_disj, Size.trunc, Instr.itOk, Instr.noFlags, Instr.isBkpt, itAdvance, condOf, Un.val, $ls,*])
+
+macro "hxstep" i:term:max "[" ls:Lean.Parser.Tactic.simpLemma,* "]" : tactic => `(tactic|
+  (rw [step_at $i (by first | rfl | assumption) (by first | rfl | assumption)]
+   hsimp [$ls,*]))
+
+macro "hstep" i:term:max "[" ls:Lean.Parser.Tactic.simpLemma,* "]" : tactic => `(tactic|
+  (refine Reach.next ?_
+   hxstep $i [$ls,*]))
+
+macro "hitstep" i:term:max "[" ls:Lean.Parser.Tactic.simpLemma,* "]" : tactic => `(tactic|
+  (refine Reach.next ?_
+   first
+    | rw [step_eq_issue $i]
+    | rw [step_eq_issue (by simp only [$ls,*]; exact $i)]
+   simp only [issue, execIt]
+   hsimp [$ls,*]))
+
+end CortexM.Machine

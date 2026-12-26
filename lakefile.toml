@@ -28,3 +28,10 @@ globs = ["blinky.+", "systick.+"]
 [[lean_exe]]
 name = "board"
 root = "BoardMain"
+
+# Programs that talk to a host through a mailbox in RAM
+[[lean_lib]]
+name = "Programs"
+srcDir = "examples/programs"
+roots = ["echo"]
+globs = ["echo.+"]
