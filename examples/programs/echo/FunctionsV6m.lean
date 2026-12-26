@@ -243,5 +243,154 @@ theorem host_write (hl : Link l) (hsp : sp = 0x2000FFA8 ∨ sp = 0x2000FFB0 ∨ 
     · refine Frame.trans (Frame.stack (lo := 0x2000ffb0) (sp := 0x2000ffc0) ?_) (t6.mono fun _ => .inr)
       frames
 
+/-! ### `fputc`, `putchar`, `fputs` -/
+
+/-- `stdout` is open on descriptor 1. -/
+def Stdout (m : Mem) : Prop := m.read .w 0x20000000#32 = 1#32
+
+theorem fputc {b : Byte} (hl : Link l) (hpc : s.pc = 0x000002f6#32) (hit : s.it = 0)
+    (h0 : s.r 0 = b.setWidth 32) (h1 : s.r 1 = 0x20000000#32) (h13 : s.r 13 = 0x2000ffc0#32) (h14 : s.r 14 = l)
+    (ho : o.length + 1 ≤ 4096) (hs : Stdout s.mem) (hout : Out s.mem o) :
+    Reach (cfg flash) s fun t => Returned l s t ∧ Out t.mem (o ++ [b]) ∧
+      Frame (touched 0x2000FF00 0x2000ffc0) s.mem t.mem := by
+  unfold Stdout at hs
+  hstep (i2f6 h) [hpc, h13]
+  hstep (i2f8 h) []
+  hstep (i2fa h) []
+  hstep (i2fc h) []
+  hstep (i2fe h) [h0]
+  hstep (i300 h) [h1, hs]
+  hstep (i302 h) []
+  hstep (i304 h) []
+  hstep (i306 h) []
+  refine Reach.seq (host_write h (l := 0x30b#32) (sp := 0x2000ffa8) (p := 0x2000ffac) (bs := [b]) (o := o)
+    (by decide) (by simp) (by simp) (by decide) (by simp) (by simpa using ho) (by simp [touched, outRange]) rfl hit
+    (by simp) (by simp) (by simp) (by simp) (by simp) ?_ ?_) ?_
+  · refine hout.frame (R := [(0x2000FF00, 0x2000ffc0)]) ?_ (by omega) (by simp)
+    frames
+  · exact Bytes.single (by decide)
+  rintro t ⟨⟨t1, t2, t3, t4⟩, t5, t6⟩
+  have w0 := t6.word (p := 0x2000ffb0#32) (by decide)
+  have w1 := t6.word (p := 0x2000ffb4#32) (by decide)
+  have w2 := t6.word (p := 0x2000ffb8#32) (by decide)
+  have w3 := t6.word (p := 0x2000ffbc#32) (by decide)
+  obtain ⟨k4, k5, k6, k7, k8, k9, k10, k11⟩ := each t4
+  simp (disch := decide) [read_write_disj, Size.trunc] at t1 t3 w0 w1 w2 w3 k4 k5 k6 k7 k8 k9 k10 k11
+  hstep (i30a h) [t1, k4]
+  hstep (i30c h) [t3]
+  hstep (i30e h) [w0, w1, w2, w3, h14, hl.bx]
+  refine .done ⟨⟨rfl, t2, by simp [h13], ?_⟩, t5, ?_⟩
+  · exact keep_of (by simp) (by simp [k5]) (by simp) (by simp) (by simp [k8]) (by simp [k9])
+      (by simp [k10]) (by simp [k11])
+  · refine Frame.trans (Frame.stack (lo := 0x2000FF00) (sp := 0x2000ffc0) ?_) (t6.grow (by decide) (by decide))
+    frames
+
+theorem putchar {b : Byte} (hl : Link l) (hpc : s.pc = 0x00000310#32) (hit : s.it = 0)
+    (h0 : s.r 0 = b.setWidth 32) (h13 : s.r 13 = 0x2000ffd8#32) (h14 : s.r 14 = l)
+    (ho : o.length + 1 ≤ 4096) (hs : Stdout s.mem) (hout : Out s.mem o) :
+    Reach (cfg flash) s fun t => Returned l s t ∧ Out t.mem (o ++ [b]) ∧
+      Frame (touched 0x2000FF00 0x2000ffd8) s.mem t.mem := by
+  unfold Stdout at hs
+  have c0 : flash.read .w 0x32c#32 = 0x20000000#32 := by pword h
+  hstep (i310 h) [hpc, h13]
+  hstep (i312 h) []
+  hstep (i314 h) []
+  hstep (i316 h) []
+  hstep (i318 h) [h0]
+  hstep (i31a h) [c0]
+  hstep (i31c h) [hs]
+  hstep (i31e h) []
+  hstep (i320 h) []
+  hstep (i322 h) []
+  refine Reach.seq (host_write h (l := 0x327#32) (sp := 0x2000ffc0) (p := 0x2000ffc4) (bs := [b]) (o := o)
+    (by decide) (by simp) (by simp) (by decide) (by simp) (by simpa using ho) (by simp [touched, outRange]) rfl hit
+    (by simp) (by simp) (by simp) (by simp) (by simp) ?_ ?_) ?_
+  · refine hout.frame (R := [(0x2000FF00, 0x2000ffd8)]) ?_ (by omega) (by simp)
+    frames
+  · exact Bytes.single (by decide)
+  rintro t ⟨⟨t1, t2, t3, t4⟩, t5, t6⟩
+  have w0 := t6.word (p := 0x2000ffc8#32) (by decide)
+  have w1 := t6.word (p := 0x2000ffcc#32) (by decide)
+  have w2 := t6.word (p := 0x2000ffd0#32) (by decide)
+  have w3 := t6.word (p := 0x2000ffd4#32) (by decide)
+  obtain ⟨k4, k5, k6, k7, k8, k9, k10, k11⟩ := each t4
+  simp (disch := decide) [read_write_disj, Size.trunc] at t1 t3 w0 w1 w2 w3 k4 k5 k6 k7 k8 k9 k10 k11
+  hstep (i326 h) [t1, k4]
+  hstep (i328 h) [t3]
+  hstep (i32a h) [w0, w1, w2, w3, h14, hl.bx]
+  refine .done ⟨⟨rfl, t2, by simp [h13], ?_⟩, t5, ?_⟩
+  · exact keep_of (by simp) (by simp [k5]) (by simp) (by simp) (by simp [k8]) (by simp [k9])
+      (by simp [k10]) (by simp [k11])
+  · refine Frame.trans (Frame.stack (lo := 0x2000FF00) (sp := 0x2000ffd8) ?_) (t6.grow (by decide) (by decide))
+    frames
+
+/-- `fputs(p, stdout)` -/
+theorem fputs (hl : Link l) (hpc : s.pc = 0x00000330#32) (hit : s.it = 0)
+    (h0 : s.r 0 = BitVec.ofNat 32 p) (h1 : s.r 1 = 0x20000000#32) (h13 : s.r 13 = 0x2000FFC0#32) (h14 : s.r 14 = l)
+    (hp : 0x20020008 ≤ p) (hq : p + bs.length < 0x20021000) (hb : Str s.mem p bs)
+    (ho : o.length + bs.length ≤ 4096) (hs : Stdout s.mem) (hout : Out s.mem o) :
+    Reach (cfg flash) s fun t => Returned l s t ∧ Out t.mem (o ++ bs) ∧
+      Frame (touched 0x2000FF00 0x2000FFC0) s.mem t.mem := by
+  unfold Stdout at hs
+  have hdis : ∀ i ≤ bs.length, ∀ r ∈ touched 0x2000FF00 0x2000FFC0, ¬ (r.1 ≤ p + i ∧ p + i < r.2) := by
+    intro i hi; simp [touched, outRange]; omega
+  hstep (i330 h) [hpc, h13]
+  hstep (i332 h) []
+  hstep (i334 h) []
+  hstep (i336 h) []
+  hstep (i338 h) []
+  refine Reach.seq (strlen h (l := 0x33d#32) (p := p) (bs := bs) (by decide) (by omega) (by omega)
+    (hb.frame (R := touched 0x2000FF00 0x2000FFC0) ?_ (by omega) hdis) rfl hit (by simp [h0]) (by simp)) ?_
+  · refine Frame.stack ?_
+    frames
+  rintro t ⟨⟨t1, t2, t3, t4⟩, t5, t6⟩
+  obtain ⟨k4, k5, k6, k7, k8, k9, k10, k11⟩ := each t4
+  simp [h0, h1] at t1 t3 k4 k5 k6 k7 k8 k9 k10 k11
+  have hf1 : Frame [(0x2000FF00, 0x2000FFC0)] s.mem t.mem := by
+    rw [t6]
+    frames
+  have hf0 := hf1.stack
+  have w0 : t.mem.read .w 0x2000FFB0#32 = s.r 4 := by rw [t6]; simp (disch := decide) [read_write_disj, Size.trunc]
+  have w1 : t.mem.read .w 0x2000FFB4#32 = s.r 5 := by rw [t6]; simp (disch := decide) [read_write_disj, Size.trunc]
+  have w2 : t.mem.read .w 0x2000FFB8#32 = s.r 7 := by rw [t6]; simp (disch := decide) [read_write_disj, Size.trunc]
+  have w3 : t.mem.read .w 0x2000FFBC#32 = s.r 14 := by rw [t6]; simp (disch := decide) [read_write_disj, Size.trunc]
+  have hs' : t.mem.read .w 0x20000000#32 = 1#32 := (hf0.word (by decide)).trans hs
+  rcases Nat.eq_zero_or_pos bs.length with hz | hz
+  · have hbs : bs = [] := List.length_eq_zero_iff.mp hz
+    subst hbs
+    hstep (i33c h) [t1, t5]
+    hstep (i33e h) [Cond.holds, subFlags]
+    hstep (i34a h) []
+    hstep (i34c h) [t3, w0, w1, w2, w3, h14, hl.bx]
+    refine .done ⟨⟨rfl, t2, by simp [h13], ?_⟩, ?_, hf0⟩
+    · exact keep_of (by simp) (by simp) (by simp [k6]) (by simp) (by simp [k8]) (by simp [k9])
+        (by simp [k10]) (by simp [k11])
+    · simpa using hout.frame hf1 (by omega) (by simp)
+  · have hz' : ¬ BitVec.ofNat 32 bs.length = 0#32 := ad_ne_zero hz (by omega)
+    hstep (i33c h) [t1, t5]
+    hstep (i33e h) [Cond.holds, subFlags, hz']
+    hstep (i340 h) [t5]
+    hstep (i342 h) [k5, hs']
+    hstep (i344 h) [k4]
+    hstep (i346 h) []
+    refine Reach.seq (host_write h (l := 0x34b#32) (sp := 0x2000FFB0) (p := p) (bs := bs) (o := o)
+      (by decide) (by simp) hz (by omega) (by omega) ho ?_ rfl t2
+      (by simp) (by simp) (by simp) (by simp [t3]) (by simp)
+      (hout.frame hf1 (by omega) (by simp)) (hb.bytes.frame hf0 (by omega) fun i hi => hdis i (by omega))) ?_
+    · intro i hi; simp [touched, outRange]; omega
+    rintro u ⟨⟨u1, u2, u3, u4⟩, u5, u6⟩
+    obtain ⟨j4, j5, j6, j7, j8, j9, j10, j11⟩ := each u4
+    simp [k4, k5, k6, k7, k8, k9, k10, k11, t3] at u1 u3 j4 j5 j6 j7 j8 j9 j10 j11
+    have v0 := (u6.word (p := 0x2000FFB0#32) (by decide)).trans w0
+    have v1 := (u6.word (p := 0x2000FFB4#32) (by decide)).trans w1
+    have v2 := (u6.word (p := 0x2000FFB8#32) (by decide)).trans w2
+    have v3 := (u6.word (p := 0x2000FFBC#32) (by decide)).trans w3
+    hstep (i34a h) [u1]
+    hstep (i34c h) [u3, v0, v1, v2, v3, h14, hl.bx]
+    refine .done ⟨⟨rfl, u2, by simp [h13], ?_⟩, u5, hf0.trans (u6.grow (by decide) (by decide))⟩
+    exact keep_of (by simp) (by simp) (by simp [j6]) (by simp) (by simp [j8]) (by simp [j9])
+      (by simp [j10]) (by simp [j11])
+
+
 end
 end EchoV6m
