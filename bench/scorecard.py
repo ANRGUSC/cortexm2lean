@@ -101,6 +101,8 @@ def build():
         m['5'] = {'automatic': count(sum(not x['assisted'] for x in full), len(PROGRAMS)), 'assisted': count(sum(x['assisted'] for x in full), len(PROGRAMS))} if prg else None
         m['6'] = count(v(lambda x: x['admitted']), SAMPLES * n) if pro else None
         r['limits'] = {'scorecard': LIMITS, 'measures 2 and 3': limit_note(coh['limits']) if coh else None, 'measures 4 and 6': limit_note(pro['limits']) if pro else None}
+        over = [x['label'] for x in pro['functions'][p].values() if x.get('peak_mb', 0) > LIMITS['memory_mb']] if pro else []
+        r['over_memory_limit'] = {'functions': len(over), 'proved': over.count('unconditional')}
         out['profiles'][p] = r
     return out
 
@@ -148,6 +150,9 @@ def page(d):
         for k in ('measures 2 and 3', 'measures 4 and 6'):
             if p['limits'][k]:
                 t += [f"- **{p['name']}, {k}:** run with {p['limits'][k]}."]
+        o = p['over_memory_limit']
+        if o['functions']:
+            t += [f"- **{p['name']}, memory:** {o['functions']} functions used more than the limit of 6 GB, which Lean's own setting doesn't enforce strictly. {o['proved']} of them count as proved."]
     t += ['- **Modelled only** counts forms in the model with fewer than 64 agreeing vectors.',
           '- **Assisted** means that an agent wrote the proof for this program. Lean checks it like any other.', '',
           '## Labels of measure 4', '']

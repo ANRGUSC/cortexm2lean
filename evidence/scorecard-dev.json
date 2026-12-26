@@ -455,6 +455,10 @@
     },
     "measures 2 and 3": null,
     "measures 4 and 6": "60 seconds per function instead of 300"
+   },
+   "over_memory_limit": {
+    "functions": 3,
+    "proved": 0
    }
   },
   "armv7m": {
@@ -910,6 +914,10 @@
     },
     "measures 2 and 3": null,
     "measures 4 and 6": "60 seconds per function instead of 300"
+   },
+   "over_memory_limit": {
+    "functions": 2,
+    "proved": 0
    }
   }
  },

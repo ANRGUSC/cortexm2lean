@@ -10,7 +10,9 @@ Six measures of the CC2Lean scorecard, version 1, on the 50 shared development f
 | **ARMv7-M** | 225/225 (100.0%) | 0 | 50/50 (100.0%) | 50/50 (100.0%) | 14/50 (28.0%) | 0/5 (0.0%) | 3/5 (60.0%) | 2800/10000 (28.0%) |
 
 - **ARMv6-M, measures 4 and 6:** run with 60 seconds per function instead of 300.
+- **ARMv6-M, memory:** 3 functions used more than the limit of 6 GB, which Lean's own setting doesn't enforce strictly. 0 of them count as proved.
 - **ARMv7-M, measures 4 and 6:** run with 60 seconds per function instead of 300.
+- **ARMv7-M, memory:** 2 functions used more than the limit of 6 GB, which Lean's own setting doesn't enforce strictly. 0 of them count as proved.
 - **Modelled only** counts forms in the model with fewer than 64 agreeing vectors.
 - **Assisted** means that an agent wrote the proof for this program. Lean checks it like any other.
 

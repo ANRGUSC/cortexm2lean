@@ -22,6 +22,7 @@ quick start and of this page on a new machine.
 (`ld.lld -e my_function -u my_function`). The exit code is 0 only if Lean accepted the theorem. `prove` prints one of these:
 
 - `unconditional`: proved for all inputs of the contract, under the [assumptions](cohort.md#the-call-contract) of every call.
+  Show yourself that some input meets the precondition, as the theorem `witness` in the example contract does. `prove` doesn't check it.
 - `contradicted`: Lean checked that the code breaks the contract on some input.
 - `inconclusive`: no result, with the cause. This says nothing about the code.
 - `unsupported`: the ELF was refused, with the reason.
