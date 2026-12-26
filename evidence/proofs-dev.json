@@ -1,0 +1,799 @@
+{
+ "axioms_allowed": [
+  "Classical.choice",
+  "Quot.sound",
+  "propext"
+ ],
+ "cohort": "cc2lean-shared-v1",
+ "functions": {
+  "armv6m": {
+   "D01": {
+    "cause": "time limit",
+    "label": "inconclusive",
+    "peak_mb": 2933,
+    "seconds": 60.1
+   },
+   "D02": {
+    "cause": "time limit",
+    "label": "inconclusive",
+    "peak_mb": 2204,
+    "seconds": 60.1
+   },
+   "D03": {
+    "axioms": [
+     "propext",
+     "Classical.choice",
+     "Quot.sound"
+    ],
+    "label": "unconditional",
+    "peak_mb": 1438,
+    "seconds": 1.0
+   },
+   "D04": {
+    "cause": "time limit",
+    "label": "inconclusive",
+    "peak_mb": 1677,
+    "seconds": 60.1
+   },
+   "D05": {
+    "axioms": [
+     "propext",
+     "Classical.choice",
+     "Quot.sound"
+    ],
+    "label": "unconditional",
+    "peak_mb": 1608,
+    "seconds": 3.4
+   },
+   "D06": {
+    "cause": "contract goal not solved",
+    "label": "inconclusive",
+    "peak_mb": 1568,
+    "seconds": 6.5
+   },
+   "D07": {
+    "cause": "time limit",
+    "label": "inconclusive",
+    "peak_mb": 2579,
+    "seconds": 60.1
+   },
+   "D08": {
+    "axioms": [
+     "propext",
+     "Classical.choice",
+     "Quot.sound"
+    ],
+    "label": "unconditional",
+    "peak_mb": 2404,
+    "seconds": 32.1
+   },
+   "D09": {
+    "axioms": [
+     "propext",
+     "Classical.choice",
+     "Quot.sound"
+    ],
+    "label": "unconditional",
+    "peak_mb": 2245,
+    "seconds": 30.5
+   },
+   "D10": {
+    "cause": "time limit",
+    "label": "inconclusive",
+    "peak_mb": 1673,
+    "seconds": 60.0
+   },
+   "D11": {
+    "axioms": [
+     "propext",
+     "Classical.choice",
+     "Quot.sound"
+    ],
+    "label": "unconditional",
+    "peak_mb": 1650,
+    "seconds": 4.5
+   },
+   "D12": {
+    "cause": "no output",
+    "input": "given",
+    "label": "inconclusive",
+    "peak_mb": 9361,
+    "seconds": 103.6
+   },
+   "D13": {
+    "axioms": [
+     "propext",
+     "Classical.choice",
+     "Quot.sound"
+    ],
+    "input": "given",
+    "label": "contradicted",
+    "peak_mb": 3928,
+    "seconds": 23.0
+   },
+   "D14": {
+    "cause": "no output",
+    "input": "given",
+    "label": "inconclusive",
+    "peak_mb": 7490,
+    "seconds": 113.0
+   },
+   "D15": {
+    "cause": "no output",
+    "input": "given",
+    "label": "inconclusive",
+    "peak_mb": 6145,
+    "seconds": 78.1
+   },
+   "D16": {
+    "cause": "load from a table at an unknown index",
+    "label": "inconclusive",
+    "peak_mb": 1438,
+    "seconds": 7.1
+   },
+   "D17": {
+    "cause": "time limit",
+    "label": "inconclusive",
+    "peak_mb": 1546,
+    "seconds": 60.1
+   },
+   "D18": {
+    "cause": "memory bound not proved",
+    "label": "inconclusive",
+    "peak_mb": 1428,
+    "seconds": 1.9
+   },
+   "D19": {
+    "cause": "time limit",
+    "label": "inconclusive",
+    "peak_mb": 2362,
+    "seconds": 60.1
+   },
+   "D20": {
+    "axioms": [
+     "propext",
+     "Classical.choice",
+     "Quot.sound"
+    ],
+    "label": "unconditional",
+    "peak_mb": 1548,
+    "seconds": 3.2
+   },
+   "D21": {
+    "cause": "memory bound not proved",
+    "label": "inconclusive",
+    "peak_mb": 1440,
+    "seconds": 2.9
+   },
+   "D22": {
+    "cause": "memory bound not proved",
+    "label": "inconclusive",
+    "peak_mb": 1785,
+    "seconds": 34.5
+   },
+   "D23": {
+    "axioms": [
+     "propext",
+     "Classical.choice",
+     "Quot.sound"
+    ],
+    "label": "unconditional",
+    "peak_mb": 2563,
+    "seconds": 47.6
+   },
+   "D24": {
+    "cause": "time limit",
+    "label": "inconclusive",
+    "peak_mb": 2084,
+    "seconds": 60.1
+   },
+   "D25": {
+    "cause": "load from a table at an unknown index",
+    "label": "inconclusive",
+    "peak_mb": 1418,
+    "seconds": 1.3
+   },
+   "D26": {
+    "cause": "time limit",
+    "label": "inconclusive",
+    "peak_mb": 1893,
+    "seconds": 60.1
+   },
+   "D27": {
+    "axioms": [
+     "propext",
+     "Classical.choice",
+     "Quot.sound"
+    ],
+    "label": "unconditional",
+    "peak_mb": 1526,
+    "seconds": 4.6
+   },
+   "D28": {
+    "cause": "memory bound not proved",
+    "label": "inconclusive",
+    "peak_mb": 2090,
+    "seconds": 48.4
+   },
+   "D29": {
+    "axioms": [
+     "propext",
+     "Classical.choice",
+     "Quot.sound"
+    ],
+    "label": "unconditional",
+    "peak_mb": 1800,
+    "seconds": 9.3
+   },
+   "D30": {
+    "cause": "contract goal not solved",
+    "label": "inconclusive",
+    "peak_mb": 1489,
+    "seconds": 1.8
+   },
+   "D31": {
+    "cause": "load from a table at an unknown index",
+    "label": "inconclusive",
+    "peak_mb": 1424,
+    "seconds": 1.5
+   },
+   "D32": {
+    "axioms": [
+     "propext",
+     "Classical.choice",
+     "Quot.sound"
+    ],
+    "label": "unconditional",
+    "peak_mb": 1606,
+    "seconds": 4.9
+   },
+   "D33": {
+    "cause": "memory bound not proved",
+    "label": "inconclusive",
+    "peak_mb": 1552,
+    "seconds": 22.3
+   },
+   "D34": {
+    "cause": "at 134218046#32: load",
+    "label": "inconclusive",
+    "peak_mb": 1738,
+    "seconds": 28.1
+   },
+   "D35": {
+    "axioms": [
+     "propext",
+     "Classical.choice",
+     "Quot.sound"
+    ],
+    "input": "found",
+    "label": "contradicted",
+    "peak_mb": 1558,
+    "seconds": 0.8
+   },
+   "D36": {
+    "cause": "time limit",
+    "label": "inconclusive",
+    "peak_mb": 1445,
+    "seconds": 60.1
+   },
+   "D37": {
+    "cause": "contract goal not solved",
+    "label": "inconclusive",
+    "peak_mb": 1453,
+    "seconds": 1.6
+   },
+   "D38": {
+    "cause": "at 134217806#32: alignment not proved: (BitVec.toNat b + 8172) % 4 = 0",
+    "label": "inconclusive",
+    "peak_mb": 1452,
+    "seconds": 47.1
+   },
+   "D39": {
+    "axioms": [
+     "propext",
+     "Classical.choice",
+     "Quot.sound"
+    ],
+    "label": "unconditional",
+    "peak_mb": 1454,
+    "seconds": 1.2
+   },
+   "D40": {
+    "cause": "contract goal not solved",
+    "label": "inconclusive",
+    "peak_mb": 1536,
+    "seconds": 4.5
+   },
+   "D41": {
+    "cause": "time limit",
+    "label": "inconclusive",
+    "peak_mb": 2839,
+    "seconds": 60.1
+   },
+   "D42": {
+    "cause": "time limit",
+    "label": "inconclusive",
+    "peak_mb": 2847,
+    "seconds": 60.1
+   },
+   "D43": {
+    "axioms": [
+     "propext",
+     "Classical.choice",
+     "Quot.sound"
+    ],
+    "label": "unconditional",
+    "peak_mb": 1452,
+    "seconds": 2.7
+   },
+   "D44": {
+    "cause": "enumeration of x1 is not complete",
+    "label": "inconclusive",
+    "peak_mb": 1481,
+    "seconds": 2.9
+   },
+   "D45": {
+    "cause": "load from a table at an unknown index",
+    "label": "inconclusive",
+    "peak_mb": 1479,
+    "seconds": 8.0
+   },
+   "D46": {
+    "cause": "contract goal not solved",
+    "label": "inconclusive",
+    "peak_mb": 1502,
+    "seconds": 3.0
+   },
+   "D47": {
+    "cause": "contract goal not solved",
+    "label": "inconclusive",
+    "peak_mb": 1674,
+    "seconds": 9.2
+   },
+   "D48": {
+    "cause": "time limit",
+    "label": "inconclusive",
+    "peak_mb": 1923,
+    "seconds": 60.1
+   },
+   "D49": {
+    "cause": "contract goal not solved",
+    "label": "inconclusive",
+    "peak_mb": 1617,
+    "seconds": 6.3
+   },
+   "D50": {
+    "cause": "contract goal not solved",
+    "label": "inconclusive",
+    "peak_mb": 1482,
+    "seconds": 5.1
+   }
+  },
+  "armv7m": {
+   "D01": {
+    "cause": "no rule for an instruction",
+    "label": "inconclusive",
+    "peak_mb": 1476,
+    "seconds": 2.9
+   },
+   "D02": {
+    "cause": "access that could not be placed",
+    "label": "inconclusive",
+    "peak_mb": 1458,
+    "seconds": 5.5
+   },
+   "D03": {
+    "axioms": [
+     "propext",
+     "Classical.choice",
+     "Quot.sound"
+    ],
+    "label": "unconditional",
+    "peak_mb": 1436,
+    "seconds": 1.1
+   },
+   "D04": {
+    "cause": "time limit",
+    "label": "inconclusive",
+    "peak_mb": 1689,
+    "seconds": 60.1
+   },
+   "D05": {
+    "axioms": [
+     "propext",
+     "Classical.choice",
+     "Quot.sound"
+    ],
+    "label": "unconditional",
+    "peak_mb": 1565,
+    "seconds": 2.8
+   },
+   "D06": {
+    "cause": "contract goal not solved",
+    "label": "inconclusive",
+    "peak_mb": 1622,
+    "seconds": 8.4
+   },
+   "D07": {
+    "cause": "time limit",
+    "label": "inconclusive",
+    "peak_mb": 1978,
+    "seconds": 60.1
+   },
+   "D08": {
+    "axioms": [
+     "propext",
+     "Classical.choice",
+     "Quot.sound"
+    ],
+    "label": "unconditional",
+    "peak_mb": 2265,
+    "seconds": 23.6
+   },
+   "D09": {
+    "axioms": [
+     "propext",
+     "Classical.choice",
+     "Quot.sound"
+    ],
+    "label": "unconditional",
+    "peak_mb": 2159,
+    "seconds": 25.0
+   },
+   "D10": {
+    "cause": "time limit",
+    "label": "inconclusive",
+    "peak_mb": 1624,
+    "seconds": 60.1
+   },
+   "D11": {
+    "axioms": [
+     "propext",
+     "Classical.choice",
+     "Quot.sound"
+    ],
+    "label": "unconditional",
+    "peak_mb": 1558,
+    "seconds": 2.9
+   },
+   "D12": {
+    "cause": "no output",
+    "input": "given",
+    "label": "inconclusive",
+    "peak_mb": 10066,
+    "seconds": 94.0
+   },
+   "D13": {
+    "axioms": [
+     "propext",
+     "Classical.choice",
+     "Quot.sound"
+    ],
+    "input": "given",
+    "label": "contradicted",
+    "peak_mb": 3623,
+    "seconds": 18.1
+   },
+   "D14": {
+    "cause": "no output",
+    "input": "given",
+    "label": "inconclusive",
+    "peak_mb": 4326,
+    "seconds": 24.2
+   },
+   "D15": {
+    "cause": "no output",
+    "input": "given",
+    "label": "inconclusive",
+    "peak_mb": 12107,
+    "seconds": 122.1
+   },
+   "D16": {
+    "cause": "load from a table at an unknown index",
+    "label": "inconclusive",
+    "peak_mb": 1403,
+    "seconds": 5.2
+   },
+   "D17": {
+    "cause": "time limit",
+    "label": "inconclusive",
+    "peak_mb": 1750,
+    "seconds": 60.1
+   },
+   "D18": {
+    "cause": "memory bound not proved",
+    "label": "inconclusive",
+    "peak_mb": 1427,
+    "seconds": 1.6
+   },
+   "D19": {
+    "cause": "no output",
+    "label": "inconclusive",
+    "peak_mb": 2034,
+    "seconds": 53.2
+   },
+   "D20": {
+    "axioms": [
+     "propext",
+     "Classical.choice",
+     "Quot.sound"
+    ],
+    "label": "unconditional",
+    "peak_mb": 1486,
+    "seconds": 4.4
+   },
+   "D21": {
+    "cause": "memory bound not proved",
+    "label": "inconclusive",
+    "peak_mb": 1431,
+    "seconds": 2.2
+   },
+   "D22": {
+    "cause": "access that could not be placed",
+    "label": "inconclusive",
+    "peak_mb": 1829,
+    "seconds": 39.4
+   },
+   "D23": {
+    "axioms": [
+     "propext",
+     "Classical.choice",
+     "Quot.sound"
+    ],
+    "label": "unconditional",
+    "peak_mb": 2584,
+    "seconds": 46.6
+   },
+   "D24": {
+    "cause": "access that could not be placed",
+    "label": "inconclusive",
+    "peak_mb": 1634,
+    "seconds": 23.2
+   },
+   "D25": {
+    "cause": "load from a table at an unknown index",
+    "label": "inconclusive",
+    "peak_mb": 1421,
+    "seconds": 1.4
+   },
+   "D26": {
+    "cause": "time limit",
+    "label": "inconclusive",
+    "peak_mb": 3114,
+    "seconds": 60.1
+   },
+   "D27": {
+    "axioms": [
+     "propext",
+     "Classical.choice",
+     "Quot.sound"
+    ],
+    "label": "unconditional",
+    "peak_mb": 1495,
+    "seconds": 2.9
+   },
+   "D28": {
+    "cause": "access that could not be placed",
+    "label": "inconclusive",
+    "peak_mb": 1552,
+    "seconds": 22.9
+   },
+   "D29": {
+    "axioms": [
+     "propext",
+     "Classical.choice",
+     "Quot.sound"
+    ],
+    "label": "unconditional",
+    "peak_mb": 1694,
+    "seconds": 5.9
+   },
+   "D30": {
+    "cause": "contract goal not solved",
+    "label": "inconclusive",
+    "peak_mb": 1483,
+    "seconds": 1.6
+   },
+   "D31": {
+    "cause": "load from a table at an unknown index",
+    "label": "inconclusive",
+    "peak_mb": 1425,
+    "seconds": 1.5
+   },
+   "D32": {
+    "axioms": [
+     "propext",
+     "Classical.choice",
+     "Quot.sound"
+    ],
+    "label": "unconditional",
+    "peak_mb": 1602,
+    "seconds": 4.3
+   },
+   "D33": {
+    "cause": "memory bound not proved",
+    "label": "inconclusive",
+    "peak_mb": 1553,
+    "seconds": 21.4
+   },
+   "D34": {
+    "cause": "at 134218044#32: load",
+    "label": "inconclusive",
+    "peak_mb": 1723,
+    "seconds": 26.6
+   },
+   "D35": {
+    "axioms": [
+     "propext",
+     "Classical.choice",
+     "Quot.sound"
+    ],
+    "input": "found",
+    "label": "contradicted",
+    "peak_mb": 1524,
+    "seconds": 0.9
+   },
+   "D36": {
+    "cause": "contract goal not solved",
+    "label": "inconclusive",
+    "peak_mb": 1454,
+    "seconds": 2.0
+   },
+   "D37": {
+    "axioms": [
+     "propext",
+     "Classical.choice",
+     "Quot.sound"
+    ],
+    "label": "unconditional",
+    "peak_mb": 1435,
+    "seconds": 0.9
+   },
+   "D38": {
+    "cause": "Tactic `simp` failed with a nested error:",
+    "label": "inconclusive",
+    "peak_mb": 1501,
+    "seconds": 5.1
+   },
+   "D39": {
+    "axioms": [
+     "propext",
+     "Classical.choice",
+     "Quot.sound"
+    ],
+    "label": "unconditional",
+    "peak_mb": 1444,
+    "seconds": 1.1
+   },
+   "D40": {
+    "cause": "contract goal not solved",
+    "label": "inconclusive",
+    "peak_mb": 1509,
+    "seconds": 3.4
+   },
+   "D41": {
+    "cause": "time limit",
+    "label": "inconclusive",
+    "peak_mb": 2849,
+    "seconds": 60.1
+   },
+   "D42": {
+    "cause": "time limit",
+    "label": "inconclusive",
+    "peak_mb": 2519,
+    "seconds": 60.1
+   },
+   "D43": {
+    "axioms": [
+     "propext",
+     "Classical.choice",
+     "Quot.sound"
+    ],
+    "label": "unconditional",
+    "peak_mb": 1441,
+    "seconds": 2.5
+   },
+   "D44": {
+    "axioms": [
+     "propext",
+     "Classical.choice",
+     "Quot.sound"
+    ],
+    "label": "unconditional",
+    "peak_mb": 1490,
+    "seconds": 3.1
+   },
+   "D45": {
+    "cause": "load from a table at an unknown index",
+    "label": "inconclusive",
+    "peak_mb": 1443,
+    "seconds": 4.0
+   },
+   "D46": {
+    "cause": "contract goal not solved",
+    "label": "inconclusive",
+    "peak_mb": 1474,
+    "seconds": 2.3
+   },
+   "D47": {
+    "cause": "contract goal not solved",
+    "label": "inconclusive",
+    "peak_mb": 1552,
+    "seconds": 4.8
+   },
+   "D48": {
+    "cause": "time limit",
+    "label": "inconclusive",
+    "peak_mb": 2070,
+    "seconds": 60.1
+   },
+   "D49": {
+    "cause": "contract goal not solved",
+    "label": "inconclusive",
+    "peak_mb": 1613,
+    "seconds": 6.2
+   },
+   "D50": {
+    "cause": "contract goal not solved",
+    "label": "inconclusive",
+    "peak_mb": 1479,
+    "seconds": 4.8
+   }
+  }
+ },
+ "limits": {
+  "cores": 2,
+  "memory_mb": 6144,
+  "parallel": 2,
+  "seconds": 60
+ },
+ "manifest_sha256": "d1e03f70da66e0c23c35a4cc62077bee634eea7734cd6e8dcf0bb191808a6e16",
+ "side": "dev",
+ "totals": {
+  "armv6m": {
+   "causes": {
+    "at 134217806#32: alignment not proved: (BitVec.toNat b + 8172) % 4 = 0": 1,
+    "at 134218046#32: load": 1,
+    "contract goal not solved": 8,
+    "enumeration of x1 is not complete": 1,
+    "load from a table at an unknown index": 4,
+    "memory bound not proved": 5,
+    "no output": 3,
+    "time limit": 13
+   },
+   "contradicted": 2,
+   "functions": 50,
+   "labels": {
+    "contradicted": 2,
+    "inconclusive": 36,
+    "unconditional": 12
+   },
+   "measure4_unconditional": 12,
+   "measure6_samples_accepted": 2400,
+   "samples": 10000
+  },
+  "armv7m": {
+   "causes": {
+    "Tactic `simp` failed with a nested error:": 1,
+    "access that could not be placed": 4,
+    "at 134218044#32: load": 1,
+    "contract goal not solved": 8,
+    "load from a table at an unknown index": 4,
+    "memory bound not proved": 3,
+    "no output": 4,
+    "no rule for an instruction": 1,
+    "time limit": 8
+   },
+   "contradicted": 2,
+   "functions": 50,
+   "labels": {
+    "contradicted": 2,
+    "inconclusive": 34,
+    "unconditional": 14
+   },
+   "measure4_unconditional": 14,
+   "measure6_samples_accepted": 2800,
+   "samples": 10000
+  }
+ }
+}

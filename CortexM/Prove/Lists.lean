@@ -1,0 +1,118 @@
+import CortexM.Prove.Attr
+import CortexM.Prove.Values
+/-! Lemmas for contracts: numbers from bytes, slices, lists given by a function of the index. -/
+namespace CortexM.Prove
+open CortexM.Machine CC2Lean
+
+@[cm_post] theorem toNat_up {w n : Nat} (x : BitVec w) (h : w ≤ n) : (x.setWidth n).toNat = x.toNat := by
+  rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le x.isLt (Nat.pow_le_pow_right (by omega) h))]
+@[cm_post] theorem toNat_pair (hi lo : Word) : (hi ++ lo : BitVec 64).toNat = hi.toNat * 4294967296 + lo.toNat := by
+  rw [BitVec.toNat_append, ← Nat.shiftLeft_add_eq_or_of_lt lo.isLt, Nat.shiftLeft_eq]
+@[cm_post] theorem pair_eq_lit (hi lo : Word) (k : Nat) :
+    ((hi ++ lo : BitVec 64) = BitVec.ofNat 64 k) = (hi = BitVec.ofNat 32 (k / 4294967296) ∧ lo = BitVec.ofNat 32 k) := by
+  apply propext
+  rw [← BitVec.toNat_inj, ← BitVec.toNat_inj, ← BitVec.toNat_inj, toNat_pair, BitVec.toNat_ofNat, BitVec.toNat_ofNat, BitVec.toNat_ofNat]
+  have := hi.isLt; have := lo.isLt; omega
+
+/-! ### Lists -/
+
+@[cm_post] theorem range_map_length {α} (n : Nat) (f : Nat → α) : ((List.range n).map f).length = n := by simp
+
+theorem getD_ext {l m : List Byte} (h : l.length = m.length) (h' : ∀ j < l.length, l.getD j 0 = m.getD j 0) : l = m := by
+  apply List.ext_getElem h
+  intro j h1 h2
+  have := h' j h1
+  simpa [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem h1, List.getElem?_eq_getElem h2] using this
+
+/-- A region afterwards, against a list. -/
+theorem region_eq {n : Nat} {f : Nat → Byte} {l : List Byte} (hl : l.length = n) (h : ∀ j < n, f j = l.getD j 0) :
+    (List.range n).map f = l := by
+  apply getD_ext (by simp [hl])
+  intro j hj
+  simp only [range_map_length] at hj
+  rw [← h j hj]; simp [List.getD_eq_getElem?_getD, hj]
+
+@[cm_post] theorem map_getD_range (l : List Byte) : (List.range l.length).map (fun j => l.getD j 0) = l :=
+  region_eq rfl fun _ _ => rfl
+
+@[cm_post] theorem headD_getD (l : List Byte) (d : Byte) : l.headD d = l.getD 0 d := by cases l <;> rfl
+theorem splice_len (l new : List Byte) (off : Nat) :
+    (splice l off new).length = min off l.length + new.length + (l.length - (off + new.length)) := by simp [splice]; omega
+@[cm_post] theorem splice_length {l new : List Byte} {off : Nat} (h : off + new.length ≤ l.length) :
+    (splice l off new).length = l.length := by simp [splice]; omega
+@[cm_post] theorem slice_length {l : List Byte} {off n : Nat} (h : off + n ≤ l.length) : (slice l off n).length = n := by
+  simp [slice]; omega
+@[cm_post] theorem bytes_length (n v : Nat) : (bytes n v).length = n := by
+  induction n generalizing v <;> simp_all [bytes]
+
+theorem getD_append (l m : List Byte) (j : Nat) :
+    (l ++ m).getD j 0 = if j < l.length then l.getD j 0 else m.getD (j - l.length) 0 := by
+  simp only [List.getD_eq_getElem?_getD, List.getElem?_append]; split <;> rfl
+theorem getD_take (l : List Byte) (n j : Nat) : (l.take n).getD j 0 = if j < n then l.getD j 0 else 0 := by
+  simp only [List.getD_eq_getElem?_getD, List.getElem?_take]; split <;> rfl
+theorem getD_drop (l : List Byte) (n j : Nat) : (l.drop n).getD j 0 = l.getD (n + j) 0 := by
+  simp only [List.getD_eq_getElem?_getD, List.getElem?_drop]
+theorem getD_splice {l new : List Byte} {off : Nat} (h : off + new.length ≤ l.length) (j : Nat) :
+    (splice l off new).getD j 0 = if off ≤ j ∧ j < off + new.length then new.getD (j - off) 0 else l.getD j 0 := by
+  simp only [splice, getD_append, getD_take, getD_drop, List.length_append, List.length_take]
+  rw [Nat.min_eq_left (by omega)]
+  by_cases h1 : j < off
+  · rw [ite_eq_left (by omega), ite_eq_left h1, ite_eq_left h1, ite_eq_right (by omega)]
+  · by_cases h2 : j < off + new.length
+    · rw [ite_eq_left (by omega), ite_eq_right h1, ite_eq_left (by omega)]
+    · rw [ite_eq_right (by omega), ite_eq_right (by omega)]; congr 1; omega
+theorem getD_slice (l : List Byte) (off n j : Nat) : (slice l off n).getD j 0 = if j < n then l.getD (off + j) 0 else 0 := by
+  simp only [slice, getD_take, getD_drop]
+theorem getD_bytes (n v j : Nat) : (bytes n v).getD j 0 = if j < n then BitVec.ofNat 8 (v / 256 ^ j) else 0 := by
+  induction n generalizing v j with
+  | zero => simp [bytes]
+  | succ n ih =>
+    cases j with
+    | zero => simp [bytes]
+    | succ j =>
+      simp only [bytes, List.getD_cons_succ, ih, Nat.add_lt_add_iff_right, Nat.div_div_eq_div_mul]
+      rw [Nat.pow_succ, Nat.mul_comm]
+theorem take_getD {l : List Byte} {n : Nat} (h : n ≤ l.length) : l.take n = (List.range n).map fun j => l.getD j 0 := by
+  symm; apply region_eq (by simp; omega)
+  intro j hj; rw [getD_take, ite_eq_left hj]
+theorem getD_replicate (n j : Nat) (b : Byte) : (List.replicate n b).getD j 0 = if j < n then b else 0 := by
+  simp only [List.getD_eq_getElem?_getD, List.getElem?_replicate]; split <;> rfl
+
+/-- Contents of a region of a size that is not known. -/
+def mout (n : Nat) (m : Mm) : List Byte := (List.range n).map m.get
+@[cm_post] theorem mout_base (B : List Byte) : mout B.length (.base fun j => B.getD j 0) = B := map_getD_range B
+@[cm_post] theorem mout_length (n m) : (mout n m).length = n := by simp [mout]
+theorem mout_eq {n : Nat} {m : Mm} {l : List Byte} (hl : l.length = n) (h : ∀ j < n, m.get j = l.getD j 0) : mout n m = l :=
+  region_eq hl h
+
+theorem get_skip {o j : Nat} {s : Size} {v : Word} {m : Mm} {x : Byte} (h : ¬ (o ≤ j ∧ j < o + s.bytes)) (hx : m.get j = x) :
+    (Mm.wr o s v m).get j = x := by simp only [Mm.get]; rw [ite_eq_right h]; exact hx
+
+/-! ### Enumeration -/
+
+def allB : Nat → (Nat → Bool) → Bool
+  | 0, _ => true
+  | n + 1, p => p n && allB n p
+theorem allB_spec {p : Nat → Bool} : ∀ n, allB n p = true → ∀ k < n, p k = true
+  | 0, _, _, h => absurd h (Nat.not_lt_zero _)
+  | n + 1, h, k, hk => by
+    simp only [allB, Bool.and_eq_true] at h
+    rcases Nat.lt_succ_iff_lt_or_eq.1 hk with h' | rfl
+    · exact allB_spec n h.2 k h'
+    · exact h.1
+/-- All words of a small width. -/
+theorem all_bv {w : Nat} {P : BitVec w → Prop} [DecidablePred P] (h : allB (2 ^ w) (fun k => decide (P (BitVec.ofNat w k))) = true) :
+    ∀ x, P x := by
+  intro x
+  have := allB_spec _ h x.toNat x.isLt
+  simpa using this
+instance (priority := high) decAll {w : Nat} {P : BitVec w → Prop} [DecidablePred P] : Decidable (∀ x, P x) :=
+  if h : allB (2 ^ w) (fun k => decide (P (BitVec.ofNat w k))) = true then .isTrue (all_bv h)
+  else .isFalse fun h' => h (by
+    have : ∀ n, allB n (fun k => decide (P (BitVec.ofNat w k))) = true := by
+      intro n; induction n with
+      | zero => rfl
+      | succ n ih => simp only [allB, ih, Bool.and_true]; exact decide_eq_true (h' _)
+    exact this _)
+
+end CortexM.Prove
