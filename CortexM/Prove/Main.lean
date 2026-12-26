@@ -1,5 +1,6 @@
 import CortexM.Prove.Drive
 import CortexM.Prove.Lists
+import CortexM.Prove.TruthTac
 /-! The tactic `prove_contract` for goals `MeetsContract image signature contract`. -/
 namespace CortexM.Prove
 open CortexM.Machine CC2Lean
@@ -43,6 +44,7 @@ theorem len_cons {α} {l : List α} {B : List Byte} (h : l.length = (B :: bss).l
   cases l with
   | nil => simp at h
   | cons a l => exact ⟨a, l, rfl, by simpa using h⟩
+theorem not_not_mp {p : Prop} (h : ¬ ¬ p) : p := Classical.not_not.1 h
 theorem list_nil {l : List Byte} (h : l.length = 0) : l = [] := List.length_eq_zero_iff.1 h
 theorem list_cons {l : List Byte} {n : Nat} (h : l.length = n + 1) : ∃ a l', l = a :: l' ∧ l'.length = n := by
   cases l with
@@ -75,7 +77,7 @@ unsafe def mkCx (imgE : Expr) : MetaM Cx := do
     if d.userName == `halign then
       sctx := sctx.setSimpTheorems (sctx.simpTheorems.push (← ({} : SimpTheorems).add (.fvar d.fvarId) #[] d.toExpr))
   let mut own : Simp.Simprocs := {}
-  for n in #[``linAdd, ``linSub, ``linNeg, ``litFirst, ``msbLit, ``extApp, ``setApp, ``shrApp] do own ← own.add n true
+  for n in #[``linAdd, ``linSub, ``linNeg, ``litFirst, ``msbLit, ``extApp, ``setApp, ``shrApp, ``maskLit, ``andMasks, ``orMask] do own ← own.add n true
   return { image, imgE, sctx, procs := #[procs, own] }
 
 /-- Names of the definitions that a contract is made of. -/
@@ -176,8 +178,13 @@ elab "cm_pre" : tactic => do
       evalTactic (← `(tactic| cm_facts))
 
 /-- Use a new fact: substitute a variable, or rewrite the state with it. `none` if it settles the goal. -/
-def absorb (g : MVarId) (h : FVarId) : X (Option MVarId) := g.withContext do
+partial def absorb (g : MVarId) (h : FVarId) : X (Option MVarId) := g.withContext do
   let P ← instantiateMVars (← h.getType)
+  if let some p := (P.not?).bind (·.not?) then
+    if let some h' ← observing? (m := MetaM) (mkAppM ``not_not_mp #[mkFVar h]) then
+      let (h', g') ← (← g.assert `h p h').intro1P
+      let g' ← try g'.clear h catch _ => pure g'
+      return ← absorb g' h'
   if let some (_, a, b) := P.eq? then
     if (a.isFVar && !b.containsFVar a.fvarId!) || (b.isFVar && !a.containsFVar b.fvarId!) then
       if let some g ← (observing? (m := MetaM) (subst g h) : MetaM _) then return ← renorm g none
@@ -213,6 +220,37 @@ where
       (`r', r'), (`f', f'), (`C', C'), (`hr, hr), (`hf, hf), (`hC, hC), (`h, m)])
     return some m.mvarId!
 
+/-- Facts without variables say nothing. -/
+def dropClosed (g : MVarId) : MetaM MVarId := g.withContext do
+  let mut g := g
+  for d in (← getLCtx).decls.toList.reduceOption.reverse do
+    if d.isImplementationDetail then continue
+    let t ← instantiateMVars d.type
+    if !t.hasFVar && !t.hasMVar && (← isProp t) then
+      if let some g' ← observing? (g.clear d.fvarId) then g := g'
+  return g
+
+/-- A contradiction between the facts. -/
+def refuteFacts (full : Bool := true) : Y (Option Expr) := do
+  let mut facts : Std.HashMap Expr Expr := {}
+  let mut hyps := #[]
+  for d in ← getLCtx do
+    if d.isImplementationDetail then continue
+    let t ← instantiateMVars d.type
+    unless ← isProp t do continue
+    if t.isAppOf ``Env.Ok || t.isForall && !t.isArrow then continue
+    if t.isConstOf ``False then return some d.toExpr
+    facts := facts.insert t d.toExpr
+    hyps := hyps.push d.toExpr
+  for (t, h) in facts do
+    if let some p := t.not? then
+      if let some h' := facts[p]? then return some (mkApp h h')
+  let small ← smallBounds
+  for x in hyps.toList.reverse.take 4 do
+    let t ← instantiateMVars (← inferType x)
+    if let some h ← truthProve (mkNot t) (hyps.filter (· != x)) (boundOf small) 14 true then return some (mkApp h x)
+  if full then omegaProve (mkConst ``False) else return none
+
 /-- Split a goal as the failed step asks. Empty array: no split possible. -/
 def splitFor (g : MVarId) (wt : Want) : X (Option (Array MVarId)) := g.withContext do
   match wt with
@@ -222,14 +260,21 @@ def splitFor (g : MVarId) (wt : Want) : X (Option (Array MVarId)) := g.withConte
     let b ← absorb s2.mvarId s2.fvarId
     return some (a.toArray ++ b.toArray)
   | .vars xs =>
+    let small ← smallBounds
     for x in xs do
-      for (n, top) in [(2, false), (4, false), (8, false), (16, false), (16, true), (24, false), (40, false), (72, false)] do
+      let cands := match small[x]? with
+        | some k => if k ≤ 7 then [(2 ^ k, false)] else none.toList
+        | none => []
+      for (n, top) in if !cands.isEmpty then cands else [(2, false), (4, false), (8, false), (16, false), (16, true), (24, false), (40, false), (72, false)] do
         let nat ← mkAppM ``BitVec.toNat #[x]
         let some w := (← whnfR (← inferType x)).getAppArgs[0]? | continue
         let some wn := w.nat? <|> natLit? w | continue
         let base := if top then 2 ^ wn - n else 0
         if top && wn < 16 then continue
-        let (ok, _) ← (omegaProve (← if top then mkAppM ``LE.le #[mkNatLit base, nat] else mkAppM ``LT.lt #[nat, mkNatLit n])).run #[]
+        let ok ← if !cands.isEmpty then (do
+            let some (_, h) ← boundOf small (← mkAppM ``BitVec.toNat #[x]) | return none
+            return some h : MetaM (Option Expr)) else pure none
+        let (ok, _) ← if ok.isSome then pure (ok, #[]) else (omegaProve (← if top then mkAppM ``LE.le #[mkNatLit base, nat] else mkAppM ``LT.lt #[nat, mkNatLit n])).run #[]
         if ok.isSome then
           let mut out := #[]
           let mut g := g
@@ -238,14 +283,17 @@ def splitFor (g : MVarId) (wt : Want) : X (Option (Array MVarId)) := g.withConte
             let p ← mkEq x lit
             let (d, _) ← g.withContext ((decideP p).run #[])
             match d with
-            | .no _ => continue
+            | .no hp =>
+              let (_, g') ← (← g.assert `hne (mkNot p) (← g.withContext (mkAppM ``of_eq_false #[hp]))).intro1P
+              g := g'
+              continue
             | _ => pure ()
             let (s1, s2) ← g.byCases p `h
-            if let some a ← absorb s1.mvarId s1.fvarId then out := out.push a
+            if let some a ← absorb s1.mvarId s1.fvarId then out := out.push (← dropClosed a)
             g := s2.mvarId
           -- the rest is impossible
           g.withContext do
-            let (h, _) ← (omegaProve (mkConst ``False)).run #[]
+            let (h, _) ← refuteFacts.run #[]
             let some h := h | throwError "enumeration of {x} is not complete"
             g.assign (← mkFalseElim (← g.getType) h)
           return some out
@@ -265,7 +313,7 @@ def runAll (g : MVarId) : X (Array MVarId) := do
       -- the lemma about the instruction must outlive a failed step
       if let some a := wordLit? w.pc then discard <| site a
       let saved ← Meta.saveState
-      if (← IO.getEnv "CMT").isSome then IO.eprintln s!"{← IO.monoMsNow} pc {(wordLit? w.pc).getD 0} todo {todo.size} steps {(← get).steps}"
+      let nst := (← get).steps; cmLog fun _ => return s!"{← IO.monoMsNow} pc {(wordLit? w.pc).getD 0} todo {todo.size} steps {nst}"
       modify fun s => { s with want := none, fresh := #[] }
       let res : Except MessageData (Option (Array MVarId)) ← (try return .ok (← stepWP g w) catch ex => return .error ex.toMessageData)
       match res with
@@ -287,7 +335,12 @@ def runAll (g : MVarId) : X (Array MVarId) := do
           | some wt => splitFor g wt
         match new? with
         | some new => todo := todo ++ new.reverse
-        | none => throwError "at {w.pc}: {msg}\n{← ppGoal g}"
+        | none =>
+          -- a path that is not possible
+          let (h?, _) ← g.withContext (refuteFacts.run #[])
+          match h? with
+          | some h => g.withContext do g.assign (← mkFalseElim (← g.getType) h)
+          | none => throwError "at {w.pc}: {msg}\n{← ppGoal g}"
   return out
 
 elab "cm_run" : tactic => do
@@ -506,9 +559,68 @@ elab "cm_post" : tactic => do
   setGoals left
   evalTactic (← `(tactic| any_goals simp [-BitVec.setWidth_and, -BitVec.setWidth_or, -BitVec.setWidth_xor, -BitVec.toNat_setWidth, -BitVec.toNat_append, -BitVec.toNat_and, -BitVec.toNat_or, -BitVec.toNat_xor, -BitVec.toNat_not, -BitVec.toNat_shiftLeft, -BitVec.toNat_ushiftRight, -BitVec.toNat_add, -BitVec.toNat_sub, -BitVec.toNat_neg, -BitVec.toNat_mul, -BitVec.extractLsb'_toNat, linAdd, linSub, litFirst, msbLit, extApp, setApp, shrApp, -List.getD_eq_getElem?_getD, -List.headD_eq_head?_getD, List.getD_cons_zero, List.getD_cons_succ, $[$ids:ident],*, cm_val, cm_post, slice, le]))
 
+/-- Four bytes that are the digits of a sum, as one word. -/
+theorem le4_more (b0 b1 b2 b3 : Byte) (r : Nat) : b0.toNat + 256 * (b1.toNat + 256 * (b2.toNat + 256 * (b3.toNat + 256 * r))) =
+    (b3 ++ b2 ++ b1 ++ b0 : BitVec 32).toNat + 4294967296 * r := by
+  have := tn_app (b3 ++ b2 ++ b1) b0; have := tn_app (b3 ++ b2) b1; have := tn_app b3 b2
+  simp only [Nat.reducePow] at *; omega
+theorem le4_end (b0 b1 b2 b3 : Byte) : b0.toNat + 256 * (b1.toNat + 256 * (b2.toNat + 256 * b3.toNat)) =
+    (b3 ++ b2 ++ b1 ++ b0 : BitVec 32).toNat := by
+  have := tn_app (b3 ++ b2 ++ b1) b0; have := tn_app (b3 ++ b2) b1; have := tn_app b3 b2
+  simp only [Nat.reducePow] at *; omega
+
+/-- `omegaProve` after groups of four bytes were replaced by words, if the bytes do not occur alone. -/
+def omegaWords (p : Expr) : Y (Option Expr) := do
+  -- `x` as `b.toNat + 256 * r`
+  let digit (x : Expr) : Option (Expr × Expr) :=
+    match x.getAppFnArgs with
+    | (``HAdd.hAdd, #[_, _, _, _, a, m]) =>
+      match a.getAppFnArgs, m.getAppFnArgs with
+      | (``BitVec.toNat, #[w, b]), (``HMul.hMul, #[_, _, _, _, k, r]) => if w.nat? == some 8 && k.nat? == some 256 then some (b, r) else none
+      | _, _ => none
+    | _ => none
+  let last (x : Expr) : Option Expr := match x.getAppFnArgs with
+    | (``BitVec.toNat, #[w, b]) => if w.nat? == some 8 then some b else none
+    | _ => none
+  let fold? (x : Expr) : Option Expr := do
+    let (b0, x) ← digit x; let (b1, x) ← digit x; let (b2, x) ← digit x
+    match digit x with
+    | some (b3, r) => return mkAppN (mkConst ``le4_more) #[b0, b1, b2, b3, r]
+    | none => return mkAppN (mkConst ``le4_end) #[b0, b1, b2, ← last x]
+  let mut q := p
+  let mut pr ← mkEqRefl p
+  for _ in [0:20] do
+    let some x := q.find? fun x => !x.hasLooseBVars && (fold? x).isSome | break
+    let some h := fold? x | break
+    let f ← withLocalDeclD `x (mkConst ``Nat) fun y => mkLambdaFVars #[y] (q.replace fun t => if t == x then some y else none)
+    let h ← mkCongrArg f h
+    let some (_, _, r) := (← instantiateMVars (← inferType h)).eq? | break
+    let r := r.headBeta
+    pr ← mkEqTrans pr (mkExpectedPropHint h (← mkEq q r))
+    q := r
+  let isB (e : Expr) : Bool := (e.isFVar || e.isAppOf ``List.getD)
+  let four (e : Expr) : Bool :=
+    match e.getAppFnArgs with
+    | (``HAppend.hAppend, #[_, _, _, _, abc, d]) => isB d && (match abc.getAppFnArgs with
+      | (``HAppend.hAppend, #[_, _, _, _, ab, c]) => isB c && (match ab.getAppFnArgs with
+        | (``HAppend.hAppend, #[_, _, _, _, a, b]) => isB a && isB b
+        | _ => false)
+      | _ => false)
+    | _ => false
+  let rec go (e : Expr) (fuel : Nat) (k : Expr → Y (Option Expr)) : Y (Option Expr) := do
+    match fuel, e.find? four with
+    | fuel + 1, some w =>
+      let ty ← inferType w
+      withLocalDeclD `W ty fun x => do
+        let some h ← go (e.replace fun t => if t == w then some x else none) fuel k | return none
+        return some (mkApp (← mkLambdaFVars #[x] h) w)
+    | _, _ => k e
+  let some h ← go q 20 omegaProve | return none
+  return some (mkApp4 (mkConst ``Eq.mpr [0]) p q pr (mkExpectedPropHint h q))
+
 /-- Close a goal about values. -/
 partial def solveValue (g : MVarId) (depth : Nat := 0) : X Unit := do
-  if (← IO.getEnv "CMT").isSome then IO.eprintln s!"{← IO.monoMsNow} value {depth} {((toString (← ppExpr (← instantiateMVars (← g.getType)))).replace "\n" " ").take 160}"
+  cmLog fun _ => return s!"{← IO.monoMsNow} value {depth} {((toString (← ppExpr (← instantiateMVars (← g.getType)))).replace "\n" " ").take 160}"
   let g ← (do let (_, g) ← g.intros; return g : MetaM MVarId)
   g.withContext do
     let ty ← whnfR (← instantiateMVars (← g.getType))
@@ -516,6 +628,9 @@ partial def solveValue (g : MVarId) (depth : Nat := 0) : X Unit := do
     if let some c := findIte ty then
       if !c.hasLooseBVars && !c.hasExprMVar && !ty.isAppOf ``And then
         let viaFact (g : MVarId) (h : Expr) : X (Option MVarId) := g.withContext do
+          -- as a rule for the condition itself: an equation `x = f x` would loop
+          let hT ← instantiateMVars (← inferType h)
+          let h ← if hT.isAppOf ``Eq && hT == c then mkEqTrue h else pure h
           let ts ← ({} : SimpTheorems).add (.stx `h .missing) #[] h
           let cx ← Simp.mkContext (config := { failIfUnchanged := false }) (simpTheorems := #[ts]) (congrTheorems := ← getSimpCongrTheorems)
           let (g?, _) ← simpTarget g cx #[(← Simp.getSimprocs)]
@@ -553,8 +668,16 @@ partial def solveValue (g : MVarId) (depth : Nat := 0) : X Unit := do
     if depth < 4 && (ty.find? fun t => t.isAppOfArity ``List.take 3 || t.isAppOf ``bytes || t.isAppOf ``List.reverse).isSome then
       let g' ← rwTake g
       let gs ← script g' (← `(tactic| simp -failIfUnchanged [bytes, le, -List.getD_eq_getElem?_getD, -BitVec.toNat_setWidth, -BitVec.toNat_append, cm_val, extApp, setApp, shrApp]))
+      if let [g1] := gs then
+        if (← instantiateMVars (← g1.getType)) == ty then
+          -- the number of bytes is not a literal yet
+          if let some gs ← splitFor g1 (.vars (← smallVars ty)) then
+            for g in gs do solveValue (← clean g) (depth + 1)
+            return
       for g in gs do solveValue g (depth + 1)
       return
+    if ← truth g then return
+    if ← wordStep g then return
     let p ← (match ty.eq? with
       | some (α, a, b) => do
         let α ← whnfR α
@@ -601,7 +724,9 @@ partial def solveValue (g : MVarId) (depth : Nat := 0) : X Unit := do
         if !c.hasLooseBVars then
           let (s1, s2) ← g.byCases c `h
           for s in #[s1, s2] do
-            let hS ← s.mvarId.withContext <| pure (mkFVar s.fvarId)
+            let hS ← s.mvarId.withContext do
+              let h := mkFVar s.fvarId
+              if (← instantiateMVars (← inferType h)).isAppOf ``Eq then mkEqTrue h else pure h
             let r ← s.mvarId.withContext do
               let ts ← ({} : SimpTheorems).add (.fvar s.fvarId) #[] hS
               let cx ← read
@@ -613,8 +738,98 @@ partial def solveValue (g : MVarId) (depth : Nat := 0) : X Unit := do
       if let some gs ← splitFor g (.vars xs) then
         for g in gs do solveValue (← clean g) (depth + 1)
         return
+    if let some h := (← refuteFacts.run #[]).1 then
+      g.assign (← mkFalseElim (← g.getType) h)
+      return
     throwError "not solved: {← ppGoal g}"
 where
+  /-- By the truth table, for goals about few input bits. -/
+  truth (g : MVarId) : X Bool := g.withContext do
+    let ty ← instantiateMVars (← g.getType)
+    let mut hyps := #[]
+    let small ← smallBounds
+    for d in ← getLCtx do
+      if d.isImplementationDetail then continue
+      let t ← instantiateMVars d.type
+      unless ← isProp t do continue
+      if t.isAppOf ``Env.Ok || t.isForall && !t.isArrow then continue
+      hyps := hyps.push d.toExpr
+    let narrow := boundOf small
+    if ty.isConstOf ``False then
+      -- one of the facts contradicts the others
+      let xs := hyps.toList.reverse.take 6
+      for x in xs do
+        let t ← instantiateMVars (← inferType x)
+        let some h ← truthProve (mkNot t) (hyps.filter (· != x)) narrow | continue
+        let h := mkApp h x
+        g.assign (← mkAuxTheorem ty h (zetaDelta := true))
+        return true
+      return false
+    let h? ← truthProve ty hyps narrow
+    let h? ← if h?.isSome then pure h? else do
+      -- a few bits too many
+      let xs ← smallVars ty
+      let ws ← xs.mapM fun x => do return ((← whnfR (← inferType x)).getAppArgs[0]!.nat?).getD 1000
+      let n := ws.foldl (· + ·) 0
+      if n ≤ 20 || n > 22 then return false
+      let some (x, w) := (xs.zip ws).foldl (init := none) fun (m : Option (Expr × Nat)) p => if (m.map (·.2)).getD 0 < p.2 then some p else m | return false
+      let _ := w
+      truthSplit ty x (n - 18)
+    let some h := h? | return false
+    let h ← mkAuxTheorem ty h (zetaDelta := true)
+    g.assign h
+    return true
+  /-- A byte of a word against a digit of a number: the whole word is compared once. -/
+  wordStep (g : MVarId) : X Bool := g.withContext do
+    let some (_, l, r) := (← instantiateMVars (← g.getType)).eq? | return false
+    let some (n, m) := (if r.isAppOfArity ``BitVec.ofNat 2 then some (r.appFn!.appArg!, r.appArg!) else none) | return false
+    unless n.nat? == some 8 || n.rawNatLit? == some 8 do return false
+    let (v, o, l', hl?) ← match l.getAppFnArgs with
+      | (``BitVec.extractLsb', #[w, o, k, v]) =>
+        let some ow := o.nat? | return false
+        if w.nat? != some 32 || k.nat? != some 8 then return false
+        pure (v, ow, l, none)
+      | (``BitVec.setWidth, #[w, _, v]) =>
+        if w.nat? != some 32 then return false
+        let h := mkApp (mkConst ``byte_low) v
+        pure (v, 0, ← eqRhs h, some h)
+      | _ => return false
+    let mut d := 1; let mut x := m; let mut ks : List Nat := []
+    repeat
+      let (``HDiv.hDiv, #[_, _, _, _, a, b]) := x.getAppFnArgs | break
+      let some k := b.nat? | break
+      d := d * k; x := a; ks := k :: ks
+    if d % 2 ^ o != 0 || o + 8 > 32 then return false
+    let d' := d / 2 ^ o
+    let claim ← mkEq (← mkAppM ``BitVec.toNat #[v]) (← mkAppM ``HMod.hMod #[← mkAppM ``HDiv.hDiv #[x, mkNatLit d'], mkNatLit 4294967296])
+    let h? ← match (← get).words[claim]? with
+      | some h? => pure h?
+      | none =>
+        let (h?, _) ← (omegaWords claim).run #[]
+        modify fun s => { s with words := s.words.insert claim h? }
+        pure h?
+    let some h := h? | return false
+    let lctx ← getLCtx
+    if (← instantiateMVars h).hasAnyFVar (fun f => (lctx.find? f).isNone) then return false
+    let h ← mkAppM ``byte_of_word #[mkNatLit d', mkNatLit o, ← boolEqT (mkApp2 (mkConst ``Nat.beq) (mkNatLit d) (← mkAppM ``HMul.hMul #[mkNatLit d', ← mkAppM ``HPow.hPow #[mkNatLit 2, mkNatLit o]])), ← litLe (o + 8) 32, h]
+    -- `m = x / d`
+    let natTy := mkConst ``Nat
+    let divE (a : Expr) (k : Nat) : MetaM Expr := mkAppM ``HDiv.hDiv #[a, mkNatLit k]
+    let mut cur := x; let mut pr := mkApp (mkConst ``div_one') x; let mut acc := 1
+    for k in ks do  -- innermost first
+      let f ← withLocalDeclD `y natTy fun y => do mkLambdaFVars #[y] (← divE y k)
+      let h1 ← mkCongrArg f pr
+      let h2 := mkApp3 (mkConst ``Nat.div_div_eq_div_mul) x (mkNatLit acc) (mkNatLit k)
+      let next ← divE cur k
+      pr := mkExpectedPropHint (← mkEqTrans h1 (mkExpectedPropHint h2 (← mkEq (← divE (← divE x acc) k) (← divE x (acc * k))))) (← mkEq next (← divE x (acc * k)))
+      cur := next; acc := acc * k
+    let f ← withLocalDeclD `y natTy fun y => do mkLambdaFVars #[y] (mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 8) y)
+    let h := mkExpectedPropHint h (← mkEq l' (mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 8) (← divE x d)))
+    let h ← mkEqTrans h (← mkEqSymm (← mkCongrArg f pr))
+    let h ← match hl? with | some hl => mkEqTrans hl h | none => pure h
+    g.assign (mkExpectedPropHint h (← instantiateMVars (← g.getType)))
+    return true
+  numLit? (e : Expr) : Option Nat := e.nat? <|> e.rawNatLit? <|> wordLit? e
   /-- Equal bit by bit, for goals with bit operations only. -/
   bitwise (g : MVarId) : X Bool := g.withContext do
     let ty ← instantiateMVars (← g.getType)
@@ -657,7 +872,7 @@ where
     let #[l, off, new] := t.getAppArgs[1]!.getAppArgs | return g
     let p ← mkAppM ``LE.le #[← mkAppM ``HAdd.hAdd #[off, ← mkAppM ``List.length #[new]], ← mkAppM ``List.length #[l]]
     let m ← mkFreshExprMVar p
-    let gs ← script m.mvarId! (← `(tactic| (try simp only [mout_length, splice_len, slice, bytes_length, List.length_take, List.length_drop, List.length_map, List.length_range, List.length_reverse, List.length_append, List.length_cons, List.length_nil, List.length_replicate])))
+    let gs ← script m.mvarId! (← `(tactic| (try simp only [mout_length, splice_len, slice, flat_len, bytes_length, List.length_take, List.length_drop, List.length_map, List.length_range, List.length_reverse, List.length_append, List.length_cons, List.length_nil, List.length_replicate])))
     for g in gs do
       let (r, _) ← (omegaProve (← g.getType)).run #[]
       let some h := r | throwError "bytes do not fit {p}"
@@ -691,7 +906,7 @@ where
     let m := a.appArg!
     let gs ← g.apply (mkConst ``mout_eq)
     let [g1, g2] := gs | throwError "mout_eq"
-    for g in ← script g1 (← `(tactic| (try simp only [mout_length, splice_len, slice, bytes_length, List.length_take, List.length_drop, List.length_map, List.length_range, List.length_reverse, List.length_append, List.length_cons, List.length_nil, List.length_replicate]))) do
+    for g in ← script g1 (← `(tactic| (try simp only [mout_length, splice_len, slice, flat_len, bytes_length, List.length_take, List.length_drop, List.length_map, List.length_range, List.length_reverse, List.length_append, List.length_cons, List.length_nil, List.length_replicate]))) do
       g.withContext do
         let (r, _) ← (omegaProve (← g.getType)).run #[]
         let some h := r | throwError "length {← ppGoal g}"
@@ -722,7 +937,7 @@ where
         g1.assign (← mkEqTrans h m)
         return m.mvarId!
       let g1 ← rwSplice g1
-      let gs ← script g1 (← `(tactic| (try simp [getD_append, getD_slice, getD_take, getD_drop, getD_bytes, getD_replicate, cm_val, bytes, extApp, setApp, shrApp, List.getD_cons_zero, List.getD_cons_succ, -List.getD_eq_getElem?_getD])))
+      let gs ← script g1 (← `(tactic| ((try simp only [getD_flat, flat_len]); try simp [getD_append, getD_slice, getD_take, getD_drop, getD_bytes, getD_replicate, cm_val, bytes, extApp, setApp, shrApp, List.getD_cons_zero, List.getD_cons_succ, -List.getD_eq_getElem?_getD])))
       for g in gs do solveValue g depth
       gr := s2.mvarId
       away := away.insert o s2.fvarId
@@ -743,7 +958,7 @@ where
         return m.mvarId!
       c2 := c'
     gr ← rwSplice gr
-    let gs ← script gr (← `(tactic| ((try simp only [Mm.get]); (try simp only [List.getD_cons_zero, List.getD_cons_succ, getD_append, getD_slice, getD_take, getD_drop, List.length_reverse, bytes_length]); first | rfl | skip)))
+    let gs ← script gr (← `(tactic| ((try simp only [Mm.get]); (try simp only [List.getD_cons_zero, List.getD_cons_succ, getD_flat, getD_append, getD_slice, getD_take, getD_drop, List.length_reverse, bytes_length]); first | rfl | skip)))
     for g in gs do solveValue g depth
 
 elab "cm_solve" : tactic => do

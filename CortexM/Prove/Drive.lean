@@ -1,4 +1,6 @@
 import CortexM.Prove.Exec
+import CortexM.Prove.Floor
+import CortexM.Prove.TruthTac
 /-! The main loop of the symbolic executor. -/
 namespace CortexM.Prove
 open Lean Meta Elab Tactic CortexM.Machine
@@ -35,6 +37,12 @@ def smallVars (e : Expr) : MetaM (Array Expr) := do
 /-- The literal of a sum comes first: the kernel unfolds `x + literal` one successor at a time. -/
 theorem toNat_add_flip {w : Nat} (x y : BitVec w) : (x + y).toNat = (y.toNat + x.toNat) % 2 ^ w := by
   rw [BitVec.toNat_add, Nat.add_comm]
+
+theorem bytes_length' (n v : Nat) : (CC2Lean.bytes n v).length = n := by
+  induction n generalizing v <;> simp_all [CC2Lean.bytes]
+
+theorem toNat_decide' (p : Prop) [Decidable p] : (decide p).toNat = if p then 1 else 0 := by
+  by_cases h : p <;> simp [h]
 
 theorem toNat_ofBool_decide (p : Prop) [Decidable p] : (BitVec.ofBool (decide p)).toNat = if p then 1 else 0 := by
   by_cases h : p <;> simp [h]
@@ -99,13 +107,19 @@ def natSimp : MetaM (Simp.Context × Simp.SimprocsArray) := do
   let some ext ← getSimpExtension? `bitvec_to_nat | throwError "bitvec_to_nat"
   let mut t ← ext.getTheorems
   t ← t.addConst ``BitVec.msb_eq_decide
+  -- quotients of signed words stay whole, see `quotFacts`
+  for n in #[``BitVec.toNat_sdiv, ``BitVec.toNat_srem] do t := t.eraseCore (.decl n)
   for n in #[``BitVec.slt, ``BitVec.sle] do t ← t.addDeclToUnfold n
-  for n in #[``List.length_map, ``List.length_append, ``List.length_replicate, ``List.length_cons, ``List.length_nil, ``toNat_add_flip, ``toNat_ofBool_decide, ``List.getD_cons_zero, ``List.getD_cons_succ, ``true_or, ``or_true, ``true_and, ``and_true, ``false_or, ``or_false, ``not_true_eq_false, ``not_false_eq_true, ``decide_eq_true_eq, ``decide_eq_false_iff_not, ``toNat_ite, ``toNat_app, ``toNat_ror, ``toNat_pair', ``toNat_up', ``BitVec.extractLsb'_toNat, ``BitVec.toInt_eq_toNat_cond] do t ← t.addConst n (prio := 2000)
+  for n in #[``List.length_map, ``List.length_range, ``List.length_reverse, ``List.length_take, ``List.length_drop, ``bytes_length', ``flat_len, ``pair_or, ``List.length_append, ``List.length_replicate, ``List.length_cons, ``List.length_nil, ``toNat_add_flip, ``toNat_ofBool_decide, ``toNat_decide', ``List.getD_cons_zero, ``List.getD_cons_succ, ``true_or, ``or_true, ``true_and, ``and_true, ``false_or, ``or_false, ``not_true_eq_false, ``not_false_eq_true, ``decide_eq_true_eq, ``decide_eq_false_iff_not, ``toNat_ite, ``toNat_app, ``toNat_ror, ``toNat_pair', ``toNat_up', ``BitVec.extractLsb'_toNat, ``BitVec.toInt_eq_toNat_cond, ``Int.bmod_def] do t ← t.addConst n (prio := 2000)
   for n in #[``Size.bytes, ``Nat.mod_eq_of_lt] do
     if n == ``Size.bytes then t ← t.addDeclToUnfold n
   let ctx ← Simp.mkContext (config := { failIfUnchanged := false }) (simpTheorems := #[t]) (congrTheorems := ← getSimpCongrTheorems)
   let own ← ({} : Simp.Simprocs).add ``maskNat false
   let own ← own.add ``natApp false
+  let own ← own.add ``maskLit true
+  let own ← own.add ``maskRight true
+  let own ← own.add ``andMasks true
+  let own ← own.add ``orMask true
   let own ← own.add ``modFits true
   let own ← own.add ``litFirst true
   let own ← own.add ``litFirstNat true
@@ -165,6 +179,13 @@ theorem xor_parity {w : Nat} (x y : BitVec w) : (x ^^^ y).toNat % 2 = (x.toNat +
   rw [BitVec.toNat_xor]; exact xor_parity_nat ..
 theorem or_small {w k : Nat} {x y : BitVec w} (hx : x.toNat < 2 ^ k) (hy : y.toNat < 2 ^ k) : (x ||| y).toNat < 2 ^ k := by
   rw [BitVec.toNat_or]; exact Nat.or_lt_two_pow hx hy
+
+theorem or_add {w k : Nat} {x y : BitVec w} (hx : x.toNat % 2 ^ k = 0) (hy : y.toNat < 2 ^ k) : (x ||| y).toNat = x.toNat + y.toNat := by
+  have h := Nat.div_add_mod x.toNat (2 ^ k)
+  rw [hx, Nat.add_zero, Nat.mul_comm, ← Nat.shiftLeft_eq] at h
+  rw [BitVec.toNat_or, ← h, ← Nat.shiftLeft_add_eq_or_of_lt hy]
+theorem or_add' {w k : Nat} {x y : BitVec w} (hx : x.toNat < 2 ^ k) (hy : y.toNat % 2 ^ k = 0) : (x ||| y).toNat = x.toNat + y.toNat := by
+  rw [BitVec.or_comm, or_add hy hx, Nat.add_comm]
 
 /-- Operations on bits of two numbers that occur in `ps`, which are read as numbers already. -/
 def bitOps (ps : List Expr) : MetaM (Array (Name × Expr × Expr)) := do
@@ -281,6 +302,28 @@ def inverseFacts (ps : List Expr) : MetaM (List Expr × List Expr) := do
       todo := todo ++ e.getAppArgs
   return (out, prods)
 
+/-- Quotients and remainders of words that occur in `ps`. `pos` proves that a divisor is positive. -/
+def quotFacts (ps : List Expr) (pos : Expr → MetaM (Option Expr)) : MetaM (List Expr) := do
+  let mut seen : Std.HashSet Expr := {}
+  let mut out := []
+  let mut todo := ps.toArray
+  while !todo.isEmpty do
+    let e := todo.back!; todo := todo.pop
+    if seen.contains e then continue
+    seen := seen.insert e
+    if let .app .. := e then
+      if !e.hasLooseBVars then
+        match e.getAppFnArgs with
+        | (``BitVec.sdiv, #[w, x, y]) =>
+          if w.nat? == some 32 && !(wordLit? y).isSome then
+            out := mkApp2 (mkConst ``sdiv_mul_eq) x y :: out
+            if let some h ← pos (← mkAppM ``LT.lt #[toExpr (0 : Int), mkApp2 (mkConst ``BitVec.toInt) w y]) then out := mkApp3 (mkConst ``sdiv_fact) x y h :: out
+        | (``HDiv.hDiv, #[t, _, _, _, x, y]) =>
+          if (← isDefEq t wordTy) && !(wordLit? y).isSome then out := mkApp2 (mkConst ``udiv_mul_eq) x y :: out
+        | _ => pure ()
+      todo := todo ++ e.getAppArgs
+  return out
+
 /-- Linear arithmetic with all facts of the context. Words are read as numbers. -/
 def omegaProve (p : Expr) : Y (Option Expr) := do
   modifyThe ES fun s => { s with omegas := s.omegas + 1 }
@@ -302,6 +345,7 @@ def omegaProve (p : Expr) : Y (Option Expr) := do
   let fs0 := fs ++ (← mulFacts p)
   let t0 ← IO.monoMsNow
   let r ← (do
+    if let some r ← normal fs0 p then return some r
     if let some r ← core fs0 p then return some r
     let mut fs := fs0
     let n0 := fs.length
@@ -315,7 +359,26 @@ def omegaProve (p : Expr) : Y (Option Expr) := do
       if let some l := l? then
         let (q, _) ← simp (← inferType l) c procs
         fs := (← match q.proof? with | some e => mkEqMP e l | none => pure l) :: fs
+    -- two fields that do not overlap
+    let mut fields := false
+    for (n, a, b) in ops do
+      if n == ``or_small && ops.size ≤ 6 then
+        for k in [8, 16, 24] do
+          let pw ← mkAppM ``HPow.hPow #[mkNatLit 2, mkNatLit k]
+          let low (x : Expr) : MetaM (Expr × Expr) := return (← mkAppM ``LT.lt #[x, mkNatLit (2 ^ k)], ← mkAppM ``LT.lt #[x, pw])
+          let high (x : Expr) : MetaM (Expr × Expr) := return (← mkEq (← mkAppM ``HMod.hMod #[x, mkNatLit (2 ^ k)]) (mkNatLit 0), ← mkEq (← mkAppM ``HMod.hMod #[x, pw]) (mkNatLit 0))
+          let try' (f : Name) (p q : Expr × Expr) : MetaM (Option Expr) := do
+            let some h1 ← core fs p.1 | return none
+            let some h2 ← core fs q.1 | return none
+            let h ← mkAppM f #[mkExpectedPropHint h1 p.2, mkExpectedPropHint h2 q.2]
+            let (q, _) ← simp (← inferType h) c procs
+            return some (← match q.proof? with | some e => mkEqMP e h | none => pure h)
+          let h? ← match ← try' ``or_add (← high a) (← low b) with
+            | some h => pure (some h)
+            | none => try' ``or_add' (← low a) (← high b)
+          if let some h := h? then fs := h :: fs; fields := true; break
     if let some r ← core fs p then return some r
+    if fields then if let some r ← normal fs p then return some r
     -- a rotated word that is small is a multiple of a power of two
     let mut rots : Array (Expr × Nat) := #[]
     let raw := p :: (← (← getLCtx).decls.toList.reduceOption.filterMapM fun d => do
@@ -323,6 +386,13 @@ def omegaProve (p : Expr) : Y (Option Expr) := do
     let asNat (h : Expr) : MetaM Expr := do
       let (q, _) ← simp (← inferType h) c procs
       match q.proof? with | some e => mkEqMP e h | none => pure h
+    let quots ← quotFacts raw fun p => core fs0 p
+    let quots ← quots.mapM fun h => do
+      let (q, _) ← simp (← inferType h) c procs
+      match q.proof? with | some e => mkEqMP e h | none => pure h
+    if !quots.isEmpty then
+      let more ← iteFacts (← quots.mapM fun f => do instantiateMVars (← inferType f))
+      if let some r ← core (more ++ quots ++ fs) p 200000 then return some r
     let (inv, prods) ← inverseFacts raw
     let inv ← inv.mapM (asNat ·)
     fs := inv ++ fs
@@ -352,9 +422,45 @@ def omegaProve (p : Expr) : Y (Option Expr) := do
         break
     core fs p : MetaM _)
   let t1 ← IO.monoMsNow
-  if t1 - t0 > 300 then if (← IO.getEnv "CMT").isSome then IO.eprintln s!"omega {t1 - t0} ms {← ppExpr p}"
+  if t1 - t0 > 300 then cmLog fun _ => return s!"omega {t1 - t0} ms {← ppExpr p}"
   return r
 where
+  /-- As `core`, with all numbers in the normal form of `Floor.lean`. For goals with products, quotients and carries. -/
+  normal (fs : List Expr) (p : Expr) : MetaM (Option Expr) := do
+    let (c, procs) ← natSimp
+    let (q, _) ← simp p c procs
+    let tys ← fs.mapM fun f => do instantiateMVars (← inferType f)
+    unless hard q.expr || tys.any hard do return none
+    cmLog fun _ => return s!"fnf of: {← ppExpr q.expr}"
+    let act : FM (Option Expr) := do
+      let (p', h) ← fnfTry q.expr
+      let mut fs' := []
+      for (f, t) in fs.zip tys do
+        if (t.find? fun e => e.isAppOf ``HDiv.hDiv || e.isAppOf ``HMod.hMod || e.isAppOf ``ite).isSome then
+          let (t', h) ← fnfTry t
+          let f' ← if t' == t then pure f else mkEqMP h f
+          fs' := mkExpectedPropHint f' t' :: fs'
+        else fs' := f :: fs'
+      cmLog fun _ => return s!"fnf goal: {← ppExpr p'}"
+      let some r ← core fs' p' | return none
+      let r ← mkEqMPR h r
+      match q.proof? with
+      | some e => return some (mkApp4 (mkConst ``Eq.mpr [0]) p q.expr e r)
+      | none => return some r
+    try act.run' { upper := fun e => upper e, cuts := findCuts (q.expr :: tys), words := fun e => do
+        let (r, _) ← simp e c procs
+        if r.expr == e then return none else return some (r.expr, ← r.getProof) } catch ex => do
+      cmLog fun _ => return s!"fnf: {← ex.toMessageData.toString}"
+      return none
+  /-- Whether the normal form may help. -/
+  hard (e : Expr) : Bool := (e.find? fun t =>
+    match t.getAppFnArgs with
+    | (``HMul.hMul, #[.const ``Nat _, _, _, _, a, b]) =>
+      match a.nat?, b.nat? with
+      | none, none => true
+      | some k, _ | _, some k => k > 65536 && 2 ^ k.log2 != k
+    | (``ite, #[.const ``Nat _, c, _, _, _]) => (c.find? fun x => x.nat? == some 4294967296).isSome
+    | _ => false).isSome
   /-- As `core`, where the terms `ts` are unknown numbers. -/
   hidden (ts : List Expr) (fs : List Expr) (p : Expr) : MetaM (Option Expr) := do
     let (c, procs) ← natSimp
@@ -462,6 +568,84 @@ partial def condProp (c : Cond) (f : Expr) : X (Expr × Expr) := do
 
 inductive Decision | yes (h : Expr) | no (h : Expr) | open_
 
+/-- Bounds `x < 2 ^ k` that the facts state directly. -/
+def smallBounds : MetaM (Std.HashMap Expr Nat) := do
+  let mut small : Std.HashMap Expr Nat := {}
+  let num (e : Expr) : Option Nat := e.nat? <|> e.rawNatLit? <|> wordLit? e
+  for d in ← getLCtx do
+    if d.isImplementationDetail then continue
+    let t ← instantiateMVars d.type
+    let bound? : Option (Expr × Nat) := match t.getAppFnArgs with
+      | (``LT.lt, #[_, _, a, b]) => (num b).map (a, · - 1)
+      | (``LE.le, #[_, _, a, b]) => (num b).map (a, ·)
+      | _ => none
+    if let some (a, n) := bound? then
+      let x := if a.isAppOfArity ``BitVec.toNat 2 then a.appArg! else a
+      let k := if n == 0 then 1 else n.log2 + 1
+      small := small.insert x (min k (small.getD x 1000))
+  return small
+
+/-- The proof of a bound that a fact states. -/
+def boundOf (small : Std.HashMap Expr Nat) (e : Expr) : MetaM (Option (Nat × Expr)) := do
+  let some k := small[e.appArg!]? | return none
+  let lt ← mkAppM ``LT.lt #[e, ← mkAppM ``HPow.hPow #[mkNatLit 2, mkNatLit k]]
+  for d in ← getLCtx do
+    if d.isImplementationDetail then continue
+    unless d.type.isAppOf ``LT.lt || d.type.isAppOf ``LE.le do continue
+    unless d.type.containsFVar e.appArg!.fvarId! do continue
+    let n ← mkFreshExprMVar (← mkArrow d.type (← mkAppM ``LT.lt #[e, mkNatLit (2 ^ k)]))
+    let ok ← (try
+      let known := (← getLCtx).getFVarIds
+      let (_, g) ← n.mvarId!.intro1
+      let g? ← g.withContext g.falseOrByContra
+      if let some g := g? then
+        let new ← g.withContext do return (← getLCtx).foldl (init := []) fun l d' => if known.contains d'.fvarId then l else d'.toExpr :: l
+        g.withContext do Omega.omega new g {}
+      return true
+    catch _ => return false : MetaM Bool)
+    if ok then return some (k, ← mkExpectedTypeHint (mkApp (← instantiateMVars n) d.toExpr) lt)
+  return none
+
+/-- `decideP` by the truth table, for a condition on few input bits. `open_` if all facts about these inputs were used. -/
+def decideTT (P : Expr) : MetaM (Option (Decision × Option UInt64)) := do
+  let mut vs := (collectFVars {} P).fvarSet
+  if vs.isEmpty then return none
+  let small ← smallBounds
+  let width (v : FVarId) : MetaM Nat := do
+    let ty ← whnfR (← v.getType)
+    let_expr BitVec w := ty | return 1000
+    let some w := w.nat? | return 1000
+    return min w (small.getD (mkFVar v) 1000)
+  let mut bits := 0
+  for v in vs do bits := bits + (← width v)
+  if bits > 14 then return none
+  -- inputs that facts link to these, while they are few
+  for d in ← getLCtx do
+    if d.isImplementationDetail then continue
+    unless ← isProp d.type do continue
+    let ws := (collectFVars {} (← instantiateMVars d.type)).fvarIds
+    unless ws.any vs.contains do continue
+    let new := ws.filter (!vs.contains ·)
+    let mut b := 0
+    for v in new do b := b + (← width v)
+    if bits + b ≤ 12 then
+      bits := bits + b
+      for v in new do vs := vs.insert v
+  let mut hyps := #[]
+  let mut all := true
+  let mut rest : UInt64 := 7
+  for d in ← getLCtx do
+    if d.isImplementationDetail then continue
+    unless ← isProp d.type do continue
+    let ws := (collectFVars {} (← instantiateMVars d.type)).fvarIds
+    if ws.isEmpty then continue
+    if ws.all vs.contains then hyps := hyps.push d.toExpr
+    else if ws.any vs.contains then all := false; rest := mixHash rest (hash d.type)
+  let narrow := boundOf small
+  if let some h ← truthProve (mkNot P) hyps narrow 14 true then return some (.no (← mkEqFalse h), none)
+  if let some h ← truthProve P hyps narrow 14 true then return some (.yes (← mkEqTrue h), none)
+  return some (.open_, if all then none else some (vs.toList.foldl (fun h v => mixHash h (hash v)) rest))
+
 /-- Is `P` settled by the context? The proof is of `P = True` or `P = False`. -/
 def decideP (P : Expr) : Y Decision := do
   if P.isConstOf ``True then return .yes (← mkEqRefl P)
@@ -472,8 +656,14 @@ def decideP (P : Expr) : Y Decision := do
     if d.isImplementationDetail then continue
     if d.type == P then return .yes (← mkEqTrue d.toExpr)
     if d.type == np then return .no (← mkEqFalse d.toExpr)
+  let mut key : Option UInt64 := none
+  if let some (r, k) ← decideTT P then
+    let some k := k | return r
+    if (← getThe ES).dull.getD k 0 ≥ 3 then return r
+    key := some k
   if let some h ← omegaProve np then return .no (← mkEqFalse h)
   if let some h ← omegaProve P then return .yes (← mkEqTrue h)
+  if let some k := key then modifyThe ES fun s => { s with dull := s.dull.insert k (s.dull.getD k 0 + 1) }
   return .open_
 
 def evalPc (e : Expr) : Expr :=
@@ -771,6 +961,7 @@ def exProof (hE : Expr) (w : WPv) (i : Instr) (len : Nat) : Y Expr := do
   | .bfc rd lsb wd => rule ``EX.bfc w [ln, (`rd, toExpr rd), (`lsb, toExpr lsb), (`w, toExpr wd)]
   | .bl d => rule ``EX.bl w [ln, (`d, toExpr d)]
   | .b c d =>
+    if c matches .al && d == (0xFFFFFFFC : Word) then throwError "endless loop"
     let (P, h) ← condProp c w.f
     let nm := [ln, (`c, toExpr c), (`d, toExpr d)]
     cond ``EX.bT ``EX.bF ``EX.bS nm P h
