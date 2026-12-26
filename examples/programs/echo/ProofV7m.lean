@@ -1,5 +1,6 @@
 import echo.CodeV7m
 import echo.Spec
+/-! `echo`, ARMv7-M image: the contracts of its functions, `main`, and the program from reset. -/
 namespace EchoV7m
 open CortexM.Machine Echo
 
