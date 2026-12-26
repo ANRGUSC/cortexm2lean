@@ -183,6 +183,60 @@ theorem Args.frame {ws : List (List Byte)} (hf : Frame R m m') (hR : Clear R) : 
       ih h7 (by omega) (by omega)⟩
     rw [read_word_ad hf (by omega) fun r hr => by have := (hR r hr).1; omega]; exact h3
 
+/-- Room for the words and one byte after each. -/
+def total : List (List Byte) → Nat
+  | [] => 0
+  | w :: ws => w.length + 1 + total ws
+
+/-- As `Args`, without the null pointer at the end. -/
+def Ptrs (m : Mem) : Nat → List (List Byte) → Prop
+  | _, [] => True
+  | q, w :: ws => (∃ p, m.read .w (BitVec.ofNat 32 q) = BitVec.ofNat 32 p ∧ 0x20020008 ≤ p ∧
+      p + w.length < 0x20021000 ∧ Str m p w) ∧ Ptrs m (q + 4) ws
+
+theorem Ptrs.close {ws : List (List Byte)} : ∀ {q : Nat}, Ptrs m q ws →
+    m.read .w (BitVec.ofNat 32 (q + 4 * ws.length)) = 0#32 → Args m q ws := by
+  induction ws with
+  | nil => intro q _ h; simpa [Args] using h
+  | cons w ws ih =>
+    intro q h h0
+    exact ⟨h.1, ih h.2 (by rw [← h0, List.length_cons]; congr 2; omega)⟩
+
+/-- A change outside the array and the host's input. -/
+theorem Ptrs.frame {ws : List (List Byte)} (hf : Frame R m m') : ∀ {q : Nat}, Ptrs m q ws →
+    q + 4 * ws.length ≤ 2 ^ 32 → (∀ r ∈ R, (r.2 ≤ q ∨ q + 4 * ws.length ≤ r.1) ∧ (r.2 ≤ 0x20020000 ∨ 0x20021000 ≤ r.1)) →
+    Ptrs m' q ws := by
+  induction ws with
+  | nil => intros; trivial
+  | cons w ws ih =>
+    intro q h h2 hR
+    simp only [List.length_cons] at h2 hR
+    obtain ⟨⟨p, h3, h4, h5, h6⟩, h7⟩ := h
+    refine ⟨⟨p, ?_, h4, h5, h6.frame hf (by omega) fun i hi r hr => by have := (hR r hr).2; omega⟩,
+      ih h7 (by omega) fun r hr => by have := hR r hr; omega⟩
+    rw [read_word_ad hf (by omega) fun r hr => by have := (hR r hr).1; omega]; exact h3
+
+/-- C strings one after the other from `p` on. -/
+def Layout (m : Mem) : Nat → List (List Byte) → Prop
+  | _, [] => True
+  | p, w :: ws => Str m p w ∧ Layout m (p + w.length + 1) ws
+
+theorem Layout.frame {ws : List (List Byte)} (hf : Frame R m m') : ∀ {p : Nat}, Layout m p ws → 0x20020000 ≤ p →
+    p + total ws ≤ 0x20021000 → (∀ r ∈ R, r.2 ≤ 0x20020000 ∨ 0x20021000 ≤ r.1) → Layout m' p ws := by
+  induction ws with
+  | nil => intros; trivial
+  | cons w ws ih =>
+    intro p h h1 h2 hR
+    simp only [total] at h2
+    exact ⟨h.1.frame hf (by omega) fun i hi r hr => by have := hR r hr; omega,
+      ih h.2 (by omega) (by omega) hR⟩
+
+/-- What the host puts into the mailbox before reset: the number of strings, and the strings, the
+name of the program first. -/
+structure Input (m : Mem) (name : List Byte) (args : List (List Byte)) : Prop where
+  count : m.read .w 0x20020000#32 = BitVec.ofNat 32 (args.length + 1)
+  strings : Layout m 0x20020008 (name :: args)
+
 /-- Every word after a space. -/
 def tails : List (List Byte) → List Byte
   | [] => []
@@ -199,15 +253,21 @@ def echo : List (List Byte) → List Byte
   | [] => [10#8]
   | a :: as => if a = [45#8, 110#8] then join as else join (a :: as) ++ [10#8]
 
-/-- Room for the words and one byte after each. -/
-def total : List (List Byte) → Nat
-  | [] => 0
-  | w :: ws => w.length + 1 + total ws
-
 theorem tails_length (ws : List (List Byte)) : (tails ws).length = total ws := by
   induction ws with
   | nil => rfl
   | cons w ws ih => simp only [tails, total, List.length_append, List.length_cons, ih]
+
+theorem echo_length (args : List (List Byte)) : (echo args).length ≤ total args + 1 := by
+  match args with
+  | [] => simp [echo, total]
+  | a :: as =>
+    simp only [echo, total]
+    split
+    · match as with
+      | [] => simp [join]
+      | b :: bs => simp only [join, total, List.length_append, tails_length]; omega
+    · simp only [join, List.length_append, tails_length, List.length_singleton]; omega
 
 theorem clz_zero : (0#32).clz >>> 5 = 1#32 := by decide
 
