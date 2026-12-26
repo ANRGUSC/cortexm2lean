@@ -1,0 +1,2512 @@
+{
+ "about": "Per form of the two profiles: modelled, vectors compared, vectors agreed. Made by tests/machine/coverage.py.",
+ "references": {
+  "unicorn": "2.1.4, Cortex-M0 and Cortex-M3",
+  "qemu": "qemu-system-arm 8.2, Cortex-M0 (microbit) and Cortex-M3 (mps2-an385), single steps"
+ },
+ "profiles": {
+  "armv6m": {
+   "forms": 82,
+   "modelled": 82,
+   "forms_with_64_agreeing_vectors": 82,
+   "vectors": 5784,
+   "agreed": 5784,
+   "exception_return": {
+    "vectors": 64,
+    "agreed": 64
+   },
+   "table": [
+    {
+     "id": "AND_reg",
+     "modelled": true,
+     "vectors": 72,
+     "agreed": 72,
+     "unicorn": 64,
+     "qemu": 8
+    },
+    {
+     "id": "EOR_reg",
+     "modelled": true,
+     "vectors": 72,
+     "agreed": 72,
+     "unicorn": 64,
+     "qemu": 8
+    },
+    {
+     "id": "ADC_reg",
+     "modelled": true,
+     "vectors": 72,
+     "agreed": 72,
+     "unicorn": 64,
+     "qemu": 8
+    },
+    {
+     "id": "SBC_reg",
+     "modelled": true,
+     "vectors": 72,
+     "agreed": 72,
+     "unicorn": 64,
+     "qemu": 8
+    },
+    {
+     "id": "ORR_reg",
+     "modelled": true,
+     "vectors": 72,
+     "agreed": 72,
+     "unicorn": 64,
+     "qemu": 8
+    },
+    {
+     "id": "BIC_reg",
+     "modelled": true,
+     "vectors": 72,
+     "agreed": 72,
+     "unicorn": 64,
+     "qemu": 8
+    },
+    {
+     "id": "LSL_reg",
+     "modelled": true,
+     "vectors": 72,
+     "agreed": 72,
+     "unicorn": 64,
+     "qemu": 8
+    },
+    {
+     "id": "LSR_reg",
+     "modelled": true,
+     "vectors": 72,
+     "agreed": 72,
+     "unicorn": 64,
+     "qemu": 8
+    },
+    {
+     "id": "ASR_reg",
+     "modelled": true,
+     "vectors": 72,
+     "agreed": 72,
+     "unicorn": 64,
+     "qemu": 8
+    },
+    {
+     "id": "ROR_reg",
+     "modelled": true,
+     "vectors": 72,
+     "agreed": 72,
+     "unicorn": 64,
+     "qemu": 8
+    },
+    {
+     "id": "TST_reg",
+     "modelled": true,
+     "vectors": 72,
+     "agreed": 72,
+     "unicorn": 64,
+     "qemu": 8
+    },
+    {
+     "id": "CMN_reg",
+     "modelled": true,
+     "vectors": 72,
+     "agreed": 72,
+     "unicorn": 64,
+     "qemu": 8
+    },
+    {
+     "id": "RSB_imm",
+     "modelled": true,
+     "vectors": 72,
+     "agreed": 72,
+     "unicorn": 64,
+     "qemu": 8
+    },
+    {
+     "id": "CMP_reg",
+     "modelled": true,
+     "vectors": 72,
+     "agreed": 72,
+     "unicorn": 64,
+     "qemu": 8
+    },
+    {
+     "id": "CMP_reg_high",
+     "modelled": true,
+     "vectors": 72,
+     "agreed": 72,
+     "unicorn": 64,
+     "qemu": 8
+    },
+    {
+     "id": "MUL",
+     "modelled": true,
+     "vectors": 72,
+     "agreed": 72,
+     "unicorn": 64,
+     "qemu": 8
+    },
+    {
+     "id": "MVN_reg",
+     "modelled": true,
+     "vectors": 72,
+     "agreed": 72,
+     "unicorn": 64,
+     "qemu": 8
+    },
+    {
+     "id": "LSL_imm",
+     "modelled": true,
+     "vectors": 72,
+     "agreed": 72,
+     "unicorn": 64,
+     "qemu": 8
+    },
+    {
+     "id": "LSR_imm",
+     "modelled": true,
+     "vectors": 72,
+     "agreed": 72,
+     "unicorn": 64,
+     "qemu": 8
+    },
+    {
+     "id": "ASR_imm",
+     "modelled": true,
+     "vectors": 72,
+     "agreed": 72,
+     "unicorn": 64,
+     "qemu": 8
+    },
+    {
+     "id": "MOV_reg",
+     "modelled": true,
+     "vectors": 72,
+     "agreed": 72,
+     "unicorn": 64,
+     "qemu": 8
+    },
+    {
+     "id": "ADD_reg",
+     "modelled": true,
+     "vectors": 72,
+     "agreed": 72,
+     "unicorn": 64,
+     "qemu": 8
+    },
+    {
+     "id": "ADD_reg_high",
+     "modelled": true,
+     "vectors": 72,
+     "agreed": 72,
+     "unicorn": 64,
+     "qemu": 8
+    },
+    {
+     "id": "SUB_reg",
+     "modelled": true,
+     "vectors": 72,
+     "agreed": 72,
+     "unicorn": 64,
+     "qemu": 8
+    },
+    {
+     "id": "ADD_sp_to_reg",
+     "modelled": true,
+     "vectors": 72,
+     "agreed": 72,
+     "unicorn": 64,
+     "qemu": 8
+    },
+    {
+     "id": "ADD_imm3",
+     "modelled": true,
+     "vectors": 72,
+     "agreed": 72,
+     "unicorn": 64,
+     "qemu": 8
+    },
+    {
+     "id": "ADD_imm8",
+     "modelled": true,
+     "vectors": 72,
+     "agreed": 72,
+     "unicorn": 64,
+     "qemu": 8
+    },
+    {
+     "id": "ADD_sp_imm",
+     "modelled": true,
+     "vectors": 72,
+     "agreed": 72,
+     "unicorn": 64,
+     "qemu": 8
+    },
+    {
+     "id": "SUB_imm3",
+     "modelled": true,
+     "vectors": 72,
+     "agreed": 72,
+     "unicorn": 64,
+     "qemu": 8
+    },
+    {
+     "id": "SUB_imm8",
+     "modelled": true,
+     "vectors": 72,
+     "agreed": 72,
+     "unicorn": 64,
+     "qemu": 8
+    },
+    {
+     "id": "SUB_sp_imm",
+     "modelled": true,
+     "vectors": 72,
+     "agreed": 72,
+     "unicorn": 64,
+     "qemu": 8
+    },
+    {
+     "id": "ADR",
+     "modelled": true,
+     "vectors": 72,
+     "agreed": 72,
+     "unicorn": 64,
+     "qemu": 8
+    },
+    {
+     "id": "MOV_imm8",
+     "modelled": true,
+     "vectors": 72,
+     "agreed": 72,
+     "unicorn": 64,
+     "qemu": 8
+    },
+    {
+     "id": "CMP_imm8",
+     "modelled": true,
+     "vectors": 72,
+     "agreed": 72,
+     "unicorn": 64,
+     "qemu": 8
+    },
+    {
+     "id": "SXTH",
+     "modelled": true,
+     "vectors": 72,
+     "agreed": 72,
+     "unicorn": 64,
+     "qemu": 8
+    },
+    {
+     "id": "SXTB",
+     "modelled": true,
+     "vectors": 72,
+     "agreed": 72,
+     "unicorn": 64,
+     "qemu": 8
+    },
+    {
+     "id": "UXTH",
+     "modelled": true,
+     "vectors": 72,
+     "agreed": 72,
+     "unicorn": 64,
+     "qemu": 8
+    },
+    {
+     "id": "UXTB",
+     "modelled": true,
+     "vectors": 72,
+     "agreed": 72,
+     "unicorn": 64,
+     "qemu": 8
+    },
+    {
+     "id": "REV",
+     "modelled": true,
+     "vectors": 72,
+     "agreed": 72,
+     "unicorn": 64,
+     "qemu": 8
+    },
+    {
+     "id": "REV16",
+     "modelled": true,
+     "vectors": 72,
+     "agreed": 72,
+     "unicorn": 64,
+     "qemu": 8
+    },
+    {
+     "id": "REVSH",
+     "modelled": true,
+     "vectors": 72,
+     "agreed": 72,
+     "unicorn": 64,
+     "qemu": 8
+    },
+    {
+     "id": "STR_reg",
+     "modelled": true,
+     "vectors": 72,
+     "agreed": 72,
+     "unicorn": 64,
+     "qemu": 8
+    },
+    {
+     "id": "STRH_reg",
+     "modelled": true,
+     "vectors": 72,
+     "agreed": 72,
+     "unicorn": 64,
+     "qemu": 8
+    },
+    {
+     "id": "STRB_reg",
+     "modelled": true,
+     "vectors": 72,
+     "agreed": 72,
+     "unicorn": 64,
+     "qemu": 8
+    },
+    {
+     "id": "LDRSB_reg",
+     "modelled": true,
+     "vectors": 72,
+     "agreed": 72,
+     "unicorn": 64,
+     "qemu": 8
+    },
+    {
+     "id": "LDR_reg",
+     "modelled": true,
+     "vectors": 72,
+     "agreed": 72,
+     "unicorn": 64,
+     "qemu": 8
+    },
+    {
+     "id": "LDRH_reg",
+     "modelled": true,
+     "vectors": 72,
+     "agreed": 72,
+     "unicorn": 64,
+     "qemu": 8
+    },
+    {
+     "id": "LDRB_reg",
+     "modelled": true,
+     "vectors": 72,
+     "agreed": 72,
+     "unicorn": 64,
+     "qemu": 8
+    },
+    {
+     "id": "LDRSH_reg",
+     "modelled": true,
+     "vectors": 72,
+     "agreed": 72,
+     "unicorn": 64,
+     "qemu": 8
+    },
+    {
+     "id": "STR_imm5",
+     "modelled": true,
+     "vectors": 72,
+     "agreed": 72,
+     "unicorn": 64,
+     "qemu": 8
+    },
+    {
+     "id": "LDR_imm5",
+     "modelled": true,
+     "vectors": 72,
+     "agreed": 72,
+     "unicorn": 64,
+     "qemu": 8
+    },
+    {
+     "id": "STRB_imm5",
+     "modelled": true,
+     "vectors": 72,
+     "agreed": 72,
+     "unicorn": 64,
+     "qemu": 8
+    },
+    {
+     "id": "LDRB_imm5",
+     "modelled": true,
+     "vectors": 72,
+     "agreed": 72,
+     "unicorn": 64,
+     "qemu": 8
+    },
+    {
+     "id": "STRH_imm5",
+     "modelled": true,
+     "vectors": 72,
+     "agreed": 72,
+     "unicorn": 64,
+     "qemu": 8
+    },
+    {
+     "id": "LDRH_imm5",
+     "modelled": true,
+     "vectors": 72,
+     "agreed": 72,
+     "unicorn": 64,
+     "qemu": 8
+    },
+    {
+     "id": "STR_sp",
+     "modelled": true,
+     "vectors": 72,
+     "agreed": 72,
+     "unicorn": 64,
+     "qemu": 8
+    },
+    {
+     "id": "LDR_sp",
+     "modelled": true,
+     "vectors": 72,
+     "agreed": 72,
+     "unicorn": 64,
+     "qemu": 8
+    },
+    {
+     "id": "LDR_lit",
+     "modelled": true,
+     "vectors": 72,
+     "agreed": 72,
+     "unicorn": 64,
+     "qemu": 8
+    },
+    {
+     "id": "STM",
+     "modelled": true,
+     "vectors": 72,
+     "agreed": 72,
+     "unicorn": 64,
+     "qemu": 8
+    },
+    {
+     "id": "LDM",
+     "modelled": true,
+     "vectors": 72,
+     "agreed": 72,
+     "unicorn": 64,
+     "qemu": 8
+    },
+    {
+     "id": "PUSH",
+     "modelled": true,
+     "vectors": 72,
+     "agreed": 72,
+     "unicorn": 64,
+     "qemu": 8
+    },
+    {
+     "id": "POP",
+     "modelled": true,
+     "vectors": 72,
+     "agreed": 72,
+     "unicorn": 64,
+     "qemu": 8
+    },
+    {
+     "id": "B",
+     "modelled": true,
+     "vectors": 72,
+     "agreed": 72,
+     "unicorn": 64,
+     "qemu": 8
+    },
+    {
+     "id": "B_cond",
+     "modelled": true,
+     "vectors": 72,
+     "agreed": 72,
+     "unicorn": 64,
+     "qemu": 8
+    },
+    {
+     "id": "BX",
+     "modelled": true,
+     "vectors": 72,
+     "agreed": 72,
+     "unicorn": 64,
+     "qemu": 8
+    },
+    {
+     "id": "BLX",
+     "modelled": true,
+     "vectors": 72,
+     "agreed": 72,
+     "unicorn": 64,
+     "qemu": 8
+    },
+    {
+     "id": "SVC",
+     "modelled": true,
+     "vectors": 64,
+     "agreed": 64,
+     "unicorn": 0,
+     "qemu": 64
+    },
+    {
+     "id": "UDF",
+     "modelled": true,
+     "vectors": 64,
+     "agreed": 64,
+     "unicorn": 0,
+     "qemu": 64,
+     "note": "compared as an undefined-instruction fault, the immediate comes from the generator"
+    },
+    {
+     "id": "BKPT",
+     "modelled": true,
+     "vectors": 64,
+     "agreed": 64,
+     "unicorn": 0,
+     "qemu": 64,
+     "note": "compared as a hard fault at the address of the BKPT, the immediate comes from the generator"
+    },
+    {
+     "id": "YIELD",
+     "modelled": true,
+     "vectors": 64,
+     "agreed": 64,
+     "unicorn": 0,
+     "qemu": 64,
+     "note": "qemu runs the next instruction in the same step, so a NOP follows"
+    },
+    {
+     "id": "WFE",
+     "modelled": true,
+     "vectors": 64,
+     "agreed": 64,
+     "unicorn": 0,
+     "qemu": 64,
+     "note": "qemu runs the next instruction in the same step, so a NOP follows"
+    },
+    {
+     "id": "WFI",
+     "modelled": true,
+     "vectors": 64,
+     "agreed": 64,
+     "unicorn": 0,
+     "qemu": 64,
+     "note": "with a pending interrupt under PRIMASK, the only case that finishes in qemu"
+    },
+    {
+     "id": "SEV",
+     "modelled": true,
+     "vectors": 64,
+     "agreed": 64,
+     "unicorn": 0,
+     "qemu": 64
+    },
+    {
+     "id": "NOP",
+     "modelled": true,
+     "vectors": 64,
+     "agreed": 64,
+     "unicorn": 0,
+     "qemu": 64
+    },
+    {
+     "id": "CPSIE",
+     "modelled": true,
+     "vectors": 64,
+     "agreed": 64,
+     "unicorn": 0,
+     "qemu": 64
+    },
+    {
+     "id": "CPSID",
+     "modelled": true,
+     "vectors": 64,
+     "agreed": 64,
+     "unicorn": 0,
+     "qemu": 64
+    },
+    {
+     "id": "MRS",
+     "modelled": true,
+     "vectors": 64,
+     "agreed": 64,
+     "unicorn": 0,
+     "qemu": 64,
+     "note": "EPSR reads as 0"
+    },
+    {
+     "id": "MSR",
+     "modelled": true,
+     "vectors": 64,
+     "agreed": 64,
+     "unicorn": 0,
+     "qemu": 64,
+     "note": "ARMv6-M: the Q flag that qemu keeps is not compared"
+    },
+    {
+     "id": "DSB",
+     "modelled": true,
+     "vectors": 64,
+     "agreed": 64,
+     "unicorn": 0,
+     "qemu": 64
+    },
+    {
+     "id": "DMB",
+     "modelled": true,
+     "vectors": 64,
+     "agreed": 64,
+     "unicorn": 0,
+     "qemu": 64
+    },
+    {
+     "id": "ISB",
+     "modelled": true,
+     "vectors": 64,
+     "agreed": 64,
+     "unicorn": 0,
+     "qemu": 64
+    },
+    {
+     "id": "BL",
+     "modelled": true,
+     "vectors": 72,
+     "agreed": 72,
+     "unicorn": 64,
+     "qemu": 8
+    }
+   ]
+  },
+  "armv7m": {
+   "forms": 225,
+   "modelled": 225,
+   "forms_with_64_agreeing_vectors": 225,
+   "vectors": 19432,
+   "agreed": 19432,
+   "exception_return": {
+    "vectors": 64,
+    "agreed": 64
+   },
+   "table": [
+    {
+     "id": "AND_reg",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "EOR_reg",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "ADC_reg",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "SBC_reg",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "ORR_reg",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "BIC_reg",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "LSL_reg",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "LSR_reg",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "ASR_reg",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "ROR_reg",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "TST_reg",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "CMN_reg",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "RSB_imm",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "CMP_reg",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "CMP_reg_high",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "MUL",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "MVN_reg",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "LSL_imm",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "LSR_imm",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "ASR_imm",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "MOV_reg",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "ADD_reg",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "ADD_reg_high",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "SUB_reg",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "ADD_sp_to_reg",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "ADD_imm3",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "ADD_imm8",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "ADD_sp_imm",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "SUB_imm3",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "SUB_imm8",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "SUB_sp_imm",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "ADR",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "MOV_imm8",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "CMP_imm8",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "SXTH",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "SXTB",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "UXTH",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "UXTB",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "REV",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "REV16",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "REVSH",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "STR_reg",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "STRH_reg",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "STRB_reg",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "LDRSB_reg",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "LDR_reg",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "LDRH_reg",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "LDRB_reg",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "LDRSH_reg",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "STR_imm5",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "LDR_imm5",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "STRB_imm5",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "LDRB_imm5",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "STRH_imm5",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "LDRH_imm5",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "STR_sp",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "LDR_sp",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "LDR_lit",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "STM",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "LDM",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "PUSH",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "POP",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "B",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "B_cond",
+     "modelled": true,
+     "vectors": 72,
+     "agreed": 72,
+     "unicorn": 64,
+     "qemu": 8
+    },
+    {
+     "id": "BX",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "BLX",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "SVC",
+     "modelled": true,
+     "vectors": 80,
+     "agreed": 80,
+     "unicorn": 0,
+     "qemu": 80
+    },
+    {
+     "id": "UDF",
+     "modelled": true,
+     "vectors": 80,
+     "agreed": 80,
+     "unicorn": 0,
+     "qemu": 80,
+     "note": "compared as an undefined-instruction fault, the immediate comes from the generator"
+    },
+    {
+     "id": "BKPT",
+     "modelled": true,
+     "vectors": 64,
+     "agreed": 64,
+     "unicorn": 0,
+     "qemu": 64,
+     "note": "compared as a hard fault at the address of the BKPT, the immediate comes from the generator"
+    },
+    {
+     "id": "YIELD",
+     "modelled": true,
+     "vectors": 80,
+     "agreed": 80,
+     "unicorn": 0,
+     "qemu": 80,
+     "note": "qemu runs the next instruction in the same step, so a NOP follows"
+    },
+    {
+     "id": "WFE",
+     "modelled": true,
+     "vectors": 80,
+     "agreed": 80,
+     "unicorn": 0,
+     "qemu": 80,
+     "note": "qemu runs the next instruction in the same step, so a NOP follows"
+    },
+    {
+     "id": "WFI",
+     "modelled": true,
+     "vectors": 80,
+     "agreed": 80,
+     "unicorn": 0,
+     "qemu": 80,
+     "note": "with a pending interrupt under PRIMASK, the only case that finishes in qemu"
+    },
+    {
+     "id": "SEV",
+     "modelled": true,
+     "vectors": 80,
+     "agreed": 80,
+     "unicorn": 0,
+     "qemu": 80
+    },
+    {
+     "id": "NOP",
+     "modelled": true,
+     "vectors": 80,
+     "agreed": 80,
+     "unicorn": 0,
+     "qemu": 80
+    },
+    {
+     "id": "CPSIE",
+     "modelled": true,
+     "vectors": 64,
+     "agreed": 64,
+     "unicorn": 0,
+     "qemu": 64
+    },
+    {
+     "id": "CPSID",
+     "modelled": true,
+     "vectors": 64,
+     "agreed": 64,
+     "unicorn": 0,
+     "qemu": 64
+    },
+    {
+     "id": "MRS",
+     "modelled": true,
+     "vectors": 80,
+     "agreed": 80,
+     "unicorn": 0,
+     "qemu": 80,
+     "note": "EPSR reads as 0"
+    },
+    {
+     "id": "MSR",
+     "modelled": true,
+     "vectors": 80,
+     "agreed": 80,
+     "unicorn": 0,
+     "qemu": 80,
+     "note": "ARMv6-M: the Q flag that qemu keeps is not compared"
+    },
+    {
+     "id": "DSB",
+     "modelled": true,
+     "vectors": 80,
+     "agreed": 80,
+     "unicorn": 0,
+     "qemu": 80
+    },
+    {
+     "id": "DMB",
+     "modelled": true,
+     "vectors": 80,
+     "agreed": 80,
+     "unicorn": 0,
+     "qemu": 80
+    },
+    {
+     "id": "ISB",
+     "modelled": true,
+     "vectors": 80,
+     "agreed": 80,
+     "unicorn": 0,
+     "qemu": 80
+    },
+    {
+     "id": "BL",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "CBZ",
+     "modelled": true,
+     "vectors": 72,
+     "agreed": 72,
+     "unicorn": 64,
+     "qemu": 8
+    },
+    {
+     "id": "CBNZ",
+     "modelled": true,
+     "vectors": 72,
+     "agreed": 72,
+     "unicorn": 64,
+     "qemu": 8
+    },
+    {
+     "id": "IT",
+     "modelled": true,
+     "vectors": 64,
+     "agreed": 64,
+     "unicorn": 0,
+     "qemu": 64
+    },
+    {
+     "id": "CLREX",
+     "modelled": true,
+     "vectors": 80,
+     "agreed": 80,
+     "unicorn": 0,
+     "qemu": 80
+    },
+    {
+     "id": "YIELD.W",
+     "modelled": true,
+     "vectors": 80,
+     "agreed": 80,
+     "unicorn": 0,
+     "qemu": 80,
+     "note": "qemu runs the next instruction in the same step, so a NOP follows"
+    },
+    {
+     "id": "WFE.W",
+     "modelled": true,
+     "vectors": 80,
+     "agreed": 80,
+     "unicorn": 0,
+     "qemu": 80,
+     "note": "qemu runs the next instruction in the same step, so a NOP follows"
+    },
+    {
+     "id": "WFI.W",
+     "modelled": true,
+     "vectors": 80,
+     "agreed": 80,
+     "unicorn": 0,
+     "qemu": 80,
+     "note": "with a pending interrupt under PRIMASK, the only case that finishes in qemu"
+    },
+    {
+     "id": "SEV.W",
+     "modelled": true,
+     "vectors": 80,
+     "agreed": 80,
+     "unicorn": 0,
+     "qemu": 80
+    },
+    {
+     "id": "UDF.W",
+     "modelled": true,
+     "vectors": 80,
+     "agreed": 80,
+     "unicorn": 0,
+     "qemu": 80,
+     "note": "compared as an undefined-instruction fault, the immediate comes from the generator"
+    },
+    {
+     "id": "NOP.W",
+     "modelled": true,
+     "vectors": 80,
+     "agreed": 80,
+     "unicorn": 0,
+     "qemu": 80
+    },
+    {
+     "id": "DBG",
+     "modelled": true,
+     "vectors": 80,
+     "agreed": 80,
+     "unicorn": 0,
+     "qemu": 80
+    },
+    {
+     "id": "B.W",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "B_cond.W",
+     "modelled": true,
+     "vectors": 72,
+     "agreed": 72,
+     "unicorn": 64,
+     "qemu": 8
+    },
+    {
+     "id": "TBB",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "TBH",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "AND_shift",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "AND_imm",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "BIC_shift",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "BIC_imm",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "ORR_shift",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "ORR_imm",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "ORN_shift",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "ORN_imm",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "EOR_shift",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "EOR_imm",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "ADD_shift",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "ADD_imm",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "ADC_shift",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "ADC_imm",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "SBC_shift",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "SBC_imm",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "SUB_shift",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "SUB_imm",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "RSB_shift",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "RSB_imm.W",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "ADDW_imm12",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "SUBW_imm12",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "ADR_add",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "ADR_sub",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "TST_shift",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "TST_imm",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "TEQ_shift",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "TEQ_imm",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "CMN_shift",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "CMN_imm",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "CMP_shift",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "CMP_imm",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "MVN_shift",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "MVN_imm",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "MOV_imm",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "MOVW",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "MOVT",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "LSL_imm.W",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "LSL_reg.W",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "LSR_imm.W",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "LSR_reg.W",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "ASR_imm.W",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "ASR_reg.W",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "ROR_imm",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "ROR_reg.W",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "RRX",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "SSAT",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "USAT",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "SBFX",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "UBFX",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "BFI",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "BFC",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "RBIT",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "CLZ",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "REV.W",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "REV16.W",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "REVSH.W",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "SXTH.W",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "SXTB.W",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "UXTH.W",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "UXTB.W",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "MUL.W",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "MLA",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "MLS",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "SMULL",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "UMULL",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "SMLAL",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "UMLAL",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "SDIV",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "UDIV",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "STRB_reg.W",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "STRB_imm8",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "STRB_imm12",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "STRBT",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "STRH_reg.W",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "STRH_imm8",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "STRH_imm12",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "STRHT",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "STR_reg.W",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "STR_imm8",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "STR_imm12",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "STRT",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "LDRB_reg.W",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "LDRB_imm8",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "LDRB_imm12",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "LDRB_lit",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "LDRBT",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "LDRH_reg.W",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "LDRH_imm8",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "LDRH_imm12",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "LDRH_lit",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "LDRHT",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "LDR_reg.W",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "LDR_imm8",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "LDR_imm12",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "LDR_lit.W",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "LDRT",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "LDRSB_reg.W",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "LDRSB_imm8",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "LDRSB_imm12",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "LDRSB_lit",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "LDRSBT",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "LDRSH_reg.W",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "LDRSH_imm8",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "LDRSH_imm12",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "LDRSH_lit",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "LDRSHT",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "PLD_lit",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "PLD_imm12",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "PLD_imm8",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "PLD_reg",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "PLI_lit",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "PLI_imm12",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "PLI_imm8",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "PLI_reg",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "LDRD_imm",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "STRD_imm",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "LDRD_lit",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "STM.W",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "STMDB",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "LDM.W",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "LDMDB",
+     "modelled": true,
+     "vectors": 88,
+     "agreed": 88,
+     "unicorn": 64,
+     "qemu": 24
+    },
+    {
+     "id": "STREX",
+     "modelled": true,
+     "vectors": 80,
+     "agreed": 80,
+     "unicorn": 0,
+     "qemu": 80,
+     "note": "half after a matching LDREX; an unaligned STREX without one is not compared (qemu does not fault)"
+    },
+    {
+     "id": "STREXB",
+     "modelled": true,
+     "vectors": 80,
+     "agreed": 80,
+     "unicorn": 0,
+     "qemu": 80,
+     "note": "half after a matching LDREX; an unaligned STREX without one is not compared (qemu does not fault)"
+    },
+    {
+     "id": "STREXH",
+     "modelled": true,
+     "vectors": 80,
+     "agreed": 80,
+     "unicorn": 0,
+     "qemu": 80,
+     "note": "half after a matching LDREX; an unaligned STREX without one is not compared (qemu does not fault)"
+    },
+    {
+     "id": "LDREX",
+     "modelled": true,
+     "vectors": 80,
+     "agreed": 80,
+     "unicorn": 0,
+     "qemu": 80
+    },
+    {
+     "id": "LDREXB",
+     "modelled": true,
+     "vectors": 80,
+     "agreed": 80,
+     "unicorn": 0,
+     "qemu": 80
+    },
+    {
+     "id": "LDREXH",
+     "modelled": true,
+     "vectors": 80,
+     "agreed": 80,
+     "unicorn": 0,
+     "qemu": 80
+    }
+   ]
+  }
+ }
+}

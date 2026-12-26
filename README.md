@@ -18,6 +18,7 @@ ISA, an STM32 SoC model, or a verifier for whole C/Rust applications yet.
 
 | Component | Role |
 |---|---|
+| `CortexM/Machine/` | Executable model of all 225 ARMv7-M and 82 ARMv6-M integer instruction forms with memory, devices and exceptions ([scope](docs/semantics.md#thumb-machine-model-cortexmmachine)) |
 | `CortexM/Core.lean` | Executable Thumb model and partial decoder |
 | `CortexM/Proofs.lean` | Kernel-checked model theorems |
 | `CortexM/Contracts.lean` | Total body contracts, composition and observation refinement |

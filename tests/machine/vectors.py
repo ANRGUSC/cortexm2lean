@@ -14,7 +14,10 @@ from forms import Profile, bits, ones
 RAM, RSIZE = 0x20000000, 0x1000
 ROM = 0x08000000
 M32 = 0xFFFFFFFF
+# The first 64 bytes of ROM are a vector table: exception n goes to ROM + 0x100 + 4n.
 def pat(a): return (a * 73 + a // 256 * 151 + a // 8 * 29 + 41) & 255
+def rompat(rom): return b''.join((rom + 0x101 + 4 * n).to_bytes(4, 'little') for n in range(16)) + \
+    bytes(pat(rom + i) for i in range(64, 0x1000))
 RAMPAT = bytes(pat(RAM + i) for i in range(RSIZE))
 EDGE = [0, 1, 2, 3, 7, 8, 15, 16, 31, 32, 33, 63, 64, 100, 127, 128, 255, 256, 257, 0x7FFF, 0x8000, 0xFFFF, 0x10000,
         0x7FFFFFFF, 0x80000000, 0x80000001, 0xFFFFFFFE, 0xFFFFFFFF, 0xFFFF8000, 0xFFFFFF80, 0xFF, 0x120, 0xAAAAAAAA]
@@ -85,9 +88,9 @@ def access(i, w, pc, r):
 STRICT = {'PUSH', 'POP', 'STM', 'LDM', 'STM.W', 'LDM.W', 'STMDB', 'LDMDB', 'LDRD_imm', 'STRD_imm', 'STREX', 'STREXB',
           'STREXH', 'LDREX', 'LDREXB', 'LDREXH'}
 
-def target(g, size, align, unaligned):
-    x = g.random()
-    if x < .70 or size > 64: a = RAM + g.randrange(0, RSIZE - size + 1)
+def target(g, size, align, unaligned, inside):
+    x = g.random() * (.7 if inside else 1)
+    if x < .70 or size > 64: a = RAM + (g.randrange(0x100, 0xE00) if inside else g.randrange(0, RSIZE - size + 1))
     elif x < .80: a = RAM
     elif x < .90: a = RAM + RSIZE - size
     elif x < .94: a = RAM + RSIZE - size + g.randrange(1, size + 5)         # over the end
@@ -105,15 +108,15 @@ def draw(g, f):
         if f['width'] == 32 and '_imm' in f['id'] and m & 0x04008000 == 0x8000 and g.random() < .5: w &= ~0x04007000
         yield w
 
-def make(g, p, f, rom=ROM, unaligned=None, it=False):
+def make(g, p, f, rom=ROM, unaligned=None, it=False, inside=False):
     """A vector for form `f` without its outcome. `unaligned`: None for what Unicorn models. `it`: inside an IT
-    block, which Unicorn's instruction count does not handle."""
+    block, which Unicorn's instruction count does not handle. `inside`: accesses and the stack stay in RAM."""
     i, v6 = f['id'], p.name == 'v6m'
     for w in draw(g, f):
         if p.owner(w, f['width']) is not f or not p.legal(w, f['width']): continue
         pc = rom + 0x800 + g.randrange(0, 32) * 2
         r = [val(g) for _ in range(15)]
-        r[13] = (RAM + g.randrange(0x200, 0xE00)) & ~3 if g.random() < .7 else val(g) & ~3
+        r[13] = (RAM + g.randrange(0x200, 0xE00)) & ~3 if inside or g.random() < .7 else val(g) & ~3
         for k in range(15):
             if k != 13 and g.random() < .1: r[k] = r[g.randrange(15)]
         flags = g.getrandbits(4) << 28 | (0 if v6 else g.getrandbits(1) << 27)
@@ -131,7 +134,7 @@ def make(g, p, f, rom=ROM, unaligned=None, it=False):
         if a:
             n, off, size, align, pcl = a
             una = (not v6 and i not in STRICT) if unaligned is None else unaligned
-            t = target(g, size, align if not pcl else 4, una and not pcl)
+            t = target(g, size, align if not pcl else 4, una and not pcl, inside)
             b = t // 2 if off is None else (t - off) & M32
             if off is None and i.endswith('_reg.W'):
                 q = 1 + (1 << bits(w, 5, 4)); b = t // q
@@ -140,8 +143,7 @@ def make(g, p, f, rom=ROM, unaligned=None, it=False):
                 q = 2 if i == 'TBB' else 3; b = t // q
                 if not una and b * q % align: continue
             if off is None and w < 0x10000 and b * 2 % align: b &= ~3
-            if n == 13:
-                b &= ~3
+            if n == 13: b &= ~3
             r[n] = b
             if pcl and w > 0xFFFF and i not in STRICT:       # the address must be a multiple of 4
                 a2 = access(i, w, pc, r); o = r[n] * (1 << bits(w, 5, 4)) if a2[1] is None else a2[1]
@@ -150,7 +152,7 @@ def make(g, p, f, rom=ROM, unaligned=None, it=False):
             o = (w & 0xFFF) * (1 if w >> 23 & 1 else -1); ea = (pc + 4 & ~3) + o
             if w >> 12 & 15 == 15 and i == 'LDR_lit.W' and o & 3: continue
             if v6 or unaligned is False and ea % 4: continue
-            if not rom <= ea <= rom + 0xFFC and g.random() < .9: continue
+            if not rom <= ea <= rom + 0xFFC and (inside or g.random() < .9): continue
         code, steps, ex = halves(w, f['width']), 1, i.split('_')[0]
         last = i in LAST or bool(a and a[4]) or i == 'LDR_lit.W' and w >> 12 & 15 == 15 or \
             i in ('MOV_reg', 'ADD_reg_high') and w & 0x87 == 0x87
@@ -184,7 +186,7 @@ class Uni:
         uc.mem_map(RAM, RSIZE, unicorn.UC_PROT_READ | unicorn.UC_PROT_WRITE)
         self.R = [getattr(A, f'UC_ARM_REG_R{i}') for i in range(13)] + [A.UC_ARM_REG_SP, A.UC_ARM_REG_LR]
         uc.hook_add(unicorn.UC_HOOK_INTR, self.intr)
-        self.rompat = bytes(pat(ROM + i) for i in range(0x1000)); self.v6 = prof == 'v6m'
+        self.rompat = rompat(ROM); self.v6 = prof == 'v6m'
     def intr(self, uc, no, _): self.no = no; uc.emu_stop()
     def run(self, v):
         uc, A, u = self.uc, self.A, self.u

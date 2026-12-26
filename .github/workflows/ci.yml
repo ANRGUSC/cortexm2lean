@@ -1,5 +1,12 @@
 name: Verify
-on: [push, pull_request, workflow_dispatch]
+on:
+  push:
+    branches: [main, multi-agent]
+  pull_request:
+  workflow_dispatch:
+concurrency:
+  group: verify-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/multi-agent' }}
 permissions:
   contents: read
 jobs:
@@ -22,6 +29,10 @@ jobs:
         run: python3 tests/fixtures/generate_vectors.py --check
       - name: Check executable semantics
         run: lake env lean CortexM/Tests.lean
+      - name: Replay the pinned sample of machine-model vectors
+        run: |
+          lake build thumb
+          python3 tests/machine/coverage.py .lake/build/bin/thumb --sample
       - name: Run Python ingestion and certification tests
         run: python3 -m unittest discover -s tests -v
       - name: Run coordination client tests
@@ -38,3 +49,24 @@ jobs:
         run: python -m pip install unicorn==2.1.4
       - name: Cross-check Cortex-M0 and Cortex-M4 CPU models
         run: python tests/fixtures/check_unicorn.py
+  machine:
+    # All 225 instruction forms against Unicorn and qemu, and the coverage table of the evidence folder
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Lean and the two emulators
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y elan qemu-system-arm
+          elan toolchain install "$(cat lean-toolchain)"
+          python -m pip install unicorn==2.1.4
+      - name: Decoder check and vectors for every form
+        run: |
+          lake build thumb
+          python tests/machine/coverage.py .lake/build/bin/thumb
+      - name: One million instructions
+        run: timeout 60 .lake/build/bin/thumb bench 1000000

@@ -230,7 +230,10 @@ def msrExec (cfg : Config) (s : State) (k : Nat) (v : Word) : State :=
         { s with sys := { s.sys with basepri := n } }
       else s
     | 19 =>
-      if -1 < s.sys.execPrio cfg then { s with sys := { s.sys with faultmask := v.getLsbD 0 } } else s
+      -- Setting it needs a priority below that of HardFault, clearing does not.
+      if v.getLsbD 0 = false ∨ -1 < s.sys.execPrio cfg then
+        { s with sys := { s.sys with faultmask := v.getLsbD 0 } }
+      else s
     | _ =>  -- CONTROL. ARMv6-M is taken without its Unprivileged Extension.
       let t := if s.sys.ipsr = 0 then s.selSp (v.getLsbD 1) else s
       if cfg.profile = .v7m then { t with sys := { t.sys with npriv := v.getLsbD 0 } } else t

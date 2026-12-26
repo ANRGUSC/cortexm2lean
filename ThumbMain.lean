@@ -36,7 +36,11 @@ def replay (l : String) : IO (String × String × Option String) := do
   let bw (i : Nat) : Word := .ofNat 32 (b i)
   let rom : Mem := fun a =>
     let k := a.toNat - pc
-    if pc ≤ a.toNat && k < 2 * nc then .ofNat 8 (code[k / 2]! >>> (8 * (k % 2))) else pat a
+    if pc ≤ a.toNat && k < 2 * nc then .ofNat 8 (code[k / 2]! >>> (8 * (k % 2)))
+    else if a.toNat - romBase < 64 then
+      -- vector table: exception n goes to ROM + 0x100 + 4n
+      .ofNat 8 ((romBase + 0x101 + (a.toNat - romBase) / 4 * 4) >>> (8 * (a.toNat % 4)))
+    else pat a
   let cfg : Config := { profile := profOf prof, rom, regions :=
     [⟨.ofNat 32 romBase, 0x1000, .rom⟩, ⟨.ofNat 32 ramBase, ramSize, .ram false⟩] }
   let xp := bw 15
@@ -91,7 +95,7 @@ def replay (l : String) : IO (String × String × Option String) := do
   | 3, .host (.bkpt n) t => if n = e 0 ∧ t.pc.toNat = e 1 then return (form, prof, none) else bad "bkpt"
   | 4, .fault (.undefined n) => if n = e 0 then return (form, prof, none) else bad "udf"
   -- SVC as an exception: the state after entry
-  | 5, .host (.svc _) t => match enterException cfg 11 t with
+  | 5, .host (.svc n) t => if n ≠ code[nc - 1]! % 256 then bad "svc number" else match enterException cfg 11 t with
     | .next t => cmp t
     | _ => bad "entry"
   | _, .next _ => bad "went on"
