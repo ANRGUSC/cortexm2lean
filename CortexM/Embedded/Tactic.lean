@@ -33,6 +33,22 @@ theorem board_store_dev (hk : kindIn stm32f4Regions a sz.bytes = some .dev)
   have hk : (stm32f4 p flash).kindAt a sz.bytes = some .dev := hk
   simp [-Size.bytes, State.store, hk, ha, State.devWrite, hv]
 
+/-! `Alu.val` by operation. Stated so that `simp` does not take them for definitional equalities,
+which the kernel would then have to compute with large literals. -/
+
+theorem alu_and (a b : Word) (c : Bool) : Alu.val .and a b c = a &&& b := by cases c <;> rfl
+theorem alu_orr (a b : Word) (c : Bool) : Alu.val .orr a b c = a ||| b := by cases c <;> rfl
+theorem alu_eor (a b : Word) (c : Bool) : Alu.val .eor a b c = a ^^^ b := by cases c <;> rfl
+theorem alu_bic (a b : Word) (c : Bool) : Alu.val .bic a b c = a &&& ~~~b := by cases c <;> rfl
+theorem alu_orn (a b : Word) (c : Bool) : Alu.val .orn a b c = a ||| ~~~b := by cases c <;> rfl
+theorem alu_add (a b : Word) (c : Bool) : Alu.val .add a b c = a + b := by cases c <;> rfl
+theorem alu_sub (a b : Word) (c : Bool) : Alu.val .sub a b c = a - b := by cases c <;> rfl
+theorem alu_rsb (a b : Word) (c : Bool) : Alu.val .rsb a b c = b - a := by cases c <;> rfl
+theorem alu_adc (a b : Word) (c : Bool) : Alu.val .adc a b c = a + b + (BitVec.ofBool c).setWidth 32 := by
+  cases c <;> rfl
+theorem alu_sbc (a b : Word) (c : Bool) :
+    Alu.val .sbc a b c = a - b - (BitVec.ofBool (!c)).setWidth 32 := by cases c <;> rfl
+
 /-- One line of an instruction listing, from `h : Holds flash image`. -/
 macro "code" h:ident : tactic => `(tactic| exact Holds.instr $h (by decide +kernel))
 
@@ -41,7 +57,8 @@ macro "word" h:ident : tactic => `(tactic| exact Holds.word $h (by decide +kerne
 
 /-- Rewrites the state after an instruction. -/
 macro "ssimp" "[" ls:Lean.Parser.Tactic.simpLemma,* "]" : tactic => `(tactic|
-  simp -implicitDefEqProofs (disch := decide) [exec, State.get, Opnd.val, Opnd.carry, Alu.val, Alu.flags, State.wr,
+  simp -implicitDefEqProofs (disch := decide) [exec, State.get, Opnd.val, Opnd.carry, alu_and, alu_orr, alu_eor, alu_bic,
+    alu_orn, alu_add, alu_sub, alu_rsb, alu_adc, alu_sbc, Alu.flags, State.wr,
     State.pcA, Addr.ea, Addr.wb, Sh.val, Sh.carry, State.storeWords, State.loadRegs, State.setR,
     board_load_dev, board_load_ram, board_load_rom, board_store_ram, board_store_dev,
     read_write_disj, Size.trunc, Instr.itOk, Instr.noFlags, Instr.isBkpt, itAdvance, condOf,
@@ -62,11 +79,11 @@ macro "xitstep" i:term:max "[" ls:Lean.Parser.Tactic.simpLemma,* "]" : tactic =>
    ssimp [$ls,*]))
 
 macro "istep" i:term:max "[" ls:Lean.Parser.Tactic.simpLemma,* "]" : tactic => `(tactic|
-  (refine Within.next (by first | trivial | assumption | simp [$ls,*]) ?_
+  (refine Within.next (by first | exact True.intro | assumption | simp [$ls,*]) ?_
    xstep $i [$ls,*]))
 
 macro "itstep" i:term:max "[" ls:Lean.Parser.Tactic.simpLemma,* "]" : tactic => `(tactic|
-  (refine Within.next (by first | trivial | assumption | simp [$ls,*]) ?_
+  (refine Within.next (by first | exact True.intro | assumption | simp [$ls,*]) ?_
    xitstep $i [$ls,*]))
 
 end CortexM.Machine
