@@ -37,8 +37,22 @@
       "decision": null,
       "depends_on": [],
       "kind": "development",
-      "lease": null,
-      "notes": [],
+      "lease": {
+        "branch": "agent/thumb-model",
+        "expires": 1798272042,
+        "owner": "claude-campaign",
+        "scopes": [
+          "area/isa/memory"
+        ],
+        "token": "ef8df774d5fd4048bcfcb075975a2af2"
+      },
+      "notes": [
+        {
+          "at": 1798257642,
+          "author": "claude-campaign",
+          "text": "Full Thumb model and cohort replay under way."
+        }
+      ],
       "scopes": [
         "area/isa/memory"
       ],
@@ -109,5 +123,5 @@
       "title": "Identify useful focused tasks and review needs"
     }
   },
-  "updated": 1798257640
+  "updated": 1798257642
 }
