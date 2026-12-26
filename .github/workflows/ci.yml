@@ -70,3 +70,18 @@ jobs:
           python tests/machine/coverage.py .lake/build/bin/thumb
       - name: One million instructions
         run: timeout 60 .lake/build/bin/thumb bench 1000000
+  importer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install compiler and readers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang-18 lld-18
+          python -m pip install capstone==5.0.9 pyelftools==0.33
+      - name: Test the image importer
+        run: CLANG=/usr/bin/clang-18 LLD=/usr/bin/ld.lld-18 python -m unittest tests.test_cohort -v
