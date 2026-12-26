@@ -2,7 +2,7 @@
 
 The version number is set in `lakefile.toml` only.
 
-## 0.2.0, not released yet
+## 0.2.0
 
 New:
 
