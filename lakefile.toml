@@ -7,3 +7,7 @@ name = "CortexM"
 
 [[lean_lib]]
 name = "CC2Lean"
+
+[[lean_exe]]
+name = "thumb"
+root = "ThumbMain"

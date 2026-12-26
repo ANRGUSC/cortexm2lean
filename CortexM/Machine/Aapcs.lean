@@ -1,5 +1,6 @@
 import CortexM.CC2Lean
 import CortexM.Machine.Image
+import CortexM.Machine.Exec
 /-!
 What it means that a compiled function meets its contract when it is called by the rules of the
 Arm procedure call standard (AAPCS32, base standard, no floating point registers).
@@ -215,5 +216,44 @@ structure Exit (img : Image) (g : Signature) (c : Contract) (i : In) (l : Layout
   post : c.post i (outcome g i l s') = true
   /-- All memory that the call may not change is as at entry. -/
   frame : ∀ a : Word, (∀ r ∈ mayChange img g i l, ¬ r.has a.toNat) → s'.mem a = s.mem a
+
+/-! ### The claim -/
+
+/-- The code of `img` meets contract `c` as a function with interface `g`: for every intended input,
+all addresses and every entry state it returns after finitely many steps, without a fault, an
+unsupported instruction or a host call on the way (`run` gives `done` in no other case). -/
+def MeetsContract (img : Image) (g : Signature) (c : Contract) : Prop :=
+  ∀ (i : In) (l : Layout) (s : State), c.pre i = true → Fits img g i l → Entry img g i l s →
+    ∃ n s', run (callConfig img g i l) l.ret n s = .done s' ∧ Exit img g c i l s s'
+
+/-! ### The entry conditions can be met
+
+A `MeetsContract` says nothing about inputs for which `Fits` and `Entry` fail. `entryState` is a
+state that meets `Entry` whenever `Fits` holds, and `Fits` is decidable, so one evaluation per
+function shows that its theorem is not empty (`Callable`). The replay starts from the same state. -/
+
+/-- `bs` at `a`, the rest as in `m`. -/
+def putBytes (a : Word) (bs : List Byte) (m : Mem) : Mem := fun x =>
+  if h : (x - a).toNat < bs.length then bs[(x - a).toNat] else m x
+
+/-- Slots in registers. -/
+def putRegs (ws : List (Nat × Word)) (r : Reg → Word) : Reg → Word :=
+  ws.foldr (fun w r => if h : w.1 < 4 then upd r ⟨w.1, by omega⟩ w.2 else r) r
+
+/-- Slots on the stack. -/
+def putStack (sp : Word) (ws : List (Nat × Word)) (m : Mem) : Mem :=
+  ws.foldr (fun w m => if w.1 < 4 then m else Mem.write m .w (sp + BitVec.ofNat 32 (4 * (w.1 - 4))) w.2) m
+
+/-- The entry state with `r` and `m` where the convention says nothing. -/
+def entryState (img : Image) (g : Signature) (i : In) (l : Layout) (r : Reg → Word) (f : Flags) (m : Mem) : State where
+  r := putRegs (place g.params i.scalars l.addrs 0) (upd (upd r 13 l.sp) 14 (l.ret + 1))
+  pc := img.entry
+  f := f
+  mem := (l.addrs.zip i.regions).foldr (fun x m => putBytes x.1 x.2 m)
+    (putStack l.sp (place g.params i.scalars l.addrs 0) (chunkMem img.data m))
+
+/-- Some intended input can be put into memory together with the image and the stack. -/
+def Callable (img : Image) (g : Signature) (c : Contract) : Prop :=
+  ∃ i l, c.pre i = true ∧ Fits img g i l
 
 end CortexM.Machine
