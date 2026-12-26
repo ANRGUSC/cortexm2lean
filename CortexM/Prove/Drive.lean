@@ -385,7 +385,7 @@ where
       match q.proof? with
       | some e => return some (mkApp4 (mkConst ``Eq.mpr [0]) p q.expr e r)
       | none => return some r
-    try act.run' { upper := fun e => upper e } catch ex => do
+    try act.run' { upper := fun e => upper e, cuts := findCuts (q.expr :: tys) } catch ex => do
       cmLog fun _ => return s!"fnf: {← ex.toMessageData.toString}"
       return none
   /-- Whether the normal form may help. -/

@@ -47,6 +47,20 @@ theorem fl_fact (e m f : Int) (hm : 0 < m) (h : f = e / m) : m * f ≤ e ∧ e <
   subst h
   have h1 := Int.mul_ediv_add_emod e m; have h2 := Int.emod_nonneg e (show m ≠ 0 by omega); have h3 := Int.emod_lt_of_pos e hm
   omega
+theorem fl_gcd {e x m g M : Int} (hg : 0 < g) (he : e = g * x) (hm : M = g * m) : e / M = x / m := by
+  subst he hm; exact Int.mul_ediv_mul_of_pos _ _ hg
+theorem nat_halves (x k : Nat) (kI : Int) (h : (k : Int) = kI) : (x : Int) = ((x % k : Nat) : Int) + kI * ((x / k : Nat) : Int) := by
+  have := Nat.div_add_mod x k
+  rw [← h, ← Int.natCast_mul, ← Int.natCast_add]; congr 1; omega
+theorem mod_hi (x k n : Nat) (h : Nat.beq (n + 1) k = true) : x % k ≤ n := by
+  have := Nat.eq_of_beq_eq_true h; have := Nat.mod_lt x (show 0 < k by omega); omega
+theorem div_hi (x k n m : Nat) (h : x ≤ n) (hm : Nat.beq (n / k) m = true) : x / k ≤ m := by
+  rw [← Nat.eq_of_beq_eq_true hm]; exact Nat.div_le_div_right h
+theorem ite_cast {c c' : Prop} [Decidable c] [d : Decidable c'] {a b : Nat} {p q : Int} (hc : c = c') (ha : (a : Int) = p) (hb : (b : Int) = q) :
+    ((if c then a else b : Nat) : Int) = if c' then p else q := by
+  subst hc ha hb; by_cases h : c <;> simp [h]
+theorem ite_lo {c : Prop} [Decidable c] {p q l : Int} (h1 : l ≤ p) (h2 : l ≤ q) : l ≤ if c then p else q := by split <;> assumption
+theorem ite_hi {c : Prop} [Decidable c] {p q l : Int} (h1 : p ≤ l) (h2 : q ≤ l) : (if c then p else q) ≤ l := by split <;> assumption
 theorem cast_le {a b : Nat} (h : a ≤ b) : (a : Int) ≤ (b : Int) := by omega
 theorem lt_le (x y : Int) : (x < y) = (x + 1 ≤ y) := rfl
 theorem not_le' (x y : Int) : (¬ (x ≤ y)) = (y + 1 ≤ x) := by apply propext; omega
@@ -69,6 +83,8 @@ structure FSt where
   atoms : Array FAtom := #[]
   ids : Std.HashMap Expr Nat := {}
   cache : Std.HashMap Expr (Poly × Expr) := {}
+  /-- inputs that are cut in two at a power of two -/
+  cuts : Std.HashMap Expr Nat := {}
   /-- bounds of a number that is not known otherwise -/
   upper : Expr → MetaM (Option (Nat × Expr)) := fun _ => return none
 
@@ -261,6 +277,18 @@ partial def divP (p : Poly) (m : Nat) (fuel : Nat := 12) : FM (Poly × Expr) := 
   let fin (q : Poly) (h : Expr) : FM (Poly × Expr) := do return (q, mkExpectedPropHint h (← mkEq lhs (← polyE q)))
   if m == 1 then return ← fin p (mkApp (mkConst ``Int.ediv_one) pe)
   let ne ← mkDecideProof (mkNot (← mkEq mE (iLit 0)))
+  -- a common factor
+  if !p.isEmpty then
+    let g := p.foldl (fun g (c, _) => Nat.gcd g c.natAbs) m
+    if g > 1 then
+      let y := p.map fun (c, n) => (c / (g : Int), n)
+      let ye ← polyE y
+      let gE := iLit g; let mE' := iLit (m / g : Nat)
+      let he ← linear (mons [y]) (fun mk => mkEq (p.pExprWith mk) (iMul gE (y.pExprWith mk)))
+      let hm := mkExpectedPropHint (← mkEqRefl mE) (← mkEq mE (iMul gE mE'))
+      let h1 := mkAppN (mkConst ``fl_gcd) #[pe, ye, mE', gE, mE, ← mkDecideProof (← mkAppM ``LT.lt #[iLit 0, gE]), he, hm]
+      let (q, h2) ← divP y (m / g) (fuel - 1)
+      return ← fin q (← mkEqTrans h1 h2)
   -- division by a rounded inverse
   if !p.isEmpty then
     let g := p.foldl (fun g (c, _) => Int.gcd g c) 0
@@ -367,6 +395,35 @@ partial def divP (p : Poly) (m : Nat) (fuel : Nat := 12) : FM (Poly × Expr) := 
 def castE (e : Expr) : Expr := mkApp3 (mkConst ``Nat.cast [0]) intTy (mkConst ``instNatCastInt) e
 def litN? (e : Expr) : Option Nat := e.nat? <|> e.rawNatLit?
 
+def tR : Expr := mkApp2 (mkConst ``Eq.refl [1]) (mkConst ``Bool) (mkConst ``true)
+
+/-- Where to cut inputs: `x / 2 ^ k` and `x % 2 ^ k` of an input `x`, in a statement with products of inputs. -/
+def findCuts (es : List Expr) : Std.HashMap Expr Nat := Id.run do
+  let mut out : Std.HashMap Expr Nat := {}
+  let mut prod := false
+  let mut seen : Std.HashSet Expr := {}
+  let mut todo := es.toArray
+  while !todo.isEmpty do
+    let e := todo.back!; todo := todo.pop
+    if seen.contains e then continue
+    seen := seen.insert e
+    match e with
+    | .app .. =>
+      let isIn (x : Expr) := x.isAppOfArity ``BitVec.toNat 2 && x.appArg!.isFVar
+      match e.getAppFnArgs with
+      | (``HMul.hMul, #[_, _, _, _, a, b]) => if !(litN? a).isSome && !(litN? b).isSome then prod := true
+      | (``HDiv.hDiv, #[_, _, _, _, a, b]) | (``HMod.hMod, #[_, _, _, _, a, b]) =>
+        if let some n := litN? b then
+          if isIn a && n > 1 && 2 ^ n.log2 == n && n < 2 ^ 32 then out := out.insert a (min n.log2 (out.getD a 1000))
+      | (``HShiftRight.hShiftRight, #[_, _, _, _, a, b]) =>
+        if let some n := litN? b then if isIn a && n > 0 && n < 32 then out := out.insert a (min n (out.getD a 1000))
+      | _ => pure ()
+      todo := todo ++ e.getAppArgs
+    | .lam _ _ b _ | .forallE _ _ b _ => todo := todo.push b
+    | _ => pure ()
+  return if prod then out else {}
+
+mutual
 /-- Normal form of a number, with the proof of `↑e = p`. -/
 partial def fnf (e : Expr) : FM (Poly × Expr) := do
   let e := e.consumeMData
@@ -383,6 +440,20 @@ where
     | .ok r => return litN? r
     | .error _ => return none
   atom (e : Expr) : FM (Poly × Expr) := do
+    if let some k := (← get).cuts[e]? then
+      if let some (n, hn) ← (← get).upper e then
+        let kN := mkNatLit (2 ^ k)
+        let one (x : Expr) (hi : Nat) (h : Expr) : FM Nat := do
+          let c := castE x
+          newAtom { e := c, lo := 0, hi := some (hi : Int), hlo := mkExpectedPropHint (mkApp (mkConst ``Int.natCast_nonneg) x) (← iLe (iLit 0) c),
+                    hhi := mkExpectedPropHint (← mkAppM ``cast_le #[mkExpectedPropHint h (← mkAppM ``LE.le #[x, mkNatLit hi])]) (← iLe c (iLit hi)), floor := none }
+        let hi := 2 ^ k - 1
+        let i ← one (← mkAppM ``HMod.hMod #[e, kN]) hi (mkApp4 (mkConst ``mod_hi) e kN (mkNatLit hi) tR)
+        let q := n / 2 ^ k
+        let j ← one (← mkAppM ``HDiv.hDiv #[e, kN]) q (mkAppN (mkConst ``div_hi) #[e, kN, mkNatLit n, mkNatLit q, hn, tR])
+        let kI := iLit (2 ^ k : Nat)
+        let h := mkApp4 (mkConst ``nat_halves) e kN kI (mkExpectedPropHint (← mkEqRefl kI) (← mkEq (castE kN) kI))
+        return (#[(1, #[i]), (((2 ^ k : Nat) : Int), #[j])], h)
     let c := castE e
     let zero := mkExpectedPropHint (mkApp (mkConst ``Int.natCast_nonneg) e) (← iLe (iLit 0) c)
     let (hi, h) ← match ← (← get).upper e with
@@ -444,15 +515,15 @@ where
       let h0 := mkExpectedPropHint (← mkAppM ``Nat.shiftLeft_eq #[a, b]) (← mkEq e e')
       return (p, ← mkEqTrans (← mkCongrArg (mkApp2 (mkConst ``Nat.cast [0]) intTy (mkConst ``instNatCastInt)) h0) h)
     | (``ite, #[_, c, inst, a, b]) =>
-      let some (x, y, hc) ← (try cmp? c catch _ => pure none) | return ← atom e
+      let some (x, y, hc) ← (try cmp? c catch _ => pure none) | return ← choice e c inst a b
       let (p, h1) ← fnf a; let (q, h2) ← fnf b
       let D := y.pAdd (x.pSmul (-1))
-      let some (lo, hi) ← interval D | return ← atom e
-      let some k := [16, 32, 64, 128].find? fun k => -(2 ^ k : Int) ≤ lo && hi < 2 ^ k | return ← atom e
+      let some (lo, hi) ← interval D | return ← choice e c inst a b
+      let some k := [16, 32, 64, 128].find? fun k => -(2 ^ k : Int) ≤ lo && hi < 2 ^ k | return ← choice e c inst a b
       let kE := iLit (2 ^ k)
       let (d, hq) ← divP D (2 ^ k)
       let diff := p.pAdd (q.pSmul (-1))
-      if diff.pConst?.isNone && d.pConst?.isNone then return ← atom e
+      if diff.pConst?.isNone && d.pConst?.isNone then return ← choice e c inst a b
       let r := q.pAdd (diff.pMul (d.pAdd (Poly.const 1)))
       let l1 ← linear (mons [x, y]) (fun mk => do iLe (iLit (-(2 ^ k))) (iSub (y.pExprWith mk) (x.pExprWith mk))) true
       let l2 ← linear (mons [x, y]) (fun mk => do mkAppM ``LT.lt #[iSub (y.pExprWith mk) (x.pExprWith mk), kE]) true
@@ -463,6 +534,21 @@ where
       return (r, mkAppN (mkConst ``le_num) #[c, inst, a, b, ← polyE x, ← polyE y, ← polyE p, ← polyE q, kE, ← polyE D, ← polyE d, ← polyE r, h1, h2, hc,
         ← mkDecideProof (← mkAppM ``LT.lt #[iLit 0, kE]), l1, l2, hD, hq, h])
     | _ => atom e
+  /-- A number chosen by a condition that is not turned into arithmetic. -/
+  choice (e c inst a b : Expr) : FM (Poly × Expr) := do
+    let (p, h1) ← fnf a; let (q, h2) ← fnf b
+    let (c', hc) ← fnfProp c
+    let some (l1, u1) ← interval p | atom e
+    let some (l2, u2) ← interval q | atom e
+    let l := min l1 l2; let u := max u1 u2
+    let pe ← polyE p; let qe ← polyE q
+    let inst' ← synthInstance (mkApp (mkConst ``Decidable) c')
+    let x := mkApp5 (mkConst ``ite [1]) intTy c' inst' pe qe
+    let _ := inst
+    let bd (r : Poly) (lo : Bool) := linear (mons [r]) (fun mk => if lo then iLe (iLit l) (r.pExprWith mk) else iLe (r.pExprWith mk) (iLit u)) true
+    let i ← newAtom { e := x, lo := l, hi := some u, hlo := ← mkAppOptM ``ite_lo #[some c', some inst', none, none, none, some (← bd p true), some (← bd q true)],
+                      hhi := ← mkAppOptM ``ite_hi #[some c', some inst', none, none, none, some (← bd p false), some (← bd q false)], floor := none }
+    return (#[(1, #[i])], mkAppN (mkConst ``ite_cast) #[c, c', inst, inst', a, b, pe, qe, hc, h1, h2])
   ring (ty : Expr) : MetaM Expr := do
     let m ← mkFreshExprMVar ty
     let (gs, _) ← Lean.Elab.runTactic m.mvarId! (← `(tactic| grind))
@@ -522,6 +608,8 @@ partial def fnfProp (p : Expr) : FM (Expr × Expr) := do
   | (``LT.lt, #[.const ``Nat _, _, a, b]) => cmpN ``nat_lt_int a b
   | (``Eq, #[.const ``Nat _, a, b]) => cmpN ``nat_eq_int a b
   | _ => return (p, ← mkEqRefl p)
+
+end
 
 /-- `fnfProp` that keeps the statement when some number has no normal form. -/
 def fnfTry (p : Expr) : FM (Expr × Expr) := do
