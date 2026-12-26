@@ -18,8 +18,17 @@ SECONDS = min(LIMIT_S, int(os.environ.get('PROVE_SECONDS', LIMIT_S)))  # a quick
 def one(job):
     profile, fid = job
     mod = f'Cohort.{profile.capitalize()}.{fid}'
-    row, out, f = prove(work() / 'proofs', mod, None, f'Cohort.Contracts.{profile}_{fid}', f'{fid}.contract',
-                        [os.environ.get('PROVE_LIB', ROOT / '.lake/build/lib/lean'), GEN], SECONDS)
+    args = work() / 'proofs', mod, f'Cohort.Contracts.{profile}_{fid}', f'{fid}.contract', [os.environ.get('PROVE_LIB', ROOT / '.lake/build/lib/lean'), GEN]
+    given = json.loads((ROOT / 'bench/counterexamples.json').read_text()).get(fid)
+    if given:  # the negation is the claim to check
+        row, out, f = prove(*args, LIMIT_S, refute=f"{given['scalars']} {given['regions']}")
+        row['input'] = 'given'
+    else:
+        row, out, f = prove(*args, SECONDS)
+        if row['label'] == 'inconclusive':
+            row2, out2, f2 = prove(*args, 30, refute='')
+            if row2['label'] == 'contradicted':
+                row, out, f = dict(row2, input='found'), out2, f2
     f.with_suffix('.out').write_text(out)
     return profile, fid, row
 
@@ -36,7 +45,7 @@ def main():
     total = {}
     for p, rs in res.items():
         n = collections.Counter(r['label'] for r in rs.values())
-        total[p] = {'functions': len(functions()), 'measure4_unconditional': n['unconditional'], 'labels': dict(n),
+        total[p] = {'functions': len(functions()), 'measure4_unconditional': n['unconditional'], 'contradicted': n['contradicted'], 'labels': dict(n),
                     'measure6_samples_accepted': 200 * n['unconditional'], 'samples': 200 * len(functions()),
                     'causes': dict(collections.Counter(r['cause'] for r in rs.values() if 'cause' in r).most_common())}
         print(p, json.dumps(total[p]))

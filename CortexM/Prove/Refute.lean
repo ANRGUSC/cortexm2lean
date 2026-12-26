@@ -31,7 +31,7 @@ theorem refute {img : Image} {g : Signature} {c : Contract} (i : In) (l : Layout
   · cases hb
 
 def ofNat64 (n : Nat) : BitVec 64 := BitVec.ofNat 64 n
-def zeros (n : Nat) : List Byte := List.replicate n 0
+def ofBytes (l : List Nat) : List Byte := l.map (BitVec.ofNat 8)
 
 /-- Addresses for the regions of an input, far from the image. -/
 def plainLayout (g : Signature) (i : In) : Layout where
@@ -39,32 +39,48 @@ def plainLayout (g : Signature) (i : In) : Layout where
   sp := BitVec.ofNat 32 (0x50000000 + (g.stack + 7) / 8 * 8)
   ret := 0x60000000#32
 
+/-- At most about 300 elements, spread over the list. -/
+def thin {α} (l : List α) : List α :=
+  let k := l.length / 300 + 1
+  (l.zipIdx.filter fun x => x.2 % k == 0).map (·.1)
+
 /-- Inputs at the edges of the types, few enough to run all. -/
 def edges : List Param → List In
   | [] => [⟨[], []⟩]
   | .int n _ :: ps =>
     let top := 2 ^ (8 * n)
-    (edges ps).flatMap fun i => [0, 1, 2, top / 2 - 1, top / 2, top - 1].map fun v => ⟨BitVec.ofNat 64 v :: i.scalars, i.regions⟩
+    (thin (edges ps)).flatMap fun i => [0, 1, 2, top / 2 - 1, top / 2, top - 1].map fun v => ⟨BitVec.ofNat 64 v :: i.scalars, i.regions⟩
   | .region _ :: ps =>
-    (edges ps).flatMap fun i => [0, 1, 2, 4, 8, 12, 16, 20, 24, 32].map fun n => ⟨i.scalars, List.replicate n 0 :: i.regions⟩
+    (thin (edges ps)).flatMap fun i => [0, 1, 2, 4, 8, 12, 16, 20, 24, 32].map fun n => ⟨i.scalars, List.replicate n 0 :: i.regions⟩
 
-/-- The first edge input that the contract intends and the code gets wrong, with the number of steps. -/
-def findBad (img : Image) (g : Signature) (c : Contract) (steps : Nat) : Option (List Nat × List Nat) :=
+/-- The first edge input that the contract intends and the code gets wrong. -/
+def findBad (img : Image) (g : Signature) (c : Contract) (steps : Nat) : Option (List Nat × List (List Nat)) :=
   ((edges g.params).filter c.pre).findSome? fun i =>
-    if badRun img g c i (plainLayout g i) steps then some (i.scalars.map (·.toNat), i.regions.map (·.length)) else none
+    if badRun img g c i (plainLayout g i) steps then some (i.scalars.map (·.toNat), i.regions.map (·.map (·.toNat))) else none
 
 open Lean Meta Elab Tactic
-unsafe def evalFind (e : Expr) : MetaM (Option (List Nat × List Nat)) := do evalExpr _ (← inferType e) e
-@[implemented_by evalFind] opaque evalFindI (e : Expr) : MetaM (Option (List Nat × List Nat))
+unsafe def evalFind (e : Expr) : MetaM (Option (List Nat × List (List Nat))) := do evalExpr _ (← inferType e) e
+@[implemented_by evalFind] opaque evalFindI (e : Expr) : MetaM (Option (List Nat × List (List Nat)))
+
+/-- `¬ MeetsContract ..` by the run on one input, which the kernel evaluates. -/
+def refuteBy (vs : List Nat) (rs : List (List Nat)) (steps : Nat) : TacticM Unit := do
+  let_expr Not p := ← instantiateMVars (← (← getMainGoal).getType) | throwError "not a refutation"
+  let_expr MeetsContract _ sig _ := p | throwError "not a MeetsContract goal"
+  let sg ← Term.exprToSyntax sig
+  evalTactic (← `(tactic| exact refute (⟨List.map ofNat64 $(quote vs), List.map ofBytes $(quote rs)⟩ : In)
+    (plainLayout $sg ⟨List.map ofNat64 $(quote vs), List.map ofBytes $(quote rs)⟩) $(quote steps) (by decide +kernel) (by decide +kernel) (by decide +kernel)))
 
 /-- Proof of `¬ MeetsContract ..` by an input at the edge of the types, if there is one. -/
 elab "refute_contract" : tactic => do
-  let g ← getMainGoal
-  let_expr Not p := ← instantiateMVars (← g.getType) | throwError "not a refutation"
+  let_expr Not p := ← instantiateMVars (← (← getMainGoal).getType) | throwError "not a refutation"
   let_expr MeetsContract img sig c := p | throwError "not a MeetsContract goal"
   let some (vs, rs) ← evalFindI (← mkAppM ``findBad #[img, sig, c, mkNatLit 2000]) | throwError "no counterexample at the edges of the types"
-  let vsS := Syntax.mkApp (mkIdent ``List.map) #[mkIdent ``ofNat64, quote vs]
-  let rsS := Syntax.mkApp (mkIdent ``List.map) #[mkIdent ``zeros, quote rs]
-  let sg ← Term.exprToSyntax sig
-  evalTactic (← `(tactic| exact refute (⟨$vsS, $rsS⟩ : In) (plainLayout $sg ⟨$vsS, $rsS⟩) 2000 (by decide +kernel) (by decide +kernel) (by decide +kernel)))
+  refuteBy vs rs 2000
+
+/-- Proof of `¬ MeetsContract ..` by a given input: scalars, then the bytes of each region. -/
+elab "refute_contract_with " vs:term:max rs:term:max : tactic => do
+  let e ← Term.elabTermEnsuringType (← `(some (($vs : List Nat), ($rs : List (List Nat))))) (← mkAppM ``Option #[← mkAppM ``Prod #[← mkAppM ``List #[mkConst ``Nat], ← mkAppM ``List #[← mkAppM ``List #[mkConst ``Nat]]]])
+  Term.synthesizeSyntheticMVarsNoPostponing
+  let some (vs, rs) ← evalFindI (← instantiateMVars e) | throwError "input"
+  refuteBy vs rs 100000
 end CortexM.Prove

@@ -18,7 +18,7 @@ def signature(sig, stack=8192):
     return f"\ndef signature : Signature where\n  params := [{', '.join(ps)}]\n  result := {res}\n  stack := {stack}\n"
 
 
-def theorem(mod, contract_mod, contract):
+def theorem(mod, contract_mod, contract, name='meets', claim='', tactic='prove_contract'):
     return f"""import CortexM.Prove
 import {mod}
 import {contract_mod}
@@ -28,10 +28,10 @@ open CortexM.Machine
 
 set_option maxHeartbeats 0 in
 set_option maxRecDepth 100000 in
-theorem meets : MeetsContract image signature {contract} := by prove_contract
+theorem {name} : {claim}MeetsContract image signature {contract} := by {tactic}
 
 end {mod}
-#print axioms {mod}.meets
+#print axioms {mod}.{name}
 """
 
 
@@ -69,17 +69,19 @@ def cause(out):
     return e[:120]
 
 
-def prove(out_dir, mod, text, contract_mod, contract, path, seconds=LIMIT_S):
-    """Write the theorem file for module `mod` (already compiled) and check it."""
-    f = pathlib.Path(out_dir) / (mod.replace('.', '/') + '_meets.lean')
+def prove(out_dir, mod, contract_mod, contract, path, seconds=LIMIT_S, refute=None):
+    """Write the theorem file for module `mod` (already compiled) and check it. With `refute` it is the negation: '' looks
+    for an input at the edges of the types, 'scalars regions' (Lean lists) gives one."""
+    f = pathlib.Path(out_dir) / (mod.replace('.', '/') + ('_meets.lean' if refute is None else '_fails.lean'))
     f.parent.mkdir(parents=True, exist_ok=True)
-    f.write_text(theorem(mod, contract_mod, contract))
+    f.write_text(theorem(mod, contract_mod, contract) if refute is None else theorem(
+        mod, contract_mod, contract, 'fails', '¬ ', f'refute_contract_with {refute}' if refute else 'refute_contract'))
     out, secs, peak, why = lean([f], path, seconds)
     row = {'seconds': secs, 'peak_mb': peak}
     ax = re.search(r"depends on axioms: \[([^\]]*)\]", out)
     axioms = [a.strip() for a in ax.group(1).split(',')] if ax else []
     if why is None and (ax or 'does not depend on any axioms' in out) and set(axioms) <= AXIOMS:
-        row.update(label='unconditional', axioms=axioms)
+        row.update(label='unconditional' if refute is None else 'contradicted', axioms=axioms)
     else:
         row.update(label='inconclusive', cause=why if why in ('time limit', 'memory limit') else cause(out))
     return row, out, f
