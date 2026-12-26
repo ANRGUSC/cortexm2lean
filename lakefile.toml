@@ -4,3 +4,7 @@ defaultTargets = ["CortexM"]
 
 [[lean_lib]]
 name = "CortexM"
+
+[[lean_exe]]
+name = "thumb"
+root = "ThumbMain"
