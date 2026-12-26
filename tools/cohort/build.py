@@ -1,17 +1,21 @@
 #!/usr/bin/env python3
 """Build the cohort functions as static linked Thumb images: build.py [ID ...]
 Compiler flags are those of the frozen kit (kit/check.py). Writes ELFs to the work folder and the manifest (bench/manifest.json for the development side)."""
-import json, os, pathlib, re, subprocess as sp, sys
+import json, os, pathlib, re, subprocess as sp, sys, traceback
 from common import *
 
 CLANG = os.environ.get('CLANG', '/usr/bin/clang')
 LLD = os.environ.get('LLD', '/usr/bin/ld.lld')
 
 
+class Failed(Exception):
+    """The first argument is a general cause for the manifest, the second the messages for the private log."""
+
+
 def run(cmd, **kw):
     r = sp.run([str(c) for c in cmd], capture_output=True, text=True, **kw)
     if r.returncode:
-        raise RuntimeError(f"{pathlib.Path(str(cmd[0])).name}: " + (r.stderr.strip() or r.stdout.strip())[-1500:])
+        raise Failed(f'{pathlib.Path(str(cmd[0])).name} fails', r.stderr + r.stdout)
     return r.stdout
 
 
@@ -53,12 +57,19 @@ def build(f, profile):
     r = sp.run([str(x) for x in link], capture_output=True, text=True)
     absent = sorted(set(re.findall(r'undefined symbol: (\S+)', r.stderr)))
     if r.returncode and not absent:
-        raise RuntimeError('ld.lld: ' + r.stderr[-1500:])
+        raise Failed('ld.lld fails', r.stderr)
     if absent:  # operating system calls of functions that the entry may never reach
         run([*link, *[f'--defsym={x}={ABSENT:#x}' for x in absent]])
     return {'lang': f['lang'], 'project': f['project'], 'source_sha256': f['source_sha256'], 'shim_sha256': sha(shim),
             'contract_sha256': sha(d / 'Contract.lean'), 'samples_sha256': sha(cohort() / 'samples' / f'{fid}.bin'),
             'flags': shown, 'elf_sha256': sha(elf), 'elf_bytes': elf.stat().st_size, 'absent_symbols': absent}
+
+
+def public(man):
+    """The manifest of a side that is not public: ids, hashes, sizes and general causes, without names of projects, symbols or macros."""
+    row = lambda r: {**{k: v for k, v in r.items() if k not in ('project', 'flags', 'absent_symbols')},
+                     **({'absent_symbols': len(r['absent_symbols'])} if 'absent_symbols' in r else {})}
+    return {**{k: v for k, v in man.items() if k != 'projects'}, 'images': {p: {f: row(r) for f, r in rs.items()} for p, rs in man['images'].items()}}
 
 
 def main():
@@ -77,13 +88,21 @@ def main():
                 continue
             try:
                 man['images'][p][f['id']] = build(f, p)
-            except RuntimeError as e:
+            except Exception as e:
                 bad += 1
-                man['images'][p][f['id']] = {'error': str(e).split('\n')[0]}
-                print(p, f['id'], 'FAILED', e)
+                why = e.args[0] if isinstance(e, Failed) else f'the build script failed ({type(e).__name__})'
+                man['images'][p][f['id']] = {'error': why}
+                log = work() / p / f['id'] / 'build.log'
+                log.parent.mkdir(parents=True, exist_ok=True)
+                log.write_text(traceback.format_exc())
+                (log.parent / 'image.elf').unlink(missing_ok=True)
+                print(p, f['id'], 'FAILED:', why, f'(messages in {log})')
     for p in PROFILES:
         print(p, sum('elf_sha256' in x for x in man['images'][p].values()), 'of', len(man['images'][p]), 'built')
     if not ids or not manifest().exists():
+        if side() != 'dev':  # the full one stays private
+            (work() / f'manifest-{side()}-full.json').write_text(json.dumps(man, indent=1, sort_keys=True) + '\n')
+            man = public(man)
         manifest().write_text(json.dumps(man, indent=1, sort_keys=True) + '\n')
     sys.exit(bool(bad))
 
