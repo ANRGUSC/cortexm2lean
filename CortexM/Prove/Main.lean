@@ -1,5 +1,6 @@
 import CortexM.Prove.Drive
 import CortexM.Prove.Lists
+import CortexM.Prove.TruthTac
 /-! The tactic `prove_contract` for goals `MeetsContract image signature contract`. -/
 namespace CortexM.Prove
 open CortexM.Machine CC2Lean
@@ -238,7 +239,10 @@ def splitFor (g : MVarId) (wt : Want) : X (Option (Array MVarId)) := g.withConte
             let p ← mkEq x lit
             let (d, _) ← g.withContext ((decideP p).run #[])
             match d with
-            | .no _ => continue
+            | .no hp =>
+              let (_, g') ← (← g.assert `hne (mkNot p) (← g.withContext (mkAppM ``of_eq_false #[hp]))).intro1P
+              g := g'
+              continue
             | _ => pure ()
             let (s1, s2) ← g.byCases p `h
             if let some a ← absorb s1.mvarId s1.fvarId then out := out.push a
@@ -516,6 +520,9 @@ partial def solveValue (g : MVarId) (depth : Nat := 0) : X Unit := do
     if let some c := findIte ty then
       if !c.hasLooseBVars && !c.hasExprMVar && !ty.isAppOf ``And then
         let viaFact (g : MVarId) (h : Expr) : X (Option MVarId) := g.withContext do
+          -- as a rule for the condition itself: an equation `x = f x` would loop
+          let hT ← instantiateMVars (← inferType h)
+          let h ← if hT.isAppOf ``Eq && hT == c then mkEqTrue h else pure h
           let ts ← ({} : SimpTheorems).add (.stx `h .missing) #[] h
           let cx ← Simp.mkContext (config := { failIfUnchanged := false }) (simpTheorems := #[ts]) (congrTheorems := ← getSimpCongrTheorems)
           let (g?, _) ← simpTarget g cx #[(← Simp.getSimprocs)]
@@ -555,6 +562,7 @@ partial def solveValue (g : MVarId) (depth : Nat := 0) : X Unit := do
       let gs ← script g' (← `(tactic| simp -failIfUnchanged [bytes, le, -List.getD_eq_getElem?_getD, -BitVec.toNat_setWidth, -BitVec.toNat_append, cm_val, extApp, setApp, shrApp]))
       for g in gs do solveValue g (depth + 1)
       return
+    if ← truth g then return
     let p ← (match ty.eq? with
       | some (α, a, b) => do
         let α ← whnfR α
@@ -601,7 +609,9 @@ partial def solveValue (g : MVarId) (depth : Nat := 0) : X Unit := do
         if !c.hasLooseBVars then
           let (s1, s2) ← g.byCases c `h
           for s in #[s1, s2] do
-            let hS ← s.mvarId.withContext <| pure (mkFVar s.fvarId)
+            let hS ← s.mvarId.withContext do
+              let h := mkFVar s.fvarId
+              if (← instantiateMVars (← inferType h)).isAppOf ``Eq then mkEqTrue h else pure h
             let r ← s.mvarId.withContext do
               let ts ← ({} : SimpTheorems).add (.fvar s.fvarId) #[] hS
               let cx ← read
@@ -615,6 +625,47 @@ partial def solveValue (g : MVarId) (depth : Nat := 0) : X Unit := do
         return
     throwError "not solved: {← ppGoal g}"
 where
+  /-- By the truth table, for goals about few input bits. -/
+  truth (g : MVarId) : X Bool := g.withContext do
+    let ty ← instantiateMVars (← g.getType)
+    let mut hyps := #[]
+    let mut small : Std.HashMap Expr Nat := {}
+    for d in ← getLCtx do
+      if d.isImplementationDetail then continue
+      let t ← instantiateMVars d.type
+      unless ← isProp t do continue
+      if t.isAppOf ``Env.Ok || t.isForall && !t.isArrow then continue
+      hyps := hyps.push d.toExpr
+      -- bounds that the facts state
+      let bound? : Option (Expr × Nat) := match t.getAppFnArgs with
+        | (``LT.lt, #[_, _, a, b]) => (numLit? b).map (a, · - 1)
+        | (``LE.le, #[_, _, a, b]) => (numLit? b).map (a, ·)
+        | _ => none
+      if let some (a, n) := bound? then
+        let x := if a.isAppOfArity ``BitVec.toNat 2 then a.appArg! else a
+        let k := if n == 0 then 1 else n.log2 + 1
+        small := small.insert x (min k (small.getD x 1000))
+    let ctx ← read
+    let s ← get
+    let narrow (e : Expr) : MetaM (Option (Nat × Expr)) := do
+      let some k := small[e.appArg!]? | return none
+      let ((some h, _), _) ← (((omegaProve (← mkAppM ``LT.lt #[e, mkNatLit (2 ^ k)])).run #[]).run ctx).run s | return none
+      return some (k, ← mkExpectedTypeHint h (← mkAppM ``LT.lt #[e, ← mkAppM ``HPow.hPow #[mkNatLit 2, mkNatLit k]]))
+    let h? ← truthProve ty hyps narrow
+    let h? ← if h?.isSome then pure h? else do
+      -- a few bits too many
+      let xs ← smallVars ty
+      let ws ← xs.mapM fun x => do return ((← whnfR (← inferType x)).getAppArgs[0]!.nat?).getD 1000
+      let n := ws.foldl (· + ·) 0
+      if n ≤ 20 || n > 22 then return false
+      let some (x, w) := (xs.zip ws).foldl (init := none) fun (m : Option (Expr × Nat)) p => if (m.map (·.2)).getD 0 < p.2 then some p else m | return false
+      let _ := w
+      truthSplit ty x (n - 18)
+    let some h := h? | return false
+    let h ← mkAuxTheorem ty h (zetaDelta := true)
+    g.assign h
+    return true
+  numLit? (e : Expr) : Option Nat := e.nat? <|> e.rawNatLit? <|> wordLit? e
   /-- Equal bit by bit, for goals with bit operations only. -/
   bitwise (g : MVarId) : X Bool := g.withContext do
     let ty ← instantiateMVars (← g.getType)
