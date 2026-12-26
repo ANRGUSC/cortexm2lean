@@ -1,6 +1,6 @@
 name = "cortexm2lean"
 version = "0.1.0"
-defaultTargets = ["CortexM", "CC2Lean"]
+defaultTargets = ["CortexM", "CC2Lean", "Stm32"]
 
 [[lean_lib]]
 name = "CortexM"
@@ -16,3 +16,15 @@ root = "ThumbMain"
 name = "replay"
 root = "ReplayMain"
 supportInterpreter = true
+
+# Whole programs proved from reset
+[[lean_lib]]
+name = "Stm32"
+srcDir = "examples/stm32"
+roots = ["blinky", "systick"]
+globs = ["blinky.+", "systick.+"]
+
+# The two programs in the model, for the comparison with emulators
+[[lean_exe]]
+name = "board"
+root = "BoardMain"
