@@ -186,7 +186,7 @@ def decide(out_dir, mod, contract_mod, contract, path, seconds=LIMIT_S, call=Non
     if given:
         row, out, f = prove(*args, seconds, refute=given)
         return dict(row, input='given'), out, f
-    keep = min(35, seconds // 5)  # for the witness or the search for a counterexample
+    keep = min(15, seconds // 5)  # for the witness or the search for a counterexample
     row, out, f = prove(*args, seconds - keep)
     left = seconds - row['seconds']
     if row['label'] == 'unconditional':

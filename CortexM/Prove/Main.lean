@@ -754,7 +754,15 @@ def prepare (g : MVarId) : X (Option MVarId) := g.withContext do
           if a.nat?.isNone || b.nat?.isNone then
             if let some h := (← (omegaProve (leE a b)).run #[]).1 then eqs := eqs.push (← mkAppM ``Nat.max_eq_right #[h])
             else if let some h := (← (omegaProve (leE b a)).run #[]).1 then eqs := eqs.push (← mkAppM ``Nat.max_eq_left #[h])
-        | (``List.getD, #[_, _, i, _]) =>
+        | (``List.getD, #[_, l, i, _]) =>
+          if let some k := natLit? i then
+            -- an element of an explicit list
+            let mut l := l
+            for _ in [0:k] do if l.isAppOfArity ``List.cons 3 then l := l.appArg!
+            if l.isAppOfArity ``List.cons 3 && k < 200 then
+              let x := l.appFn!.appArg!
+              if l != e.getAppArgs[1]! || k == 0 then
+                eqs := eqs.push (← mkExpectedTypeHint (← mkEqRefl x) (← mkEq e x)); continue
           unless elems.contains e do elems := elems.push e
           if (natLit? i).isNone && !idx.contains i then
             idx := idx.insert i
@@ -890,6 +898,10 @@ partial def solveValue (g : MVarId) (depth : Nat := 0) : X Unit := do
     if !ty.hasFVar then
       if let some h ← observing? (m := MetaM) (decideChecked ty) then g.assign h; return
     cmLog fun _ => return s!"open: {← ppGoal g}"
+    if depth > 0 then
+      if let some h := (← refuteFacts.run #[]).1 then
+        g.assign (← mkFalseElim (← g.getType) h)
+        return
     -- enumeration
     let mut xs ← smallVars ty
     if xs.isEmpty then
@@ -941,6 +953,15 @@ partial def solveValue (g : MVarId) (depth : Nat := 0) : X Unit := do
     if let some h := (← refuteFacts.run #[]).1 then
       g.assign (← mkFalseElim (← g.getType) h)
       return
+    -- an inequation of two words that are equal bit by bit
+    if ty.isConstOf ``False then
+      for d in (← getLCtx).decls.toList.reduceOption.reverse.take 4 do
+        let some q := (← instantiateMVars d.type).not? | continue
+        unless q.isAppOfArity ``Eq 3 do continue
+        let m ← mkFreshExprSyntheticOpaqueMVar q
+        if ← bitwise m.mvarId! then
+          g.assign (mkApp d.toExpr m)
+          return
     throwError "not solved: {← ppGoal g}"
 where
   /-- By the truth table, for goals about few input bits. -/

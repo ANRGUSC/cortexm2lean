@@ -1389,7 +1389,13 @@ def exProof (hE : Expr) (w : WPv) (i : Instr) (len : Nat) : Y Expr := do
       let (v, hv) ← match s.offN with
         | some o =>
           let (v, h) ← absEq (m := X) (valuesOf w.r w.f w.C) (mkApp3 (mkConst ``Mm.load) (toExpr sz) s.off s.c) fun sub _ => do
-            let some v ← loadAt (toExpr sz) o (sub s.c) | throwError "load"
+            let some v ← loadAt (toExpr sz) o (sub s.c) | do
+              -- a store at an offset that is not known
+              let mut c := s.c
+              while c.isAppOfArity ``Mm.wr 4 do
+                if (natLit? c.getAppArgs[0]!).isNone then want (.vars (← smallVars c.getAppArgs[0]!)) m!"load over a store at {c.getAppArgs[0]!}"
+                c := c.appArg!
+              throwError "load"
             return (v, ← mkEqRefl v)
           pure (v, h)
         | none => symLoad s.c (toExpr sz) s.off
