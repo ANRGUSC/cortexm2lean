@@ -1,4 +1,5 @@
 import CortexM.Prove.Exec
+import CortexM.Prove.Floor
 /-! The main loop of the symbolic executor. -/
 namespace CortexM.Prove
 open Lean Meta Elab Tactic CortexM.Machine
@@ -38,6 +39,9 @@ theorem toNat_add_flip {w : Nat} (x y : BitVec w) : (x + y).toNat = (y.toNat + x
 
 theorem bytes_length' (n v : Nat) : (CC2Lean.bytes n v).length = n := by
   induction n generalizing v <;> simp_all [CC2Lean.bytes]
+
+theorem toNat_decide' (p : Prop) [Decidable p] : (decide p).toNat = if p then 1 else 0 := by
+  by_cases h : p <;> simp [h]
 
 theorem toNat_ofBool_decide (p : Prop) [Decidable p] : (BitVec.ofBool (decide p)).toNat = if p then 1 else 0 := by
   by_cases h : p <;> simp [h]
@@ -103,7 +107,7 @@ def natSimp : MetaM (Simp.Context × Simp.SimprocsArray) := do
   let mut t ← ext.getTheorems
   t ← t.addConst ``BitVec.msb_eq_decide
   for n in #[``BitVec.slt, ``BitVec.sle] do t ← t.addDeclToUnfold n
-  for n in #[``List.length_map, ``List.length_range, ``List.length_reverse, ``List.length_take, ``List.length_drop, ``bytes_length', ``List.length_append, ``List.length_replicate, ``List.length_cons, ``List.length_nil, ``toNat_add_flip, ``toNat_ofBool_decide, ``List.getD_cons_zero, ``List.getD_cons_succ, ``true_or, ``or_true, ``true_and, ``and_true, ``false_or, ``or_false, ``not_true_eq_false, ``not_false_eq_true, ``decide_eq_true_eq, ``decide_eq_false_iff_not, ``toNat_ite, ``toNat_app, ``toNat_ror, ``toNat_pair', ``toNat_up', ``BitVec.extractLsb'_toNat, ``BitVec.toInt_eq_toNat_cond] do t ← t.addConst n (prio := 2000)
+  for n in #[``List.length_map, ``List.length_range, ``List.length_reverse, ``List.length_take, ``List.length_drop, ``bytes_length', ``List.length_append, ``List.length_replicate, ``List.length_cons, ``List.length_nil, ``toNat_add_flip, ``toNat_ofBool_decide, ``toNat_decide', ``List.getD_cons_zero, ``List.getD_cons_succ, ``true_or, ``or_true, ``true_and, ``and_true, ``false_or, ``or_false, ``not_true_eq_false, ``not_false_eq_true, ``decide_eq_true_eq, ``decide_eq_false_iff_not, ``toNat_ite, ``toNat_app, ``toNat_ror, ``toNat_pair', ``toNat_up', ``BitVec.extractLsb'_toNat, ``BitVec.toInt_eq_toNat_cond] do t ← t.addConst n (prio := 2000)
   for n in #[``Size.bytes, ``Nat.mod_eq_of_lt] do
     if n == ``Size.bytes then t ← t.addDeclToUnfold n
   let ctx ← Simp.mkContext (config := { failIfUnchanged := false }) (simpTheorems := #[t]) (congrTheorems := ← getSimpCongrTheorems)
@@ -305,6 +309,7 @@ def omegaProve (p : Expr) : Y (Option Expr) := do
   let fs0 := fs ++ (← mulFacts p)
   let t0 ← IO.monoMsNow
   let r ← (do
+    if let some r ← normal fs0 p then return some r
     if let some r ← core fs0 p then return some r
     let mut fs := fs0
     let n0 := fs.length
@@ -355,9 +360,43 @@ def omegaProve (p : Expr) : Y (Option Expr) := do
         break
     core fs p : MetaM _)
   let t1 ← IO.monoMsNow
-  if t1 - t0 > 300 then if (← IO.getEnv "CMT").isSome then IO.eprintln s!"omega {t1 - t0} ms {← ppExpr p}"
+  if t1 - t0 > 300 then cmLog fun _ => return s!"omega {t1 - t0} ms {← ppExpr p}"
   return r
 where
+  /-- As `core`, with all numbers in the normal form of `Floor.lean`. For goals with products, quotients and carries. -/
+  normal (fs : List Expr) (p : Expr) : MetaM (Option Expr) := do
+    let (c, procs) ← natSimp
+    let (q, _) ← simp p c procs
+    let tys ← fs.mapM fun f => do instantiateMVars (← inferType f)
+    unless hard q.expr || tys.any hard do return none
+    cmLog fun _ => return s!"fnf of: {← ppExpr q.expr}"
+    let act : FM (Option Expr) := do
+      let (p', h) ← fnfTry q.expr
+      let mut fs' := []
+      for (f, t) in fs.zip tys do
+        if (t.find? fun e => e.isAppOf ``HDiv.hDiv || e.isAppOf ``HMod.hMod || e.isAppOf ``ite).isSome then
+          let (t', h) ← fnfTry t
+          let f' ← if t' == t then pure f else mkEqMP h f
+          fs' := mkExpectedPropHint f' t' :: fs'
+        else fs' := f :: fs'
+      cmLog fun _ => return s!"fnf goal: {← ppExpr p'}"
+      let some r ← core fs' p' | return none
+      let r ← mkEqMPR h r
+      match q.proof? with
+      | some e => return some (mkApp4 (mkConst ``Eq.mpr [0]) p q.expr e r)
+      | none => return some r
+    try act.run' { upper := fun e => upper e } catch ex => do
+      cmLog fun _ => return s!"fnf: {← ex.toMessageData.toString}"
+      return none
+  /-- Whether the normal form may help. -/
+  hard (e : Expr) : Bool := (e.find? fun t =>
+    match t.getAppFnArgs with
+    | (``HMul.hMul, #[.const ``Nat _, _, _, _, a, b]) =>
+      match a.nat?, b.nat? with
+      | none, none => true
+      | some k, _ | _, some k => k > 65536 && 2 ^ k.log2 != k
+    | (``ite, #[.const ``Nat _, c, _, _, _]) => (c.find? fun x => x.nat? == some 4294967296).isSome
+    | _ => false).isSome
   /-- As `core`, where the terms `ts` are unknown numbers. -/
   hidden (ts : List Expr) (fs : List Expr) (p : Expr) : MetaM (Option Expr) := do
     let (c, procs) ← natSimp

@@ -389,7 +389,7 @@ def trimL (l : List Nat) : List Nat := (l.reverse.dropWhile (· == 0)).reverse
 partial def truthProve (P : Expr) (hyps : Array Expr) (narrow : Expr → MetaM (Option (Nat × Expr)) := fun _ => return none) (maxBits : Nat := 20) :
     MetaM (Option Expr) := do
   try core P hyps narrow maxBits catch ex => do
-    if (← IO.getEnv "CMTT").isSome then IO.eprintln s!"tt: {← ex.toMessageData.toString}"
+    cmLog fun _ => return s!"tt: {← ex.toMessageData.toString}"
     return none
 where
  core (P : Expr) (hyps : Array Expr) (narrow : Expr → MetaM (Option (Nat × Expr))) (maxBits : Nat) : MetaM (Option Expr) := do
@@ -403,11 +403,11 @@ where
       try hs := hs.push (← rProp (← instantiateMVars (← inferType h)), h) catch _ => set saved
     return (g, hs)
   let r ← try some <$> act.run { narrow, limit := maxBits, prove := fun p => if maxBits ≤ 16 then return none else truthProve p #[] narrow 16 } catch ex => do
-    if trace then IO.eprintln s!"tt: {← ex.toMessageData.toString}"
+    cmLog fun _ => return s!"tt: {← ex.toMessageData.toString}"
     pure none
   let some ((g, hs), st) := r | return none
   let N := st.bits
-  if trace then IO.eprintln s!"tt: bits {N}, nodes {st.nodes.size}, facts {hs.size}"
+  cmLog fun _ => return s!"tt: bits {N}, nodes {st.nodes.size}, facts {hs.size}"
   let M := maskT N
   let mE := mkRawNatLit M
   let nE := mkRawNatLit N
@@ -531,7 +531,7 @@ where
           let i := bad.log2
           let mut s := s!"tt: false for"
           for (at_, o) in st.atoms.zip offs do s := s ++ s!" {← ppExpr at_.e} = {i >>> o % 2 ^ at_.w}"
-          IO.eprintln s
+          let s2 := s; cmLog fun _ => return s2
         return none
       let r := mkAppN (mkConst ``TP.get) #[a, mE, cur.le, p, hM, cur.h, tRfl]
       let r := mkAppN r used.reverse

@@ -4,6 +4,12 @@ import CortexM.Prove.Rules
 import Std.Data.HashMap
 /-! Rewrites for values of registers and conditions, and the simproc for sums. -/
 namespace CortexM.Prove
+
+/-- Debug output, to the file that `CMLOG` names. -/
+def cmLog (s : Unit → Lean.MetaM String) : Lean.MetaM Unit := do
+  if let some f := ← IO.getEnv "CMLOG" then
+    let h ← IO.FS.Handle.mk f .append
+    h.putStrLn (← s ()); h.flush
 open CortexM.Machine
 
 theorem WP.cast {E G r pc f it C Q r' f' C'} (hr : r = r') (hf : f = f') (hC : C = C')

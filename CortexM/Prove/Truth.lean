@@ -643,4 +643,18 @@ theorem all_more {Q : Nat → Prop} {n : Nat} (h : ∀ k, k < n → Q k) (h' : Q
   (Nat.lt_succ_iff_lt_or_eq.1 hk).elim (h k) (fun e => e ▸ h')
 theorem split_high' {w : Nat} (v s : Nat) (hw : w = s + v) {P : BitVec w → Prop}
     (h : ∀ k, k < 2 ^ s → ∀ y : BitVec v, P (hw ▸ (BitVec.ofNat s k ++ y))) (x : BitVec w) : P x := split_high v s hw h x
+
+/-- A stored byte from the word it belongs to. -/
+theorem byte_of_word {v : Word} {M D : Nat} (D' o : Nat) (hD : Nat.beq D (D' * 2 ^ o) = true) (ho : Nat.ble (o + 8) 32 = true)
+    (h : v.toNat = M / D' % 4294967296) : v.extractLsb' o 8 = BitVec.ofNat 8 (M / D) := by
+  rw [Nat.eq_of_beq_eq_true hD]
+  have ho := Nat.le_of_ble_eq_true ho
+  apply BitVec.eq_of_toNat_eq
+  rw [tn_ext, h, BitVec.toNat_ofNat, ← Nat.div_div_eq_div_mul]
+  have e : (4294967296 : Nat) = 2 ^ o * 2 ^ (32 - o) := by rw [← Nat.pow_add, show o + (32 - o) = 32 by omega]
+  rw [e, Nat.mod_mul_right_div_self, Nat.mod_mod_of_dvd]
+  exact Nat.pow_dvd_pow 2 (by omega)
+theorem byte_low (v : Word) : v.setWidth 8 = v.extractLsb' 0 8 := by
+  apply BitVec.eq_of_toNat_eq; rw [tn_ext, BitVec.toNat_setWidth]; simp
+theorem div_one' (n : Nat) : n = n / 1 := (Nat.div_one n).symm
 end CortexM.Prove
