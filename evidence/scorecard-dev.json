@@ -50,9 +50,9 @@
     "D06": {
      "import": true,
      "agree": 200,
-     "label": "inconclusive",
-     "admitted": 0,
-     "cause": "contract goal not solved"
+     "label": "unconditional",
+     "admitted": 200,
+     "cause": ""
     },
     "D07": {
      "import": true,
@@ -78,9 +78,9 @@
     "D10": {
      "import": true,
      "agree": 200,
-     "label": "inconclusive",
-     "admitted": 0,
-     "cause": "time limit"
+     "label": "unconditional",
+     "admitted": 200,
+     "cause": ""
     },
     "D11": {
      "import": true,
@@ -218,9 +218,9 @@
     "D30": {
      "import": true,
      "agree": 200,
-     "label": "inconclusive",
-     "admitted": 0,
-     "cause": "contract goal not solved"
+     "label": "unconditional",
+     "admitted": 200,
+     "cause": ""
     },
     "D31": {
      "import": true,
@@ -358,9 +358,9 @@
     "D50": {
      "import": true,
      "agree": 200,
-     "label": "inconclusive",
-     "admitted": 0,
-     "cause": "contract goal not solved"
+     "label": "unconditional",
+     "admitted": 200,
+     "cause": ""
     }
    },
    "programs": {
@@ -408,24 +408,24 @@
      "percent": 100.0
     },
     "4": {
-     "count": 18,
+     "count": 22,
      "of": 50,
-     "percent": 36.0,
+     "percent": 44.0,
      "labels": {
-      "unconditional": 18,
+      "unconditional": 22,
       "restricted": 0,
       "conditional": 0,
       "contradicted": 2,
       "unsupported": 0,
-      "inconclusive": 30
+      "inconclusive": 26
      },
      "causes": {
-      "time limit": 11,
-      "contract goal not solved": 5,
+      "time limit": 10,
       "memory bound not proved": 5,
       "load from a table at an unknown index": 4,
       "no output": 3,
-      "a proof step failed": 2
+      "a proof step failed": 2,
+      "contract goal not solved": 2
      }
     },
     "5": {
@@ -441,9 +441,9 @@
      }
     },
     "6": {
-     "count": 3600,
+     "count": 4400,
      "of": 10000,
-     "percent": 36.0
+     "percent": 44.0
     }
    },
    "limits": {
@@ -454,7 +454,7 @@
      "seconds": 300
     },
     "measures 2 and 3": null,
-    "measures 4 and 6": "60 seconds or less instead of 300 for 27 of the unproved functions"
+    "measures 4 and 6": "60 seconds or less instead of 300 for 21 of the unproved functions"
    },
    "over_memory_limit": {
     "functions": 2,
@@ -479,9 +479,9 @@
     "D02": {
      "import": true,
      "agree": 200,
-     "label": "inconclusive",
-     "admitted": 0,
-     "cause": "access that could not be placed"
+     "label": "unconditional",
+     "admitted": 200,
+     "cause": ""
     },
     "D03": {
      "import": true,
@@ -507,9 +507,9 @@
     "D06": {
      "import": true,
      "agree": 200,
-     "label": "inconclusive",
-     "admitted": 0,
-     "cause": "contract goal not solved"
+     "label": "unconditional",
+     "admitted": 200,
+     "cause": ""
     },
     "D07": {
      "import": true,
@@ -675,9 +675,9 @@
     "D30": {
      "import": true,
      "agree": 200,
-     "label": "inconclusive",
-     "admitted": 0,
-     "cause": "contract goal not solved"
+     "label": "unconditional",
+     "admitted": 200,
+     "cause": ""
     },
     "D31": {
      "import": true,
@@ -705,7 +705,7 @@
      "agree": 200,
      "label": "inconclusive",
      "admitted": 0,
-     "cause": "a proof step failed"
+     "cause": "time limit"
     },
     "D35": {
      "import": true,
@@ -717,9 +717,9 @@
     "D36": {
      "import": true,
      "agree": 200,
-     "label": "inconclusive",
-     "admitted": 0,
-     "cause": "contract goal not solved"
+     "label": "unconditional",
+     "admitted": 200,
+     "cause": ""
     },
     "D37": {
      "import": true,
@@ -801,9 +801,9 @@
     "D48": {
      "import": true,
      "agree": 200,
-     "label": "inconclusive",
-     "admitted": 0,
-     "cause": "time limit"
+     "label": "unconditional",
+     "admitted": 200,
+     "cause": ""
     },
     "D49": {
      "import": true,
@@ -815,9 +815,9 @@
     "D50": {
      "import": true,
      "agree": 200,
-     "label": "inconclusive",
-     "admitted": 0,
-     "cause": "contract goal not solved"
+     "label": "unconditional",
+     "admitted": 200,
+     "cause": ""
     }
    },
    "programs": {
@@ -865,25 +865,24 @@
      "percent": 100.0
     },
     "4": {
-     "count": 22,
+     "count": 28,
      "of": 50,
-     "percent": 44.0,
+     "percent": 56.0,
      "labels": {
-      "unconditional": 22,
+      "unconditional": 28,
       "restricted": 0,
       "conditional": 0,
       "contradicted": 2,
       "unsupported": 0,
-      "inconclusive": 26
+      "inconclusive": 20
      },
      "causes": {
-      "contract goal not solved": 5,
-      "access that could not be placed": 4,
       "load from a table at an unknown index": 4,
       "no output": 4,
+      "access that could not be placed": 3,
       "memory bound not proved": 3,
       "time limit": 3,
-      "a proof step failed": 1,
+      "contract goal not solved": 1,
       "memory limit": 1,
       "no rule for an instruction": 1
      }
@@ -901,9 +900,9 @@
      }
     },
     "6": {
-     "count": 4400,
+     "count": 5600,
      "of": 10000,
-     "percent": 44.0
+     "percent": 56.0
     }
    },
    "limits": {
@@ -914,7 +913,7 @@
      "seconds": 300
     },
     "measures 2 and 3": null,
-    "measures 4 and 6": "60 seconds or less instead of 300 for 22 of the unproved functions"
+    "measures 4 and 6": "60 seconds or less instead of 300 for 15 of the unproved functions"
    },
    "over_memory_limit": {
     "functions": 4,
