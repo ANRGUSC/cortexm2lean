@@ -100,7 +100,7 @@ def natSimp : MetaM (Simp.Context × Simp.SimprocsArray) := do
   let mut t ← ext.getTheorems
   t ← t.addConst ``BitVec.msb_eq_decide
   for n in #[``BitVec.slt, ``BitVec.sle] do t ← t.addDeclToUnfold n
-  for n in #[``toNat_add_flip, ``toNat_ofBool_decide, ``List.getD_cons_zero, ``List.getD_cons_succ, ``true_or, ``or_true, ``true_and, ``and_true, ``false_or, ``or_false, ``not_true_eq_false, ``not_false_eq_true, ``decide_eq_true_eq, ``decide_eq_false_iff_not, ``toNat_ite, ``toNat_app, ``toNat_ror, ``toNat_pair', ``toNat_up', ``BitVec.extractLsb'_toNat, ``BitVec.toInt_eq_toNat_cond] do t ← t.addConst n (prio := 2000)
+  for n in #[``List.length_map, ``List.length_append, ``List.length_replicate, ``List.length_cons, ``List.length_nil, ``toNat_add_flip, ``toNat_ofBool_decide, ``List.getD_cons_zero, ``List.getD_cons_succ, ``true_or, ``or_true, ``true_and, ``and_true, ``false_or, ``or_false, ``not_true_eq_false, ``not_false_eq_true, ``decide_eq_true_eq, ``decide_eq_false_iff_not, ``toNat_ite, ``toNat_app, ``toNat_ror, ``toNat_pair', ``toNat_up', ``BitVec.extractLsb'_toNat, ``BitVec.toInt_eq_toNat_cond] do t ← t.addConst n (prio := 2000)
   for n in #[``Size.bytes, ``Nat.mod_eq_of_lt] do
     if n == ``Size.bytes then t ← t.addDeclToUnfold n
   let ctx ← Simp.mkContext (config := { failIfUnchanged := false }) (simpTheorems := #[t]) (congrTheorems := ← getSimpCongrTheorems)
@@ -114,7 +114,7 @@ def natSimp : MetaM (Simp.Context × Simp.SimprocsArray) := do
 initialize registerTraceClass `cm.omega
 
 /-- The facts of the context, read as numbers. -/
-def natFacts : Y (List Expr) := do
+def natFacts : Y (List (Expr × Array FVarId)) := do
   let mut out := []
   let (c, procs) ← natSimp
   for d in ← getLCtx do
@@ -127,6 +127,7 @@ def natFacts : Y (List Expr) := do
     let e ← match r.proof? with
       | some p => mkEqMP p d.toExpr
       | none => pure (mkExpectedPropHint d.toExpr r.expr)
+    let e := (e, (collectFVars {} (← instantiateMVars (← inferType e))).fvarIds)
     modifyThe ES fun s => { s with nat := s.nat.insert d.fvarId e }
     out := e :: out
   return out
@@ -280,12 +281,26 @@ def inverseFacts (ps : List Expr) : MetaM (List Expr × List Expr) := do
 /-- Linear arithmetic with all facts of the context. Words are read as numbers. -/
 def omegaProve (p : Expr) : Y (Option Expr) := do
   modifyThe ES fun s => { s with omegas := s.omegas + 1 }
-  let fs ← natFacts
-  let fs := fs ++ (← mulFacts p)
+  -- only facts that are linked to the goal through common variables
+  let mut known : FVarIdSet := (collectFVars {} (← instantiateMVars p)).fvarSet
+  let mut left ← natFacts
+  let mut fs : List Expr := []
+  if known.isEmpty then fs := left.map (·.1) else
+    let mut more := true
+    while more do
+      more := false
+      let mut rest := []
+      for (e, vs) in left do
+        if vs.isEmpty || vs.any known.contains then
+          fs := e :: fs; more := true
+          for v in vs do known := known.insert v
+        else rest := (e, vs) :: rest
+      left := rest
+  let fs0 := fs ++ (← mulFacts p)
   let t0 ← IO.monoMsNow
   let r ← (do
-    if let some r ← core fs p then return some r
-    let mut fs := fs
+    if let some r ← core fs0 p then return some r
+    let mut fs := fs0
     let n0 := fs.length
     let (c, procs) ← natSimp
     let ps := (← simp p c procs).1.expr :: (← fs.mapM fun f => do instantiateMVars (← inferType f))

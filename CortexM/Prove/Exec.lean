@@ -43,7 +43,7 @@ structure ES where
   steps : Nat := 0
   paths : Nat := 0
   omegas : Nat := 0
-  nat : Std.HashMap FVarId Expr := {}
+  nat : Std.HashMap FVarId (Expr × Array FVarId) := {}
 
 abbrev X := ReaderT Cx (StateRefT ES MetaM)
 

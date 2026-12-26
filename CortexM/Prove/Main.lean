@@ -508,6 +508,7 @@ elab "cm_post" : tactic => do
 
 /-- Close a goal about values. -/
 partial def solveValue (g : MVarId) (depth : Nat := 0) : X Unit := do
+  if (← IO.getEnv "CMT").isSome then IO.eprintln s!"{← IO.monoMsNow} value {depth} {((toString (← ppExpr (← instantiateMVars (← g.getType)))).replace "\n" " ").take 160}"
   let g ← (do let (_, g) ← g.intros; return g : MetaM MVarId)
   g.withContext do
     let ty ← whnfR (← instantiateMVars (← g.getType))
@@ -708,6 +709,7 @@ where
         unless offs.contains (o + k) do offs := offs.push (o + k)
       c := c'
     let mut gr := g2
+    let mut away : Std.HashMap Nat FVarId := {}
     for o in offs do
       let (s1, s2) ← gr.withContext do gr.byCases (← mkEq (mkFVar j) (mkNatLit o)) `hoff
       let g1 ← subst s1.mvarId s1.fvarId
@@ -723,6 +725,7 @@ where
       let gs ← script g1 (← `(tactic| (try simp [getD_append, getD_slice, getD_take, getD_drop, getD_bytes, getD_replicate, cm_val, bytes, extApp, setApp, shrApp, List.getD_cons_zero, List.getD_cons_succ, -List.getD_eq_getElem?_getD])))
       for g in gs do solveValue g depth
       gr := s2.mvarId
+      away := away.insert o s2.fvarId
     -- everywhere else
     let mut c2 := m
     while c2.isAppOfArity ``Mm.wr 4 do
@@ -732,15 +735,15 @@ where
       let g := gr
       gr ← g.withContext do
         let p := mkNot (mkAnd (← mkAppM ``LE.le #[mkNatLit o, mkFVar j]) (← mkAppM ``LT.lt #[mkFVar j, mkNatLit (o + n)]))
-        let (r, _) ← (omegaProve p).run #[]
-        let some h := r | throwError "offset"
+        let hs := (List.range n).filterMap fun k => (away[o + k]?).map mkFVar
+        let some h ← omegaProve.core hs p | throwError "offset"
         let some (_, _, b) := (← instantiateMVars (← g.getType)).eq? | throwError "byte"
         let m ← mkFreshExprSyntheticOpaqueMVar (← mkEq (mkApp2 (mkConst ``Mm.get) c' (mkFVar j)) b)
         g.assign (← mkNamed ``get_skip [(`o, mkNatLit o), (`j, mkFVar j), (`s, s), (`v, v), (`m, c'), (`x, b), (`h, h), (`hx, m)])
         return m.mvarId!
       c2 := c'
     gr ← rwSplice gr
-    let gs ← script gr (← `(tactic| ((try simp only [Mm.get]); (try simp only [List.getD_cons_zero, List.getD_cons_succ, getD_append, getD_slice, getD_take, getD_drop, List.length_reverse, bytes_length]); (repeat' split) <;> first | rfl | omega | (exfalso; simp only [List.length_map, List.length_cons, List.length_nil, List.length_append, Nat.zero_add, Nat.reduceAdd] at *; omega) | skip)))
+    let gs ← script gr (← `(tactic| ((try simp only [Mm.get]); (try simp only [List.getD_cons_zero, List.getD_cons_succ, getD_append, getD_slice, getD_take, getD_drop, List.length_reverse, bytes_length]); first | rfl | skip)))
     for g in gs do solveValue g depth
 
 elab "cm_solve" : tactic => do
