@@ -19,7 +19,8 @@ def one(job):
     profile, fid = job
     mod = f'Cohort.{profile.capitalize()}.{fid}'
     args = work() / 'proofs', mod, f'Cohort.Contracts.{profile}_{fid}', f'{fid}.contract', [os.environ.get('PROVE_LIB', ROOT / '.lake/build/lib/lean'), GEN]
-    given = json.loads((ROOT / 'bench/counterexamples.json').read_text()).get(fid)
+    path = os.environ.get('CC2LEAN_COUNTEREXAMPLES')  # inputs given by hand, not public like the contracts
+    given = json.loads(pathlib.Path(path).read_text()).get(fid) if path else None
     if given:  # the negation is the claim to check
         row, out, f = prove(*args, LIMIT_S, refute=f"{given['scalars']} {given['regions']}")
         row['input'] = 'given'

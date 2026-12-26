@@ -35,7 +35,8 @@ the tool reports the cause.
 profiles. Labels are `unconditional` (proved), `contradicted` (the negation is proved: the code disagrees with its documentation)
 and `inconclusive`. Reproduce with `bench/prove.py` after `bench/run.py`.
 
-For four of the contradicted functions the input comes from `bench/counterexamples.json`, written by hand; the proof that the
+For four of the contradicted functions the input is written by hand and, like the contracts, not in this repository
+(`CC2LEAN_COUNTEREXAMPLES` names the file); the proof that the
 code fails on it is checked like any other. The input for the fifth is found by the tool.
 
 ## Limits
