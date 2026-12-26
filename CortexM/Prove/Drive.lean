@@ -259,7 +259,10 @@ def inverseFacts (ps : List Expr) : MetaM (List Expr × List Expr) := do
     if let .app .. := e then
       if e.isAppOfArity ``HMul.hMul 6 && !e.hasLooseBVars && !seen.contains e then
         seen := seen.push e
-        if let some m := wordLit? e.appFn!.appArg! then
+        let isWord := match e.getAppArgs[0]!.consumeMData with
+          | .app (.const ``BitVec _) w => (w.nat? <|> w.rawNatLit?) == some 32
+          | t => t.isConstOf ``Word
+        if let (true, some m) := (isWord, wordLit? e.appFn!.appArg!) then
           for d in [3:1000:2] do
             let k := d * m % 2 ^ 32
             if k == 1 || k == 2 ^ 32 - 1 then

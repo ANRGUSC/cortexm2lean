@@ -514,7 +514,7 @@ partial def solveValue (g : MVarId) (depth : Nat := 0) : X Unit := do
     let ty ← whnfR (← instantiateMVars (← g.getType))
     -- a condition that the facts decide, or that selects a list
     if let some c := findIte ty then
-      if !c.hasLooseBVars && !c.hasExprMVar then
+      if !c.hasLooseBVars && !c.hasExprMVar && !ty.isAppOf ``And then
         let viaFact (g : MVarId) (h : Expr) : X (Option MVarId) := g.withContext do
           let ts ← ({} : SimpTheorems).add (.stx `h .missing) #[] h
           let cx ← Simp.mkContext (config := { failIfUnchanged := false }) (simpTheorems := #[ts]) (congrTheorems := ← getSimpCongrTheorems)
