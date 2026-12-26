@@ -16,6 +16,18 @@ for ever) and [systick](../examples/stm32/systick) (the same, timed by the SysTi
 Both hold for all SRAM contents, registers and flags before reset, all values that peripherals return, and all contents of
 flash outside the image. Axioms: `propext`, `Classical.choice`, `Quot.sound`.
 
+## `echo`, a program with functions and strings
+
+`EchoV6m.echo_v6m` and `EchoV7m.echo_v7m` are about the `echo` tool of [sbase](https://github.com/michaelforney/sbase) (MIT)
+with a small C runtime, one image for each profile ([files](../examples/programs/echo)). A host puts the arguments into a
+mailbox in RAM before reset. For up to 7 arguments that take at most 256 bytes together with the program's name and the zeros,
+the program runs from reset without a fault to a branch to itself. Then `done` is set, the status is 0, standard output is `echo args` (the
+arguments with single spaces, and a newline unless the first one is `-n`), and standard error is empty. The rest of RAM, registers, flags and
+flash are arbitrary. The board is qemu's mps2-an385: flash at 0, RAM at 0x20000000, no interrupts.
+
+Every function has its own contract (`strlen`, `strcmp`, `host_write`, `fputc`, `fputs`, `putword`, `fshut`, `main` and so on),
+with the memory ranges it can change. Callers use only that contract. `examples/programs/echo/Spec.lean` is shared by both images.
+
 ## The parts, in `CortexM/Embedded`
 
 | File | Content |
@@ -24,6 +36,7 @@ flash outside the image. Axioms: `propext`, `Classical.choice`, `Quot.sound`.
 | `Stm32.lean` | memory map, `Holds` (flash has the image), `reset` |
 | `Interrupt.lean` | `IRun` (run of a schedule), `handled` (handler rule), `irun_of_contracts` (system rule) |
 | `Tactic.lean` | `istep`: symbolic execution of one instruction |
+| `Host.lean`, `HostTactic.lean` | the plain board, `Reach` (total correctness without a time bound), `Frame` (changed memory ranges), `Returned` (what a function keeps for its caller), `hstep` |
 
 The handler rule takes the contract of the handler's code and gives the effect of the whole exception: the
 interrupted program continues with the same registers, flags, ITSTATE and place, and only memory, trace and read count differ. The
@@ -47,13 +60,13 @@ clock), and more than one exception source.
 ## Checks
 
 ```sh
-lake build Stm32 board                               # proofs, about 20 seconds
+lake build Stm32 Programs board                      # proofs, under a minute
 lake env lean tests/embedded/Axioms.lean
 python3 tests/embedded/replay.py .lake/build/bin/board --qemu
 sh tools/embedded/frozen.sh PROGRAMS_DIR PRIVATE_DIR  # contracts that are kept outside this repository
 ```
 
-`replay.py` compares the events of the model with Unicorn, and those of the SysTick program with qemu's STM32F405, where the
+`replay.py` compares the events of the model, and the output of `echo`, with Unicorn, and those of the SysTick program with qemu's STM32F405, where the
 machine's own timer and interrupt controller take the exceptions. That machine has less SRAM, so the initial stack
 pointer is changed there. Results are in `evidence/programs-dev.json`.
 

@@ -1,6 +1,6 @@
 name = "cortexm2lean"
 version = "0.1.0"
-defaultTargets = ["CortexM", "CC2Lean", "Stm32"]
+defaultTargets = ["CortexM", "CC2Lean", "Stm32", "Programs"]
 
 [[lean_lib]]
 name = "CortexM"
@@ -28,3 +28,10 @@ globs = ["blinky.+", "systick.+"]
 [[lean_exe]]
 name = "board"
 root = "BoardMain"
+
+# Programs that talk to a host through a mailbox in RAM
+[[lean_lib]]
+name = "Programs"
+srcDir = "examples/programs"
+roots = ["echo"]
+globs = ["echo.+"]
