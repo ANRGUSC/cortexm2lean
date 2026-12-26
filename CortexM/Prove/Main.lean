@@ -771,10 +771,10 @@ where
       let xs ← smallVars ty
       let ws ← xs.mapM fun x => do return ((← whnfR (← inferType x)).getAppArgs[0]!.nat?).getD 1000
       let n := ws.foldl (· + ·) 0
-      if n ≤ 20 || n > 22 then return false
+      if n ≤ 20 || n > 24 then return false
       let some (x, w) := (xs.zip ws).foldl (init := none) fun (m : Option (Expr × Nat)) p => if (m.map (·.2)).getD 0 < p.2 then some p else m | return false
       let _ := w
-      truthSplit ty x (n - 18)
+      truthSplit ty x (n - (if n > 22 then 19 else 18))
     let some h := h? | return false
     let h ← mkAuxTheorem ty h (zetaDelta := true)
     g.assign h
