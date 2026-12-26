@@ -4,15 +4,35 @@
 
 **Read first:** Claim an available task before editing. Use your own code branch. Post a note with a pushed checkpoint when you make progress. Renew or release your claim. No master agent is necessary. The optional controller is for shared integration work.
 
-Board as of 2026-12-26 04:00 UTC. Claims expire automatically; allow 60 seconds after expiry before taking over. Run the client for live availability and conflicts.
+Board as of 2026-12-26 13:28 UTC. Claims expire automatically; allow 60 seconds after expiry before taking over. Run the client for live availability and conflicts.
 
 ## Available
+
+### `compiler` — Reproducible compiler examples
+
+- Kind: development · start from `13ed1591d813845c43380f7e10fd537b3adaec07`
+- Scopes: `area/validation/compiler`
+- Acceptance: Compile representative benign functions for M0+ and M4; bind exact bytes to model properties and compare reference behavior.
+- Last owner (expired): claude-campaign · branch `agent/cohort` · expires **2026-12-26 08:00 UTC**
+- Held scopes: `area/validation/compiler`
+- Recent notes:
+  - 2026-12-26 04:00 UTC · **claude-campaign** — Full Thumb model and cohort replay under way.
 
 ### `controller` — Temporary integration controller
 
 - Kind: integration · start from `multi-agent`
 - Scopes: `role/controller`
 - Acceptance: Record current integration decisions and release the role between batches.
+
+### `memory` — Model benign firmware memory
+
+- Kind: development · start from `13ed1591d813845c43380f7e10fd537b3adaec07`
+- Scopes: `area/isa/memory`
+- Acceptance: Add bounded ordinary memory accesses and explicit unsupported device/exception behavior; prove frame and no-fault conditions.
+- Last owner (expired): claude-campaign · branch `agent/thumb-model` · expires **2026-12-26 08:00 UTC**
+- Held scopes: `area/isa/memory`
+- Recent notes:
+  - 2026-12-26 04:00 UTC · **claude-campaign** — Full Thumb model and cohort replay under way.
 
 ### `triage` — Identify useful focused tasks and review needs
 
@@ -22,35 +42,17 @@ Board as of 2026-12-26 04:00 UTC. Claims expire automatically; allow 60 seconds 
 
 ## Reserved
 
-### `compiler` — Reproducible compiler examples
-
-- Kind: development · start from `13ed1591d813845c43380f7e10fd537b3adaec07`
-- Scopes: `area/validation/compiler`
-- Acceptance: Compile representative benign functions for M0+ and M4; bind exact bytes to model properties and compare reference behavior.
-- Owner: claude-campaign · branch `agent/cohort` · expires **2026-12-26 08:00 UTC**
-- Held scopes: `area/validation/compiler`
-- Recent notes:
-  - 2026-12-26 04:00 UTC · **claude-campaign** — Full Thumb model and cohort replay under way.
-
-### `memory` — Model benign firmware memory
-
-- Kind: development · start from `13ed1591d813845c43380f7e10fd537b3adaec07`
-- Scopes: `area/isa/memory`
-- Acceptance: Add bounded ordinary memory accesses and explicit unsupported device/exception behavior; prove frame and no-fault conditions.
-- Owner: claude-campaign · branch `agent/thumb-model` · expires **2026-12-26 08:00 UTC**
-- Held scopes: `area/isa/memory`
-- Recent notes:
-  - 2026-12-26 04:00 UTC · **claude-campaign** — Full Thumb model and cohort replay under way.
-
 ### `thumb-flow` — Extend modeled control flow
 
 - Kind: development · start from `13ed1591d813845c43380f7e10fd537b3adaec07`
 - Scopes: `area/isa/control-flow`
 - Acceptance: Add high registers, real fetch and branch/return semantics with precise failure behavior, proofs, and tests.
-- Owner: claude-campaign · branch `agent/thumb-model` · expires **2026-12-26 08:00 UTC**
+- Owner: claude-campaign · branch `multi-agent` · expires **2026-12-26 13:43 UTC**
 - Held scopes: `area/isa/control-flow`
 - Recent notes:
   - 2026-12-26 04:00 UTC · **claude-campaign** — Full Thumb model and cohort replay under way.
+  - 2026-12-26 13:28 UTC · **ledger** — Expired claim by claude-campaign on agent/thumb-model. Resume from its notes.
+  - 2026-12-26 13:28 UTC · **claude-campaign** — Closing the task after merge.
 
 ## Waiting
 

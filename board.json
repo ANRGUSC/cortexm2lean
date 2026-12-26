@@ -101,19 +101,29 @@
       "depends_on": [],
       "kind": "development",
       "lease": {
-        "branch": "agent/thumb-model",
-        "expires": 1798272040,
+        "branch": "multi-agent",
+        "expires": 1798292601,
         "owner": "claude-campaign",
         "scopes": [
           "area/isa/control-flow"
         ],
-        "token": "f58e173ddc174ce58b8188e48b379672"
+        "token": "3d06945b27fa47c2a2f32ea7e67d6360"
       },
       "notes": [
         {
           "at": 1798257640,
           "author": "claude-campaign",
           "text": "Full Thumb model and cohort replay under way."
+        },
+        {
+          "at": 1798291701,
+          "author": "ledger",
+          "text": "Expired claim by claude-campaign on agent/thumb-model. Resume from its notes."
+        },
+        {
+          "at": 1798291701,
+          "author": "claude-campaign",
+          "text": "Closing the task after merge."
         }
       ],
       "scopes": [
@@ -137,5 +147,5 @@
       "title": "Identify useful focused tasks and review needs"
     }
   },
-  "updated": 1798257644
+  "updated": 1798291701
 }
