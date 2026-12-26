@@ -6,13 +6,13 @@ Six measures of the CC2Lean scorecard, version 1, on the 50 shared development f
 
 | Profile | 1 Instruction semantics | 1, modelled only | 2 Exact-byte import | 3 Reference agreement | 4 Checked properties | 5 Complete guarantees, automatic | 5, assisted | 6 Proof admission |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| **ARMv6-M** | 82/82 (100.0%) | 0 | 50/50 (100.0%) | 50/50 (100.0%) | 22/50 (44.0%) | 0/5 (0.0%) | 2/5 (40.0%) | 4400/10000 (44.0%) |
-| **ARMv7-M** | 225/225 (100.0%) | 0 | 50/50 (100.0%) | 50/50 (100.0%) | 28/50 (56.0%) | 0/5 (0.0%) | 3/5 (60.0%) | 5600/10000 (56.0%) |
+| **ARMv6-M** | 82/82 (100.0%) | 0 | 50/50 (100.0%) | 50/50 (100.0%) | 23/50 (46.0%) | 0/5 (0.0%) | 2/5 (40.0%) | 4600/10000 (46.0%) |
+| **ARMv7-M** | 225/225 (100.0%) | 0 | 50/50 (100.0%) | 50/50 (100.0%) | 29/50 (58.0%) | 0/5 (0.0%) | 3/5 (60.0%) | 5800/10000 (58.0%) |
 
 - **ARMv6-M, measures 4 and 6:** run with 60 seconds or less instead of 300 for 21 of the unproved functions.
 - **ARMv6-M, memory:** 2 functions used more than the limit of 6 GB, which Lean's own setting doesn't enforce strictly. 0 of them count as proved.
 - **ARMv7-M, measures 4 and 6:** run with 60 seconds or less instead of 300 for 15 of the unproved functions.
-- **ARMv7-M, memory:** 4 functions used more than the limit of 6 GB, which Lean's own setting doesn't enforce strictly. 0 of them count as proved.
+- **ARMv7-M, memory:** 3 functions used more than the limit of 6 GB, which Lean's own setting doesn't enforce strictly. 0 of them count as proved.
 - **Modelled only** counts forms in the model with fewer than 64 agreeing vectors.
 - **Assisted** means that an agent wrote the proof for this program. Lean checks it like any other.
 
@@ -20,8 +20,8 @@ Six measures of the CC2Lean scorecard, version 1, on the 50 shared development f
 
 | Profile | unconditional | restricted | conditional | contradicted | unsupported | inconclusive |
 | --- | --- | --- | --- | --- | --- | --- |
-| ARMv6-M | 22 | 0 | 0 | 2 | 0 | 26 |
-| ARMv7-M | 28 | 0 | 0 | 2 | 0 | 20 |
+| ARMv6-M | 23 | 0 | 0 | 2 | 0 | 25 |
+| ARMv7-M | 29 | 0 | 0 | 2 | 0 | 19 |
 
 Contradicted means that Lean checked a proof that the code breaks its contract on some input, because the original code disagrees with its own documentation. The input can be given by hand (`evidence/proofs-dev.json` says which).
 
@@ -29,14 +29,13 @@ Causes of the unsupported and inconclusive rows:
 
 | Cause | ARMv6-M | ARMv7-M |
 | --- | --- | --- |
-| time limit | 10 | 3 |
+| time limit | 8 | 3 |
 | load from a table at an unknown index | 4 | 4 |
 | memory bound not proved | 5 | 3 |
 | no output | 3 | 4 |
+| contract goal not solved | 3 | 1 |
 | access that could not be placed | 0 | 3 |
-| contract goal not solved | 2 | 1 |
 | a proof step failed | 2 | 0 |
-| memory limit | 0 | 1 |
 | no rule for an instruction | 0 | 1 |
 
 ## Programs of measure 5

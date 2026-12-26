@@ -295,9 +295,9 @@
     "D41": {
      "import": true,
      "agree": 200,
-     "label": "inconclusive",
-     "admitted": 0,
-     "cause": "time limit"
+     "label": "unconditional",
+     "admitted": 200,
+     "cause": ""
     },
     "D42": {
      "import": true,
@@ -346,7 +346,7 @@
      "agree": 200,
      "label": "inconclusive",
      "admitted": 0,
-     "cause": "time limit"
+     "cause": "contract goal not solved"
     },
     "D49": {
      "import": true,
@@ -408,24 +408,24 @@
      "percent": 100.0
     },
     "4": {
-     "count": 22,
+     "count": 23,
      "of": 50,
-     "percent": 44.0,
+     "percent": 46.0,
      "labels": {
-      "unconditional": 22,
+      "unconditional": 23,
       "restricted": 0,
       "conditional": 0,
       "contradicted": 2,
       "unsupported": 0,
-      "inconclusive": 26
+      "inconclusive": 25
      },
      "causes": {
-      "time limit": 10,
+      "time limit": 8,
       "memory bound not proved": 5,
       "load from a table at an unknown index": 4,
+      "contract goal not solved": 3,
       "no output": 3,
-      "a proof step failed": 2,
-      "contract goal not solved": 2
+      "a proof step failed": 2
      }
     },
     "5": {
@@ -441,9 +441,9 @@
      }
     },
     "6": {
-     "count": 4400,
+     "count": 4600,
      "of": 10000,
-     "percent": 44.0
+     "percent": 46.0
     }
    },
    "limits": {
@@ -759,9 +759,9 @@
     "D42": {
      "import": true,
      "agree": 200,
-     "label": "inconclusive",
-     "admitted": 0,
-     "cause": "memory limit"
+     "label": "unconditional",
+     "admitted": 200,
+     "cause": ""
     },
     "D43": {
      "import": true,
@@ -865,16 +865,16 @@
      "percent": 100.0
     },
     "4": {
-     "count": 28,
+     "count": 29,
      "of": 50,
-     "percent": 56.0,
+     "percent": 58.0,
      "labels": {
-      "unconditional": 28,
+      "unconditional": 29,
       "restricted": 0,
       "conditional": 0,
       "contradicted": 2,
       "unsupported": 0,
-      "inconclusive": 20
+      "inconclusive": 19
      },
      "causes": {
       "load from a table at an unknown index": 4,
@@ -883,7 +883,6 @@
       "memory bound not proved": 3,
       "time limit": 3,
       "contract goal not solved": 1,
-      "memory limit": 1,
       "no rule for an instruction": 1
      }
     },
@@ -900,9 +899,9 @@
      }
     },
     "6": {
-     "count": 5600,
+     "count": 5800,
      "of": 10000,
-     "percent": 56.0
+     "percent": 58.0
     }
    },
    "limits": {
@@ -916,7 +915,7 @@
     "measures 4 and 6": "60 seconds or less instead of 300 for 15 of the unproved functions"
    },
    "over_memory_limit": {
-    "functions": 4,
+    "functions": 3,
     "proved": 0
    }
   }

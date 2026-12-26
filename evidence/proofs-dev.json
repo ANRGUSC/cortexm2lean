@@ -35,9 +35,9 @@
      "seconds": 300
     },
     "peak_mb": 1459,
-    "prover_sha256": "22bfb86385a23e08d54bb08edbdf83405bc5327c1f67ef415702ec82301fb743",
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
     "seconds": 1.2,
-    "tool_commit": "2792ad40686a2381ad50bd2380522ba58434f84e"
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D04": {
     "cause": "time limit",
@@ -60,10 +60,10 @@
      "memory_mb": 6144,
      "seconds": 300
     },
-    "peak_mb": 1536,
-    "prover_sha256": "22bfb86385a23e08d54bb08edbdf83405bc5327c1f67ef415702ec82301fb743",
-    "seconds": 2.6,
-    "tool_commit": "2792ad40686a2381ad50bd2380522ba58434f84e"
+    "peak_mb": 1535,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 2.9,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D06": {
     "axioms": [
@@ -80,10 +80,10 @@
      "memory_mb": 6144,
      "seconds": 300
     },
-    "peak_mb": 1535,
-    "prover_sha256": "22bfb86385a23e08d54bb08edbdf83405bc5327c1f67ef415702ec82301fb743",
-    "seconds": 5.7,
-    "tool_commit": "2792ad40686a2381ad50bd2380522ba58434f84e"
+    "peak_mb": 1546,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 8.5,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D07": {
     "cause": "time limit",
@@ -106,10 +106,10 @@
      "memory_mb": 6144,
      "seconds": 300
     },
-    "peak_mb": 1911,
-    "prover_sha256": "22bfb86385a23e08d54bb08edbdf83405bc5327c1f67ef415702ec82301fb743",
-    "seconds": 25.3,
-    "tool_commit": "2792ad40686a2381ad50bd2380522ba58434f84e"
+    "peak_mb": 1901,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 28.3,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D09": {
     "axioms": [
@@ -126,10 +126,10 @@
      "memory_mb": 6144,
      "seconds": 300
     },
-    "peak_mb": 1765,
-    "prover_sha256": "22bfb86385a23e08d54bb08edbdf83405bc5327c1f67ef415702ec82301fb743",
-    "seconds": 9.6,
-    "tool_commit": "2792ad40686a2381ad50bd2380522ba58434f84e"
+    "peak_mb": 1766,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 10.1,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D10": {
     "axioms": [
@@ -146,10 +146,10 @@
      "memory_mb": 6144,
      "seconds": 300
     },
-    "peak_mb": 1915,
-    "prover_sha256": "22bfb86385a23e08d54bb08edbdf83405bc5327c1f67ef415702ec82301fb743",
-    "seconds": 86.6,
-    "tool_commit": "2792ad40686a2381ad50bd2380522ba58434f84e"
+    "peak_mb": 1922,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 90.4,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D11": {
     "axioms": [
@@ -167,9 +167,9 @@
      "seconds": 300
     },
     "peak_mb": 1634,
-    "prover_sha256": "22bfb86385a23e08d54bb08edbdf83405bc5327c1f67ef415702ec82301fb743",
-    "seconds": 5.2,
-    "tool_commit": "2792ad40686a2381ad50bd2380522ba58434f84e"
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 4.6,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D12": {
     "cause": "no output",
@@ -195,9 +195,9 @@
      "seconds": 300
     },
     "peak_mb": 3921,
-    "prover_sha256": "22bfb86385a23e08d54bb08edbdf83405bc5327c1f67ef415702ec82301fb743",
-    "seconds": 27.5,
-    "tool_commit": "2792ad40686a2381ad50bd2380522ba58434f84e"
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 26.5,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D14": {
     "cause": "no output",
@@ -237,9 +237,9 @@
      "seconds": 300
     },
     "peak_mb": 1582,
-    "prover_sha256": "22bfb86385a23e08d54bb08edbdf83405bc5327c1f67ef415702ec82301fb743",
-    "seconds": 21.7,
-    "tool_commit": "2792ad40686a2381ad50bd2380522ba58434f84e"
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 21.1,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D18": {
     "cause": "memory bound not proved",
@@ -269,9 +269,9 @@
      "seconds": 300
     },
     "peak_mb": 1582,
-    "prover_sha256": "22bfb86385a23e08d54bb08edbdf83405bc5327c1f67ef415702ec82301fb743",
-    "seconds": 3.6,
-    "tool_commit": "2792ad40686a2381ad50bd2380522ba58434f84e"
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 3.9,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D21": {
     "cause": "memory bound not proved",
@@ -300,10 +300,10 @@
      "memory_mb": 6144,
      "seconds": 300
     },
-    "peak_mb": 1741,
-    "prover_sha256": "22bfb86385a23e08d54bb08edbdf83405bc5327c1f67ef415702ec82301fb743",
-    "seconds": 23.2,
-    "tool_commit": "2792ad40686a2381ad50bd2380522ba58434f84e"
+    "peak_mb": 1746,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 24.9,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D24": {
     "cause": "time limit",
@@ -332,10 +332,10 @@
      "memory_mb": 6144,
      "seconds": 300
     },
-    "peak_mb": 3241,
-    "prover_sha256": "22bfb86385a23e08d54bb08edbdf83405bc5327c1f67ef415702ec82301fb743",
-    "seconds": 171.4,
-    "tool_commit": "2792ad40686a2381ad50bd2380522ba58434f84e"
+    "peak_mb": 3232,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 199.6,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D27": {
     "axioms": [
@@ -352,10 +352,10 @@
      "memory_mb": 6144,
      "seconds": 300
     },
-    "peak_mb": 1500,
-    "prover_sha256": "22bfb86385a23e08d54bb08edbdf83405bc5327c1f67ef415702ec82301fb743",
-    "seconds": 4.7,
-    "tool_commit": "2792ad40686a2381ad50bd2380522ba58434f84e"
+    "peak_mb": 1509,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 5.3,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D28": {
     "cause": "memory bound not proved",
@@ -378,10 +378,10 @@
      "memory_mb": 6144,
      "seconds": 300
     },
-    "peak_mb": 1637,
-    "prover_sha256": "22bfb86385a23e08d54bb08edbdf83405bc5327c1f67ef415702ec82301fb743",
-    "seconds": 8.9,
-    "tool_commit": "2792ad40686a2381ad50bd2380522ba58434f84e"
+    "peak_mb": 1629,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 10.2,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D30": {
     "axioms": [
@@ -398,10 +398,10 @@
      "memory_mb": 6144,
      "seconds": 300
     },
-    "peak_mb": 2916,
-    "prover_sha256": "22bfb86385a23e08d54bb08edbdf83405bc5327c1f67ef415702ec82301fb743",
-    "seconds": 50.1,
-    "tool_commit": "2792ad40686a2381ad50bd2380522ba58434f84e"
+    "peak_mb": 2947,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 48.0,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D31": {
     "cause": "load from a table at an unknown index",
@@ -424,10 +424,10 @@
      "memory_mb": 6144,
      "seconds": 300
     },
-    "peak_mb": 1527,
-    "prover_sha256": "22bfb86385a23e08d54bb08edbdf83405bc5327c1f67ef415702ec82301fb743",
-    "seconds": 4.1,
-    "tool_commit": "2792ad40686a2381ad50bd2380522ba58434f84e"
+    "peak_mb": 1533,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 4.7,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D33": {
     "cause": "memory bound not proved",
@@ -457,9 +457,9 @@
      "seconds": 300
     },
     "peak_mb": 1561,
-    "prover_sha256": "22bfb86385a23e08d54bb08edbdf83405bc5327c1f67ef415702ec82301fb743",
-    "seconds": 4.2,
-    "tool_commit": "2792ad40686a2381ad50bd2380522ba58434f84e"
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 4.7,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D36": {
     "cause": "time limit",
@@ -483,9 +483,9 @@
      "seconds": 300
     },
     "peak_mb": 1546,
-    "prover_sha256": "22bfb86385a23e08d54bb08edbdf83405bc5327c1f67ef415702ec82301fb743",
-    "seconds": 2.6,
-    "tool_commit": "2792ad40686a2381ad50bd2380522ba58434f84e"
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 3.0,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D38": {
     "cause": "at 134217806#32: alignment not proved: (BitVec.toNat b + 8172) % 4 = 0",
@@ -508,10 +508,10 @@
      "memory_mb": 6144,
      "seconds": 300
     },
-    "peak_mb": 1486,
-    "prover_sha256": "22bfb86385a23e08d54bb08edbdf83405bc5327c1f67ef415702ec82301fb743",
-    "seconds": 1.4,
-    "tool_commit": "2792ad40686a2381ad50bd2380522ba58434f84e"
+    "peak_mb": 1487,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 1.5,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D40": {
     "cause": "contract goal not solved",
@@ -520,19 +520,24 @@
     "seconds": 4.5
    },
    "D41": {
+    "axioms": [
+     "propext",
+     "Classical.choice",
+     "Quot.sound"
+    ],
     "bytes_checked": 726,
-    "cause": "time limit",
+    "callable": true,
     "contract_sha256": "eb60b261f4dc4347edeae6ec25728f2bb5aecc1f11c2d40ddb04f3d7f648b8df",
     "elf_sha256": "69e6a5964b62c62f65a7f75c3ae400ce96fe2502dd751539e2bfcbff1a5802ce",
-    "label": "inconclusive",
+    "label": "unconditional",
     "limits": {
      "memory_mb": 6144,
      "seconds": 300
     },
-    "peak_mb": 2867,
-    "prover_sha256": "a9ab3dbefda174872cbebd2814226bd7886c545bacbc7f0c284ec06e1310542d",
-    "seconds": 285.7,
-    "tool_commit": "467ab1b04ffcfaeff67ebd46a523d6b40e239a76"
+    "peak_mb": 1922,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 127.6,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D42": {
     "cause": "time limit",
@@ -555,10 +560,10 @@
      "memory_mb": 6144,
      "seconds": 300
     },
-    "peak_mb": 1484,
-    "prover_sha256": "22bfb86385a23e08d54bb08edbdf83405bc5327c1f67ef415702ec82301fb743",
-    "seconds": 2.9,
-    "tool_commit": "2792ad40686a2381ad50bd2380522ba58434f84e"
+    "peak_mb": 1492,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 3.2,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D44": {
     "axioms": [
@@ -575,10 +580,10 @@
      "memory_mb": 6144,
      "seconds": 300
     },
-    "peak_mb": 1515,
-    "prover_sha256": "22bfb86385a23e08d54bb08edbdf83405bc5327c1f67ef415702ec82301fb743",
-    "seconds": 2.4,
-    "tool_commit": "2792ad40686a2381ad50bd2380522ba58434f84e"
+    "peak_mb": 1514,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 3.0,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D45": {
     "cause": "load from a table at an unknown index",
@@ -601,10 +606,10 @@
      "memory_mb": 6144,
      "seconds": 300
     },
-    "peak_mb": 1596,
-    "prover_sha256": "22bfb86385a23e08d54bb08edbdf83405bc5327c1f67ef415702ec82301fb743",
-    "seconds": 4.4,
-    "tool_commit": "2792ad40686a2381ad50bd2380522ba58434f84e"
+    "peak_mb": 1586,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 6.1,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D47": {
     "cause": "contract goal not solved",
@@ -614,7 +619,7 @@
    },
    "D48": {
     "bytes_checked": 968,
-    "cause": "time limit",
+    "cause": "contract goal not solved",
     "contract_sha256": "de849d737b867fc4f8285272fbe06f885751fe6f0fd8f140a588d112dd3296ab",
     "elf_sha256": "068699d8c0a1b136fb54dc6d84a018ca77f7872bd05fc169f6cdd4f7ca7dd804",
     "label": "inconclusive",
@@ -622,10 +627,10 @@
      "memory_mb": 6144,
      "seconds": 300
     },
-    "peak_mb": 1811,
-    "prover_sha256": "a9ab3dbefda174872cbebd2814226bd7886c545bacbc7f0c284ec06e1310542d",
-    "seconds": 285.7,
-    "tool_commit": "467ab1b04ffcfaeff67ebd46a523d6b40e239a76"
+    "peak_mb": 1488,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 26.1,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D49": {
     "axioms": [
@@ -642,10 +647,10 @@
      "memory_mb": 6144,
      "seconds": 300
     },
-    "peak_mb": 1557,
-    "prover_sha256": "22bfb86385a23e08d54bb08edbdf83405bc5327c1f67ef415702ec82301fb743",
-    "seconds": 12.1,
-    "tool_commit": "2792ad40686a2381ad50bd2380522ba58434f84e"
+    "peak_mb": 1553,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 14.2,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D50": {
     "axioms": [
@@ -662,10 +667,10 @@
      "memory_mb": 6144,
      "seconds": 300
     },
-    "peak_mb": 1486,
-    "prover_sha256": "22bfb86385a23e08d54bb08edbdf83405bc5327c1f67ef415702ec82301fb743",
-    "seconds": 1.8,
-    "tool_commit": "2792ad40686a2381ad50bd2380522ba58434f84e"
+    "peak_mb": 1481,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 2.0,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    }
   },
   "armv7m": {
@@ -690,10 +695,10 @@
      "memory_mb": 6144,
      "seconds": 300
     },
-    "peak_mb": 2100,
-    "prover_sha256": "22bfb86385a23e08d54bb08edbdf83405bc5327c1f67ef415702ec82301fb743",
-    "seconds": 104.0,
-    "tool_commit": "2792ad40686a2381ad50bd2380522ba58434f84e"
+    "peak_mb": 2108,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 126.3,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D03": {
     "axioms": [
@@ -710,10 +715,10 @@
      "memory_mb": 6144,
      "seconds": 300
     },
-    "peak_mb": 1458,
-    "prover_sha256": "22bfb86385a23e08d54bb08edbdf83405bc5327c1f67ef415702ec82301fb743",
+    "peak_mb": 1465,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
     "seconds": 1.3,
-    "tool_commit": "2792ad40686a2381ad50bd2380522ba58434f84e"
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D04": {
     "cause": "time limit",
@@ -736,10 +741,10 @@
      "memory_mb": 6144,
      "seconds": 300
     },
-    "peak_mb": 1529,
-    "prover_sha256": "22bfb86385a23e08d54bb08edbdf83405bc5327c1f67ef415702ec82301fb743",
-    "seconds": 2.7,
-    "tool_commit": "2792ad40686a2381ad50bd2380522ba58434f84e"
+    "peak_mb": 1530,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 2.5,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D06": {
     "axioms": [
@@ -756,10 +761,10 @@
      "memory_mb": 6144,
      "seconds": 300
     },
-    "peak_mb": 1506,
-    "prover_sha256": "22bfb86385a23e08d54bb08edbdf83405bc5327c1f67ef415702ec82301fb743",
-    "seconds": 5.2,
-    "tool_commit": "2792ad40686a2381ad50bd2380522ba58434f84e"
+    "peak_mb": 1502,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 6.5,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D07": {
     "cause": "time limit",
@@ -783,9 +788,9 @@
      "seconds": 300
     },
     "peak_mb": 1824,
-    "prover_sha256": "22bfb86385a23e08d54bb08edbdf83405bc5327c1f67ef415702ec82301fb743",
-    "seconds": 18.4,
-    "tool_commit": "2792ad40686a2381ad50bd2380522ba58434f84e"
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 20.7,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D09": {
     "axioms": [
@@ -803,9 +808,9 @@
      "seconds": 300
     },
     "peak_mb": 1727,
-    "prover_sha256": "22bfb86385a23e08d54bb08edbdf83405bc5327c1f67ef415702ec82301fb743",
-    "seconds": 8.4,
-    "tool_commit": "2792ad40686a2381ad50bd2380522ba58434f84e"
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 8.6,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D10": {
     "axioms": [
@@ -822,10 +827,10 @@
      "memory_mb": 6144,
      "seconds": 300
     },
-    "peak_mb": 1877,
-    "prover_sha256": "22bfb86385a23e08d54bb08edbdf83405bc5327c1f67ef415702ec82301fb743",
-    "seconds": 80.2,
-    "tool_commit": "2792ad40686a2381ad50bd2380522ba58434f84e"
+    "peak_mb": 1828,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 85.3,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D11": {
     "axioms": [
@@ -842,10 +847,10 @@
      "memory_mb": 6144,
      "seconds": 300
     },
-    "peak_mb": 1589,
-    "prover_sha256": "22bfb86385a23e08d54bb08edbdf83405bc5327c1f67ef415702ec82301fb743",
-    "seconds": 3.2,
-    "tool_commit": "2792ad40686a2381ad50bd2380522ba58434f84e"
+    "peak_mb": 1590,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 3.5,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D12": {
     "cause": "no output",
@@ -870,10 +875,10 @@
      "memory_mb": 6144,
      "seconds": 300
     },
-    "peak_mb": 3651,
-    "prover_sha256": "22bfb86385a23e08d54bb08edbdf83405bc5327c1f67ef415702ec82301fb743",
-    "seconds": 20.9,
-    "tool_commit": "2792ad40686a2381ad50bd2380522ba58434f84e"
+    "peak_mb": 3652,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 20.4,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D14": {
     "cause": "no output",
@@ -912,10 +917,10 @@
      "memory_mb": 6144,
      "seconds": 300
     },
-    "peak_mb": 1640,
-    "prover_sha256": "22bfb86385a23e08d54bb08edbdf83405bc5327c1f67ef415702ec82301fb743",
-    "seconds": 46.2,
-    "tool_commit": "2792ad40686a2381ad50bd2380522ba58434f84e"
+    "peak_mb": 1647,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 46.5,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D18": {
     "cause": "memory bound not proved",
@@ -944,10 +949,10 @@
      "memory_mb": 6144,
      "seconds": 300
     },
-    "peak_mb": 1551,
-    "prover_sha256": "22bfb86385a23e08d54bb08edbdf83405bc5327c1f67ef415702ec82301fb743",
+    "peak_mb": 1548,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
     "seconds": 2.7,
-    "tool_commit": "2792ad40686a2381ad50bd2380522ba58434f84e"
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D21": {
     "cause": "memory bound not proved",
@@ -976,10 +981,10 @@
      "memory_mb": 6144,
      "seconds": 300
     },
-    "peak_mb": 1740,
-    "prover_sha256": "22bfb86385a23e08d54bb08edbdf83405bc5327c1f67ef415702ec82301fb743",
-    "seconds": 20.3,
-    "tool_commit": "2792ad40686a2381ad50bd2380522ba58434f84e"
+    "peak_mb": 1744,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 21.0,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D24": {
     "cause": "access that could not be placed",
@@ -1008,10 +1013,10 @@
      "memory_mb": 6144,
      "seconds": 300
     },
-    "peak_mb": 2861,
-    "prover_sha256": "22bfb86385a23e08d54bb08edbdf83405bc5327c1f67ef415702ec82301fb743",
-    "seconds": 90.5,
-    "tool_commit": "2792ad40686a2381ad50bd2380522ba58434f84e"
+    "peak_mb": 2879,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 93.6,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D27": {
     "axioms": [
@@ -1028,10 +1033,10 @@
      "memory_mb": 6144,
      "seconds": 300
     },
-    "peak_mb": 1500,
-    "prover_sha256": "22bfb86385a23e08d54bb08edbdf83405bc5327c1f67ef415702ec82301fb743",
-    "seconds": 3.0,
-    "tool_commit": "2792ad40686a2381ad50bd2380522ba58434f84e"
+    "peak_mb": 1505,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 2.6,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D28": {
     "cause": "access that could not be placed",
@@ -1054,10 +1059,10 @@
      "memory_mb": 6144,
      "seconds": 300
     },
-    "peak_mb": 1596,
-    "prover_sha256": "22bfb86385a23e08d54bb08edbdf83405bc5327c1f67ef415702ec82301fb743",
-    "seconds": 6.0,
-    "tool_commit": "2792ad40686a2381ad50bd2380522ba58434f84e"
+    "peak_mb": 1611,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 5.4,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D30": {
     "axioms": [
@@ -1074,10 +1079,10 @@
      "memory_mb": 6144,
      "seconds": 300
     },
-    "peak_mb": 2881,
-    "prover_sha256": "22bfb86385a23e08d54bb08edbdf83405bc5327c1f67ef415702ec82301fb743",
-    "seconds": 48.2,
-    "tool_commit": "2792ad40686a2381ad50bd2380522ba58434f84e"
+    "peak_mb": 2853,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 46.9,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D31": {
     "cause": "load from a table at an unknown index",
@@ -1100,10 +1105,10 @@
      "memory_mb": 6144,
      "seconds": 300
     },
-    "peak_mb": 1535,
-    "prover_sha256": "22bfb86385a23e08d54bb08edbdf83405bc5327c1f67ef415702ec82301fb743",
+    "peak_mb": 1527,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
     "seconds": 3.5,
-    "tool_commit": "2792ad40686a2381ad50bd2380522ba58434f84e"
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D33": {
     "cause": "memory bound not proved",
@@ -1141,10 +1146,10 @@
      "memory_mb": 6144,
      "seconds": 300
     },
-    "peak_mb": 1537,
-    "prover_sha256": "22bfb86385a23e08d54bb08edbdf83405bc5327c1f67ef415702ec82301fb743",
-    "seconds": 3.6,
-    "tool_commit": "2792ad40686a2381ad50bd2380522ba58434f84e"
+    "peak_mb": 1539,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 3.4,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D36": {
     "axioms": [
@@ -1161,10 +1166,10 @@
      "memory_mb": 6144,
      "seconds": 300
     },
-    "peak_mb": 1536,
-    "prover_sha256": "22bfb86385a23e08d54bb08edbdf83405bc5327c1f67ef415702ec82301fb743",
-    "seconds": 2.8,
-    "tool_commit": "2792ad40686a2381ad50bd2380522ba58434f84e"
+    "peak_mb": 1533,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 2.9,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D37": {
     "axioms": [
@@ -1181,10 +1186,10 @@
      "memory_mb": 6144,
      "seconds": 300
     },
-    "peak_mb": 1474,
-    "prover_sha256": "22bfb86385a23e08d54bb08edbdf83405bc5327c1f67ef415702ec82301fb743",
-    "seconds": 1.3,
-    "tool_commit": "2792ad40686a2381ad50bd2380522ba58434f84e"
+    "peak_mb": 1473,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 1.2,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D38": {
     "axioms": [
@@ -1201,10 +1206,10 @@
      "memory_mb": 6144,
      "seconds": 300
     },
-    "peak_mb": 1623,
-    "prover_sha256": "22bfb86385a23e08d54bb08edbdf83405bc5327c1f67ef415702ec82301fb743",
-    "seconds": 11.2,
-    "tool_commit": "2792ad40686a2381ad50bd2380522ba58434f84e"
+    "peak_mb": 1624,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 11.3,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D39": {
     "axioms": [
@@ -1221,10 +1226,10 @@
      "memory_mb": 6144,
      "seconds": 300
     },
-    "peak_mb": 1477,
-    "prover_sha256": "22bfb86385a23e08d54bb08edbdf83405bc5327c1f67ef415702ec82301fb743",
+    "peak_mb": 1479,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
     "seconds": 1.3,
-    "tool_commit": "2792ad40686a2381ad50bd2380522ba58434f84e"
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D40": {
     "cause": "contract goal not solved",
@@ -1238,17 +1243,39 @@
      "Classical.choice",
      "Quot.sound"
     ],
+    "bytes_checked": 568,
+    "callable": true,
+    "contract_sha256": "eb60b261f4dc4347edeae6ec25728f2bb5aecc1f11c2d40ddb04f3d7f648b8df",
+    "elf_sha256": "48f3241071999ed1bc912e9d519c0c8966f556de45003b1ec242f54f2445ea93",
     "label": "unconditional",
-    "limit_s": 300,
-    "peak_mb": 4480,
-    "seconds": 103.9
+    "limits": {
+     "memory_mb": 6144,
+     "seconds": 300
+    },
+    "peak_mb": 1760,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 66.8,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D42": {
-    "cause": "memory limit",
-    "label": "inconclusive",
-    "limit_s": 300,
-    "peak_mb": 6153,
-    "seconds": 222.9
+    "axioms": [
+     "propext",
+     "Classical.choice",
+     "Quot.sound"
+    ],
+    "bytes_checked": 602,
+    "callable": true,
+    "contract_sha256": "c18f41c0491b4809ca19649b788cc8236520bff322944d842573ac9cc55fda88",
+    "elf_sha256": "3a05100d1be504cb21ca6b18973daa7af4083e32a5e01d14aa7814c3f341b011",
+    "label": "unconditional",
+    "limits": {
+     "memory_mb": 6144,
+     "seconds": 300
+    },
+    "peak_mb": 2167,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 255.8,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D43": {
     "axioms": [
@@ -1266,9 +1293,9 @@
      "seconds": 300
     },
     "peak_mb": 1482,
-    "prover_sha256": "22bfb86385a23e08d54bb08edbdf83405bc5327c1f67ef415702ec82301fb743",
-    "seconds": 3.1,
-    "tool_commit": "2792ad40686a2381ad50bd2380522ba58434f84e"
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 2.7,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D44": {
     "axioms": [
@@ -1285,10 +1312,10 @@
      "memory_mb": 6144,
      "seconds": 300
     },
-    "peak_mb": 1516,
-    "prover_sha256": "22bfb86385a23e08d54bb08edbdf83405bc5327c1f67ef415702ec82301fb743",
-    "seconds": 2.4,
-    "tool_commit": "2792ad40686a2381ad50bd2380522ba58434f84e"
+    "peak_mb": 1518,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 2.1,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D45": {
     "cause": "load from a table at an unknown index",
@@ -1311,10 +1338,10 @@
      "memory_mb": 6144,
      "seconds": 300
     },
-    "peak_mb": 1571,
-    "prover_sha256": "22bfb86385a23e08d54bb08edbdf83405bc5327c1f67ef415702ec82301fb743",
-    "seconds": 3.9,
-    "tool_commit": "2792ad40686a2381ad50bd2380522ba58434f84e"
+    "peak_mb": 1578,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 3.6,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D47": {
     "axioms": [
@@ -1332,9 +1359,9 @@
      "seconds": 300
     },
     "peak_mb": 4669,
-    "prover_sha256": "22bfb86385a23e08d54bb08edbdf83405bc5327c1f67ef415702ec82301fb743",
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
     "seconds": 59.4,
-    "tool_commit": "2792ad40686a2381ad50bd2380522ba58434f84e"
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D48": {
     "axioms": [
@@ -1351,10 +1378,10 @@
      "memory_mb": 6144,
      "seconds": 300
     },
-    "peak_mb": 1573,
-    "prover_sha256": "22bfb86385a23e08d54bb08edbdf83405bc5327c1f67ef415702ec82301fb743",
-    "seconds": 17.2,
-    "tool_commit": "2792ad40686a2381ad50bd2380522ba58434f84e"
+    "peak_mb": 1571,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 19.8,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D49": {
     "axioms": [
@@ -1371,10 +1398,10 @@
      "memory_mb": 6144,
      "seconds": 300
     },
-    "peak_mb": 1555,
-    "prover_sha256": "22bfb86385a23e08d54bb08edbdf83405bc5327c1f67ef415702ec82301fb743",
-    "seconds": 11.9,
-    "tool_commit": "2792ad40686a2381ad50bd2380522ba58434f84e"
+    "peak_mb": 1558,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 13.9,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D50": {
     "axioms": [
@@ -1392,9 +1419,9 @@
      "seconds": 300
     },
     "peak_mb": 1500,
-    "prover_sha256": "22bfb86385a23e08d54bb08edbdf83405bc5327c1f67ef415702ec82301fb743",
-    "seconds": 2.3,
-    "tool_commit": "2792ad40686a2381ad50bd2380522ba58434f84e"
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 2.4,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    }
   }
  },
@@ -1411,21 +1438,21 @@
    "causes": {
     "at 134217806#32: alignment not proved: (BitVec.toNat b + 8172) % 4 = 0": 1,
     "at 134218046#32: load": 1,
-    "contract goal not solved": 2,
+    "contract goal not solved": 3,
     "load from a table at an unknown index": 4,
     "memory bound not proved": 5,
     "no output": 3,
-    "time limit": 10
+    "time limit": 8
    },
    "contradicted": 2,
    "functions": 50,
    "labels": {
     "contradicted": 2,
-    "inconclusive": 26,
-    "unconditional": 22
+    "inconclusive": 25,
+    "unconditional": 23
    },
-   "measure4_unconditional": 22,
-   "measure6_samples_accepted": 4400,
+   "measure4_unconditional": 23,
+   "measure6_samples_accepted": 4600,
    "measured": 50,
    "samples": 10000
   },
@@ -1435,7 +1462,6 @@
     "contract goal not solved": 1,
     "load from a table at an unknown index": 4,
     "memory bound not proved": 3,
-    "memory limit": 1,
     "no output": 4,
     "no rule for an instruction": 1,
     "time limit": 3
@@ -1444,11 +1470,11 @@
    "functions": 50,
    "labels": {
     "contradicted": 2,
-    "inconclusive": 20,
-    "unconditional": 28
+    "inconclusive": 19,
+    "unconditional": 29
    },
-   "measure4_unconditional": 28,
-   "measure6_samples_accepted": 5600,
+   "measure4_unconditional": 29,
+   "measure6_samples_accepted": 5800,
    "measured": 50,
    "samples": 10000
   }
