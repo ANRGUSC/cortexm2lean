@@ -23,7 +23,7 @@ def Lin.eval (ρ : List Word) : Lin → Word
   | .sub a b => a.eval ρ - b.eval ρ
   | .neg a => - a.eval ρ
   | .not a => ~~~ a.eval ρ
-  | .mul a n => a.eval ρ * BitVec.ofNat 32 n
+  | .mul a n => BitVec.ofNat 32 n * a.eval ρ
   | .shl a n => a.eval ρ <<< n
 
 /-- Constant first, then the coefficients of the atoms. -/
@@ -102,7 +102,7 @@ theorem Lin.poly_eval (ρ : List Word) (e : Lin) : pev (1 :: ρ) e.poly = e.eval
     rw [poly, pev_add, pev_mul, ih, eval, m1, BitVec.not_eq_neg_add]
     simp only [pev, m1, pev_nil, BitVec.add_zero]
     rw [BitVec.add_comm, BitVec.sub_eq_add_neg]; rfl
-  | mul a n ih => rw [poly, pev_mul, ih, eval, ofNat_mod, BitVec.mul_comm]
+  | mul a n ih => rw [poly, pev_mul, ih, eval, ofNat_mod]
   | shl a n ih =>
     rw [poly, pev_mul, ih, eval, ofNat_mod, BitVec.shiftLeft_eq_mul_twoPow, BitVec.mul_comm]
     congr 1; apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_twoPow]

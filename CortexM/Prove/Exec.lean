@@ -55,6 +55,14 @@ def decideK (p : Expr) : MetaM Expr := do
   let inst ← synthInstance (mkApp (mkConst ``Decidable) p)
   return mkApp3 (mkConst ``of_decide_eq_true) p inst boolRfl
 
+/-- As `decideK`, but the kernel evaluates it first, so that a false claim is an error here. -/
+def decideChecked (p : Expr) : MetaM Expr := do
+  let inst ← synthInstance (mkApp (mkConst ``Decidable) p)
+  let e := mkApp2 (mkConst ``Decidable.decide) p inst
+  let r ← ofExceptKernelException (Kernel.whnf (← getEnv) {} e)
+  unless r.isConstOf ``true do throwError "not true: {p}"
+  return mkApp3 (mkConst ``of_decide_eq_true) p inst boolRfl
+
 def site (a : Nat) : X (Option Site) := do
   if let some s := (← get).sites[a]? then return some s
   let c ← read
@@ -189,6 +197,10 @@ partial def ev (e : Expr) : X Expr := do
   let fn := e.getAppFn
   let .const n _ := fn | return e
   let args := e.getAppArgs
+  if ← isMatcher n then
+    let r ← whnfCore e
+    if r == e then return e
+    return ← ev r
   if n == ``regs && args.size == 17 then
     let some k ← finLit? args[16]! | throwError "register index {args[16]!}"
     return ← markDone args[k]!

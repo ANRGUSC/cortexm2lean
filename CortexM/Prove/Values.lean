@@ -266,6 +266,7 @@ theorem ext_all {m : Nat} (x : BitVec m) : x.extractLsb' 0 m = x := by
 theorem ext_up {w n s l : Nat} (x : BitVec w) (h : s + l ≤ n) : (x.setWidth n).extractLsb' s l = x.extractLsb' s l := by
   apply BitVec.eq_of_getLsbD_eq; intro i hi
   simp [BitVec.getLsbD_extractLsb', hi, show s + i < n by omega]
+attribute [cm_val] BitVec.setWidth_and BitVec.setWidth_or BitVec.setWidth_xor
 attribute [cm_val] ext_low ext_high ext_all ext_up
 @[cm_val] theorem ext_shr {w s l r : Nat} (x : BitVec w) : (x >>> r).extractLsb' s l = x.extractLsb' (r + s) l := by
   apply BitVec.eq_of_getLsbD_eq; intro i hi
@@ -306,6 +307,8 @@ theorem and_mask {n : Nat} (x : Word) (h : n < 32) : x &&& BitVec.ofNat 32 (2 ^ 
   rw [Nat.mod_eq_of_lt (a := x.toNat % 2 ^ n) (by omega)]
 @[cm_val] theorem and_ff (x : Word) : x &&& 0xFF#32 = (x.setWidth 8).setWidth 32 := and_mask x (n := 8) (by decide)
 @[cm_val] theorem and_ffff (x : Word) : x &&& 0xFFFF#32 = (x.setWidth 16).setWidth 32 := and_mask x (n := 16) (by decide)
+theorem and_1 (x : Word) : x &&& 1#32 = (x.setWidth 1).setWidth 32 := and_mask x (n := 1) (by decide)
+theorem and_1' (x : Word) : 1#32 &&& x = (x.setWidth 1).setWidth 32 := by rw [BitVec.and_comm]; exact and_1 x
 @[cm_val] theorem and_ff' (x : Word) : 0xFF#32 &&& x = (x.setWidth 8).setWidth 32 := by rw [BitVec.and_comm]; exact and_ff x
 
 @[cm_val] theorem setWidth_low {w n : Nat} (x : BitVec w) (h : w ≤ n) : (x.setWidth n).setWidth w = x := by
@@ -367,7 +370,7 @@ partial def parseLin (e : Expr) : StateM LinSt Expr := do
   | (``Neg.neg, #[_, _, a]) => return mkApp (mkConst ``Lin.neg) (← parseLin a)
   | (``Complement.complement, #[_, _, a]) => return mkApp (mkConst ``Lin.not) (← parseLin a)
   | (``HMul.hMul, #[_, _, _, _, a, b]) =>
-    if let some n := wordLit? b then return mkApp2 (mkConst ``Lin.mul) (← parseLin a) (mkNatLit n)
+    if let some n := wordLit? a then return mkApp2 (mkConst ``Lin.mul) (← parseLin b) (mkNatLit n)
     else atom e
   | _ => atom e
 where
@@ -409,14 +412,14 @@ def buildLin (atoms : Array Expr) (p : Array Nat) : Expr := Id.run do
   for i in order do
     let c := p[i + 1]!
     if c != 0 && c < 2 ^ 31 then
-      let t := if c == 1 then atoms[i]! else wMul atoms[i]! (wordLit c)
+      let t := if c == 1 then atoms[i]! else wMul (wordLit c) atoms[i]!
       acc := some (match acc with | none => t | some a => wAdd a t)
   let mut k := p[0]!
   for i in order do
     let c := p[i + 1]!
     if c ≥ 2 ^ 31 then
       let c := m - c
-      let t := if c == 1 then atoms[i]! else wMul atoms[i]! (wordLit c)
+      let t := if c == 1 then atoms[i]! else wMul (wordLit c) atoms[i]!
       match acc with
       | none => if k == 0 then acc := some (wNeg t) else acc := some (wSub (wordLit k) t); k := 0
       | some a => acc := some (wSub a t)
@@ -535,6 +538,23 @@ simproc_decl shrApp (_ >>> _) := fun e => do
   let new ← mkAppM ``HShiftRight.hShiftRight #[mkApp3 (mkConst ``BitVec.setWidth) (mkNatLit k) (mkNatLit 32) y, mkNatLit (r - m)]
   let h := mkAppN (mkConst ``shr_app') #[mkNatLit k, mkNatLit m, mkNatLit r, y, x, ← leDec (k + m) 32, ← leDec m r]
   return .visit { expr := new, proof? := some (← mkExpectedTypeHint h (← mkEq e new)) }
+
+/-- A literal factor goes first. The kernel unfolds a product by its second factor, which must not be a large number. -/
+simproc_decl litFirst ((_ * _ : BitVec _)) := fun e => do
+  let_expr HMul.hMul _ _ _ _ a b := e | return .continue
+  if (← getBitVecValue? b).isSome && (← getBitVecValue? a).isNone then
+    let h ← mkAppM ``BitVec.mul_comm #[a, b]
+    let some (_, _, r) := (← inferType h).eq? | return .continue
+    return .visit { expr := r, proof? := some h }
+  return .continue
+simproc_decl litFirstNat ((_ * _ : Nat)) := fun e => do
+  let_expr HMul.hMul _ _ _ _ a b := e | return .continue
+  let la := (← getNatValue? a).isSome; let lb := (← getNatValue? b).isSome
+  if (lb && !la) || (!la && !lb && Expr.lt b a) then
+    let h ← mkAppM ``Nat.mul_comm #[a, b]
+    let some (_, _, r) := (← inferType h).eq? | return .continue
+    return .visit { expr := r, proof? := some h }
+  return .continue
 
 /-- Sign bit of a literal. -/
 simproc_decl msbLit (BitVec.msb _) := fun e => do

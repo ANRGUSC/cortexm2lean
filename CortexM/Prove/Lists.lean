@@ -72,6 +72,9 @@ theorem getD_bytes (n v j : Nat) : (bytes n v).getD j 0 = if j < n then BitVec.o
     | succ j =>
       simp only [bytes, List.getD_cons_succ, ih, Nat.add_lt_add_iff_right, Nat.div_div_eq_div_mul]
       rw [Nat.pow_succ, Nat.mul_comm]
+theorem take_getD {l : List Byte} {n : Nat} (h : n ≤ l.length) : l.take n = (List.range n).map fun j => l.getD j 0 := by
+  symm; apply region_eq (by simp; omega)
+  intro j hj; rw [getD_take, ite_eq_left hj]
 theorem getD_replicate (n j : Nat) (b : Byte) : (List.replicate n b).getD j 0 = if j < n then b else 0 := by
   simp only [List.getD_eq_getElem?_getD, List.getElem?_replicate]; split <;> rfl
 

@@ -39,13 +39,16 @@ abbrev Y := StateRefT (Array MVarId) X
 def natSimp : MetaM (Simp.Context × Simp.SimprocsArray) := do
   let some ext ← getSimpExtension? `bitvec_to_nat | throwError "bitvec_to_nat"
   let mut t ← ext.getTheorems
-  t ← t.addConst ``Nat.mul_comm
+  t ← t.addConst ``BitVec.msb_eq_decide
+  for n in #[``BitVec.slt, ``BitVec.sle] do t ← t.addDeclToUnfold n
   for n in #[``toNat_ite, ``toNat_app, ``toNat_ror, ``toNat_pair', ``toNat_up', ``BitVec.extractLsb'_toNat, ``BitVec.toInt_eq_toNat_cond] do t ← t.addConst n (prio := 2000)
   for n in #[``Size.bytes, ``Nat.mod_eq_of_lt] do
     if n == ``Size.bytes then t ← t.addDeclToUnfold n
   let ctx ← Simp.mkContext (config := { failIfUnchanged := false }) (simpTheorems := #[t]) (congrTheorems := ← getSimpCongrTheorems)
   let own ← ({} : Simp.Simprocs).add ``maskNat false
   let own ← own.add ``natApp false
+  let own ← own.add ``litFirst true
+  let own ← own.add ``litFirstNat true
   return (ctx, #[own, ← Simp.getSimprocs])
 
 initialize registerTraceClass `cm.omega
@@ -638,6 +641,18 @@ def pureDest : Instr → Option Reg
   | .test .. => some 0
   | _ => none
 
+partial def dbgCheck (e : Expr) : MetaM Unit := do
+  match e with
+  | .lam .. => lambdaTelescope e fun _ b => dbgCheck b
+  | .app .. =>
+    for a in e.getAppArgs do
+      if ← isProof a then dbgCheck a
+    IO.eprintln s!"check {e.getAppFn} : {(← ppExpr (← inferType e)).pretty.take 700}"
+    match Kernel.check (← getEnv) (← getLCtx) e with
+    | .ok _ => IO.eprintln "ok"
+    | .error _ => IO.eprintln "bad"
+  | _ => pure ()
+
 /-- One step of the goal `WP ..`. Returns the new goals; `none` at the return address. -/
 def stepWP (g : MVarId) (w : WPv) : X (Option (Array MVarId)) := g.withContext do
   if isStop w.pc w.E then return none
@@ -678,6 +693,22 @@ def stepWP (g : MVarId) (w : WPv) : X (Option (Array MVarId)) := g.withContext d
       ruleB ``WP.itS w (nm ++ [(`P, P), (`hp, h)]) fun ty => do
         if (wp? ty).isSome then next w ty else exProof hE w' i' s.len
   let (pf, new) ← act.run #[]
+  if (← IO.getEnv "CMK").isSome then
+    -- debugging: let the kernel check this step alone
+    let mut pf' := pf
+    for m in new do
+      let some d := (← getMCtx).findDecl? m | continue
+      let _ := d
+      let ty ← m.getType
+      pf' := pf'.replace fun e => if e == .mvar m then some (mkApp2 (mkConst ``sorryAx [0]) ty (mkConst ``false)) else none
+    let t0 ← IO.monoMsNow
+    if (← IO.getEnv "CMK") == some "2" then
+      dbgCheck pf'
+    match Kernel.check (← getEnv) (← getLCtx) pf' with
+    | .ok _ => pure ()
+    | .error e => IO.eprintln s!"KERNEL at {← ppExpr w.pc}: {← (e.toMessageData {}).toString}"
+    let t1 ← IO.monoMsNow
+    if t1 - t0 > 50 then IO.eprintln s!"kernel {t1 - t0} ms at {← ppExpr w.pc}"
   g.assign pf
   return some new
 where
