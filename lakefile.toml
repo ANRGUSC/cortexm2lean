@@ -16,3 +16,10 @@ root = "ThumbMain"
 name = "replay"
 root = "ReplayMain"
 supportInterpreter = true
+
+# Whole programs proved from reset
+[[lean_lib]]
+name = "Stm32"
+srcDir = "examples/stm32"
+roots = ["blinky", "systick"]
+globs = ["blinky.+", "systick.+"]
