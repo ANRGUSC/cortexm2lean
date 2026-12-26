@@ -2462,7 +2462,7 @@
      "agreed": 80,
      "unicorn": 0,
      "qemu": 80,
-     "note": "half after a matching LDREX; an unaligned STREX without one is not compared (qemu does not fault)"
+     "note": "most after a matching LDREX, the rest without; an unaligned STREX without one is not compared (qemu does not fault)"
     },
     {
      "id": "STREXB",
@@ -2471,7 +2471,7 @@
      "agreed": 80,
      "unicorn": 0,
      "qemu": 80,
-     "note": "half after a matching LDREX; an unaligned STREX without one is not compared (qemu does not fault)"
+     "note": "most after a matching LDREX, the rest without; an unaligned STREX without one is not compared (qemu does not fault)"
     },
     {
      "id": "STREXH",
@@ -2480,7 +2480,7 @@
      "agreed": 80,
      "unicorn": 0,
      "qemu": 80,
-     "note": "half after a matching LDREX; an unaligned STREX without one is not compared (qemu does not fault)"
+     "note": "most after a matching LDREX, the rest without; an unaligned STREX without one is not compared (qemu does not fault)"
     },
     {
      "id": "LDREX",
