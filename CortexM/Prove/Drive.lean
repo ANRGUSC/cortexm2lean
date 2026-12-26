@@ -117,6 +117,9 @@ def natSimp : MetaM (Simp.Context × Simp.SimprocsArray) := do
   let own ← ({} : Simp.Simprocs).add ``maskNat false
   let own ← own.add ``natApp false
   let own ← own.add ``maskLit true
+  let own ← own.add ``maskRight true
+  let own ← own.add ``andMasks true
+  let own ← own.add ``orMask true
   let own ← own.add ``modFits true
   let own ← own.add ``litFirst true
   let own ← own.add ``litFirstNat true

@@ -604,6 +604,43 @@ simproc_decl maskLit (fieldMask _ _) := fun e => do
     return .done { expr := v, proof? := some (← mkExpectedTypeHint (← mkEqRefl v) (← mkEq e v)) }
   | .error _ => return .continue
 
+theorem and_lits {w : Nat} (x a b c : BitVec w) (h : a &&& b = c) : x &&& a &&& b = x &&& c := by rw [BitVec.and_assoc, h]
+/-- Two masks are one. -/
+simproc_decl andMasks (_ &&& _ &&& _) := fun e => do
+  let_expr HAnd.hAnd _ _ _ _ xa b := e | return .continue
+  let_expr HAnd.hAnd _ _ _ _ x a := xa | return .continue
+  unless (← inferType x).isAppOf ``BitVec || (← whnfR (← inferType x)).isAppOf ``BitVec do return .continue
+  let some ⟨w, v⟩ ← getBitVecValue? b | return .continue
+  let some ⟨_, u⟩ ← getBitVecValue? a | return .continue
+  let c := mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit w) (mkNatLit (u.toNat &&& v.toNat))
+  let h ← mkExpectedTypeHint (← mkEqRefl c) (← mkEq (← mkAppM ``HAnd.hAnd #[a, b]) c)
+  return .visit { expr := ← mkAppM ``HAnd.hAnd #[x, c], proof? := some (← mkAppM ``and_lits #[x, a, b, c, h]) }
+
+theorem or_mask {w : Nat} (x a b : BitVec w) (h : a &&& b = 0#w) : (x ||| a) &&& b = x &&& b := by
+  apply BitVec.eq_of_getLsbD_eq; intro i hi
+  have h := congrArg (·.getLsbD i) h
+  simp only [BitVec.getLsbD_and, BitVec.getLsbD_or, BitVec.getLsbD_zero] at h ⊢
+  generalize x.getLsbD i = p at *; generalize a.getLsbD i = q at *; generalize b.getLsbD i = r at *
+  revert h; cases p <;> cases q <;> cases r <;> decide
+/-- Bits set outside a mask. -/
+simproc_decl orMask ((_ ||| _) &&& _) := fun e => do
+  let_expr HAnd.hAnd _ _ _ _ xa b := e | return .continue
+  let_expr HOr.hOr _ _ _ _ x a := xa | return .continue
+  unless (← whnfR (← inferType x)).isAppOf ``BitVec do return .continue
+  let some ⟨w, v⟩ ← getBitVecValue? b | return .continue
+  let some ⟨_, u⟩ ← getBitVecValue? a | return .continue
+  unless u.toNat &&& v.toNat == 0 do return .continue
+  let z := mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit w) (mkNatLit 0)
+  let h ← mkExpectedTypeHint (← mkEqRefl z) (← mkEq (← mkAppM ``HAnd.hAnd #[a, b]) z)
+  return .visit { expr := ← mkAppM ``HAnd.hAnd #[x, b], proof? := some (← mkAppM ``or_mask #[x, a, b, h]) }
+
+/-- A mask on the left goes to the right. -/
+simproc_decl maskRight (_ &&& _) := fun e => do
+  let_expr HAnd.hAnd _ _ _ _ a x := e | return .continue
+  unless (← whnfR (← inferType x)).isAppOf ``BitVec do return .continue
+  if (← getBitVecValue? a).isNone || (← getBitVecValue? x).isSome then return .continue
+  return .visit { expr := ← mkAppM ``HAnd.hAnd #[x, a], proof? := some (← mkAppM ``BitVec.and_comm #[a, x]) }
+
 /-- `x &&& mask` as a number, for a mask that is one run of ones. -/
 simproc_decl maskNat (BitVec.toNat (_ &&& _)) := fun e => do
   let_expr BitVec.toNat wE a := e | return .continue

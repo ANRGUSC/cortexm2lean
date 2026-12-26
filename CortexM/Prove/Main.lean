@@ -77,7 +77,7 @@ unsafe def mkCx (imgE : Expr) : MetaM Cx := do
     if d.userName == `halign then
       sctx := sctx.setSimpTheorems (sctx.simpTheorems.push (← ({} : SimpTheorems).add (.fvar d.fvarId) #[] d.toExpr))
   let mut own : Simp.Simprocs := {}
-  for n in #[``linAdd, ``linSub, ``linNeg, ``litFirst, ``msbLit, ``extApp, ``setApp, ``shrApp, ``maskLit] do own ← own.add n true
+  for n in #[``linAdd, ``linSub, ``linNeg, ``litFirst, ``msbLit, ``extApp, ``setApp, ``shrApp, ``maskLit, ``andMasks, ``orMask] do own ← own.add n true
   return { image, imgE, sctx, procs := #[procs, own] }
 
 /-- Names of the definitions that a contract is made of. -/

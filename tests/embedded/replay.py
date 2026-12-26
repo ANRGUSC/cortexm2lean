@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The two board programs in the Lean model against Unicorn, and the SysTick program in qemu's STM32F405.
+"""The board programs and echo in the Lean model against Unicorn, and the SysTick program in qemu's STM32F405.
 usage: replay.py BOARD_BINARY [--samples PROGRAMS_DIR] [--full] [--qemu] [--json FILE]
 
 The observation is the order, size, address and value of all peripheral writes and exception entries,
@@ -80,6 +80,30 @@ def unicorn(name, inp, delay, rng):
     b.go(tail); return b.events, struct.unpack('<I', b.uc.mem_read(0x20000004, 4))[0]
 
 
+def echo(prof, words, rng):
+    """The echo image in Unicorn, with the strings in its mailbox. Returns status, output and error output."""
+    b = (ROOT / f'examples/programs/echo/echo.{prof}.elf').read_bytes(); uc = Uc(UC_ARCH_ARM, UC_MODE_THUMB | UC_MODE_MCLASS)
+    uc.ctl_set_cpu_model(UC_CPU_ARM_CORTEX_M0 if prof == 'v6m' else UC_CPU_ARM_CORTEX_M3)
+    uc.mem_map(0, 0x1000, UC_PROT_READ | UC_PROT_EXEC); uc.mem_map(RAM, 0x40000); uc.mem_write(RAM, rng.randbytes(0x40000))
+    ph, n = struct.unpack_from('<I', b, 28)[0], struct.unpack_from('<H', b, 44)[0]
+    for k in range(n):
+        t, off, _, pa, fs, *_ = struct.unpack_from('<8I', b, ph + 32 * k)
+        if t == 1 and fs: uc.mem_write(pa, b[off:off + fs])
+    uc.mem_write(0x20020000, struct.pack('<I', len(words))); uc.mem_write(0x20020008, b''.join(w + b'\0' for w in words))
+    sp0, pc = struct.unpack('<II', uc.mem_read(0, 8)); uc.reg_write(UC_ARM_REG_SP, sp0)
+    uc.hook_add(UC_HOOK_MEM_WRITE, lambda u, t, a, n, v, d: u.emu_stop() if v == 1 else None, begin=0x20021000, end=0x20021003)
+    uc.emu_start(pc, 0xFFFFFFFE, count=1000000)
+    code, n1, n2 = struct.unpack('<III', uc.mem_read(0x20021004, 12))
+    return code, bytes(uc.mem_read(0x20021010, n1)), bytes(uc.mem_read(0x20022010, n2))
+
+
+def words():
+    """50 argument lists of echo."""
+    rng = random.Random('board:echo'); word = lambda: bytes(rng.randrange(1, 256) for _ in range(rng.randrange(17)))
+    fixed = [[], [b'-n'], [b''], [b'', b''], [b'-n', b''], [b'-n', b'-n'], [b'a', b'-n'], [b'-nn'], [b'-'], [b'-n', b'x', b'y'], [b'0123456789abcdef'] * 3]
+    return fixed + [([b'-n'] if rng.random() < .3 else []) + [word() for _ in range(rng.randrange(3))] for _ in range(39)]
+
+
 def model(board, lines):
     with tempfile.NamedTemporaryFile('w', suffix='.txt') as f:
         f.write('\n'.join(lines) + '\n'); f.flush()
@@ -140,6 +164,18 @@ if __name__ == '__main__':
             if not good: print(f'{name} differs: {str(s)[:200]}\n  model {str(ev)[:300]} {n}\n  unicorn {str(want)[:300]}')
         print(f'{name}: {ok} of {len(S)} runs equal, {events} events, {steps} instructions'); fail += len(S) - ok
         rep[name] = {'runs': len(S), 'equal': ok, 'events': events, 'model_instructions': steps, 'image_unchanged': a.full or name == 'systick'}
+    W = words(); pack = lambda w: str(int.from_bytes(b'\1' + w, 'big'))
+    for prof in ('v6m', 'v7m'):
+        with tempfile.NamedTemporaryFile('w', suffix='.txt') as f:
+            f.write(''.join(' '.join(['echo', prof, *map(pack, [b'echo', *w])]) + '\n' for w in W)); f.flush()
+            L = sp.run([a.board, f.name], capture_output=True, text=True, check=True).stdout.splitlines()
+        ok = 0
+        for w, l in zip(W, L, strict=True):
+            c, o, e = echo(prof, [b'echo', *w], rng); n = w[:1] == [b'-n']
+            good = l.split() == [str(c), str(len(o)), str(len(e)), *map(str, o)] and (c, o, e) == (0, b' '.join(w[n:]) + b'\n' * (not n), b'')
+            ok += good
+            if not good: print('echo differs', prof, w, l[:200], c, o, e)
+        print(f'echo {prof}: {ok} of {len(W)} runs equal'); fail += len(W) - ok; rep['echo_' + prof] = {'runs': len(W), 'equal': ok, 'image_unchanged': True}
     if a.qemu:
         (ev, n, _), got = model(a.board, ['systick 1000 0 0 0 0 ' + '1000 ' * 2000])[0], qemu()
         ok = [e for e in ev if e[1] < 0xE0000000] == got and n == 2000; fail += not ok
