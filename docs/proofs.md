@@ -40,7 +40,8 @@ the tool reports the cause.
 `evidence/proofs-dev.json` has the label, time, memory, axioms or cause for each of the 50 development functions on both
 profiles. Labels are `unconditional` (proved), `contradicted` (the negation is proved: the code disagrees with its documentation)
 and `inconclusive`. Reproduce with `bench/prove.py` after `bench/run.py`. Each row has the time limit it was measured with (`limit_s`):
-rows with a result were measured with 300 s, the open ones with 60 s on an earlier version, so an open row can still close.
+rows with a result were measured with 300 s, most open ones with 60 s on an earlier version, so an open row can still close.
+Three refutations with a given input need more than 6 GB in the kernel and are stopped by the system, so they count as open here.
 
 For four of the contradicted functions the input is written by hand and, like the contracts, not in this repository
 (`CC2LEAN_COUNTEREXAMPLES` names the file); the proof that the

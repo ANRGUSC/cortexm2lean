@@ -48,7 +48,8 @@ def lean(args, path, seconds):
         out, _ = p.communicate()
         why = 'time limit'
     peak = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss // 1024
-    if p.returncode and not why and ('excessive memory' in out or 'memory' in out[-300:]):
+    # the system kills a process that outgrows the machine: `-M` doesn't count the kernel's large numbers
+    if p.returncode and not why and (p.returncode == -signal.SIGKILL or 'excessive memory' in out or 'memory' in out[-300:]):
         why = 'memory limit'
     return out, round(time.time() - t, 1), peak, why or (None if p.returncode == 0 else 'error')
 
