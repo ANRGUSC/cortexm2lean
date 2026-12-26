@@ -9,8 +9,19 @@ A theorem about no input would be true and worthless. So the tool also proves `C
 contract allows fits into memory. It looks for one at the edges of the types, or takes yours (`--witness`). If it has none, the label is
 `inconclusive` and says that the theorem might be empty. Before any proof, a second reader compares the bytes of the image with the ELF.
 
+**Globals.** `MeetsContract` starts with the values that the ELF gives to writable globals. If the image has such data, the tool first tries
+`MeetsContractAnyData` (`CortexM/Machine/AnyData.lean`): the same claim for any bytes in them, from which `MeetsContract` follows. Only that one is
+`unconditional`. If only `MeetsContract` can be proved, the label is `conditional`, with the cause "start values of globals".
+
+**The judge.** A contract is a Lean file, and a Lean file can change what later text means, `#print axioms` included. So the label doesn't come from
+Lean's output. `checkproof` (`CheckMain.lean`), a separate process, reads the compiled theorem as plain constants, without the contract's syntax or
+initialisers. It has the kernel check the image, the contract and the proof again on top of the library alone, compares the type of the
+theorem as an expression with the claim about the image, signature and contract of the expected modules, and collects the axioms itself. Hashes show that
+the compiled library, the judge and the image didn't change while the contract was compiled. A contract still runs as code while Lean
+compiles it, so compile only contracts that you would run.
+
 ```sh
-lake build CortexM.Prove
+lake build CortexM.Prove checkproof
 python3 -m tools.prove --elf examples/functions/elf/clamp_u32-armv7m.elf --profile armv7m \
   --signature examples/functions/contracts/clamp_u32.json --contract examples/functions/contracts/clamp_u32.lean \
   --name clamp_u32.contract --out build/clamp        # exit code 0: proved
@@ -42,23 +53,27 @@ the tool reports the cause.
 
 ## Results
 
-`evidence/proofs-dev.json` has the label, time, memory, axioms or cause for each of the 50 development functions on both
-profiles, with the hash of the ELF and of the contract, the commit of the prover, and the limits. Labels are `unconditional` (proved, and
-not empty), `contradicted` (the negation is proved: the code disagrees with its documentation) and `inconclusive`. Counts are in
+`evidence/proofs-dev.json` has the label, claim, time, memory, axioms or cause for each of the 50 development functions on both
+profiles, with the hashes of ELF, signature and contract, the commits of prover and runner, and the limits. Labels are `unconditional` (proved, and
+not empty), `conditional` (proved for the start values of globals in the ELF only), `contradicted` (the negation is proved: the code disagrees with its documentation) and `inconclusive`. Counts are in
 [scorecard.md](scorecard.md).
 
 ```sh
 export CC2LEAN_COHORT=/path/to/cohort/dev-v1 CC2LEAN_SRC=/path/to/sources CORTEXM_WORK=/path/to/work
 python3 bench/run.py              # builds and imports the images
-python3 bench/prove.py            # proves; --new keeps rows with the same inputs and prover, so it resumes a stopped run
+python3 bench/prove.py            # proves; --new keeps rows with the same inputs, prover and runner, so it resumes a stopped run
 ```
 
 The limits are 2 cores, 6 GB and 5 minutes per function. Every 50 ms the resident memory of the whole process tree is added up, and a
-function above the limit is stopped with the cause `memory limit`.
+function above the limit is stopped with the cause `memory limit`. Proof, witness and search for a counterexample are inside the 5 minutes. The
+judge's second look at a finished theorem is not: its time is in the rows as `check_seconds`. Import and the compiling of image and contract
+aren't counted here either; they take a few seconds.
 
 **Another cohort or side.** `CC2LEAN_SIDE` names the side: the list `<side>.json` and the folder `contracts/<side>/` of the cohort. Function
 names can be anything. The first `bench/run.py` makes the manifest of a side that was never built. `CORTEXM_EVIDENCE` puts the results into
-another folder. They hold numbers, hashes and general causes, never the text of a contract. That and Lean's full messages stay in `CORTEXM_WORK`.
+another folder. For a side other than `dev`, results, manifest and output hold ids, numbers, hashes and general causes: no names of symbols, projects or
+macros, no messages of compilers, no contract text. All of that stays in `CORTEXM_WORK`. If something fails for one function, that is
+the cause of its row, and the run goes on.
 
 **Counterexamples.** For a function without a proof the tool tries inputs at the edges of the types. `CC2LEAN_COUNTEREXAMPLES` names a file with
 inputs written by hand for four functions of the development side; like the contracts it is not in this repository.

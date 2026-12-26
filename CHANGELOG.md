@@ -12,6 +12,7 @@ New:
   A second reader compares the bytes.
 - **Call contracts** (`CortexM/Machine/Aapcs.lean`): what it means that a compiled function meets its contract.
 - **Automatic proofs of whole functions** (`CortexM/Prove`, `tools/prove`): with standard axioms only. If the code is wrong, the tool can prove that instead.
+  A separate process, `checkproof`, judges each finished theorem. Functions with writable globals are proved for any start values of them.
 - **Whole programs proved from reset** (`CortexM/Embedded`, `examples`): blinking LED, the same with the SysTick interrupt, and `echo`.
 - **Package**: the `cortexm2lean` command, and the Lean library as a Lake dependency.
 - **[Scorecard](docs/scorecard.md)** made from the evidence files.

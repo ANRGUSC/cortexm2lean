@@ -73,7 +73,7 @@ The first version of the project, a small register-only model with its own extra
 ## Development
 
 ```sh
-lake build && lake build CortexM.Prove         # model and programs, then the prover
+lake build && lake build CortexM.Prove checkproof  # model and programs, then the prover
 pip install -e '.[replay]'                     # adds the Unicorn emulator
 python3 -m unittest discover -s tests
 ```

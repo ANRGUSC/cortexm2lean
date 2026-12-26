@@ -53,7 +53,8 @@ function (`Callable`) shows that its theorem is not empty.
 
 **Assumed, not proved:** the regions and the stack are ordinary RAM, division by zero gives 0 and unaligned word access is
 allowed on ARMv7-M (both as after reset), no interrupt changes the call's memory, and the model matches the processor. A function may
-change its image's writable data, such as the kit's allocator arena, so each theorem is about a first call.
+change its image's writable data, such as the kit's allocator arena, so `MeetsContract` for an image with such data is about a first call.
+`MeetsContractAnyData` (`CortexM/Machine/AnyData.lean`) is the same claim for any contents of that data at entry.
 
 Four more points to know when you read a theorem:
 

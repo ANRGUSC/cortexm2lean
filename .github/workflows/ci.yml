@@ -139,6 +139,8 @@ jobs:
         run: lake build CortexM.Prove CC2Lean checkproof
       - name: Prove the example functions from their ELFs
         run: lake env python examples/functions/run.py
+      - name: Contracts that try to fool the tool, start values of globals, limits
+        run: lake env python -m unittest tests.test_prove -v
   clean-install:
     # A new machine with only what the documentation says: the package as an sdist, elan, and the commands of the pages
     runs-on: ubuntu-24.04
