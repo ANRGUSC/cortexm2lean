@@ -416,8 +416,11 @@ def isolated (g : MVarId) (act : MVarId → X Unit) : X Unit := do
   if h.hasMVar || h.hasSorry then throwError "open goals"
   let h ← g.withContext <| mkAuxTheorem ty h (zetaDelta := true)
   let env ← getEnv
+  let tasks := (← getThe Core.State).snapshotTasks
   saved.restore
   setEnv env
+  -- the kernel checks the theorem in one of these tasks, which also holds its error if there is one
+  modifyThe Core.State fun s => { s with snapshotTasks := tasks }
   modify fun s => { s with nat := nat }
   g.assign h
 
@@ -469,9 +472,16 @@ partial def runAll (finish : MVarId → X Unit) (g : MVarId) : X Unit := do
 /-- Case split on the shape of the input, given by the parameters. -/
 elab "cm_shape" : tactic => do
   let g ← getMainGoal
-  let_expr MeetsContract _ sig _ := ← instantiateMVars (← g.getType) | throwError "not a MeetsContract goal"
+  let ty ← instantiateMVars (← g.getType)
+  let (any, sig) ← match_expr ty with
+    | MeetsContract _ sig _ => pure (false, sig)
+    | MeetsContractAnyData _ sig _ => pure (true, sig)
+    | _ => throwError "not a MeetsContract goal"
   let s ← unsafe evalE (List Param) (mkApp (mkConst ``List [0]) (mkConst ``Param)) (mkApp (mkConst ``Signature.params) sig)
-  evalTactic (← `(tactic| refine meets_of (by decide) ?_))
+  if any then
+    evalTactic (← `(tactic| refine meetsAny_of (by decide) ?_))
+    evalTactic (← `(tactic| intro $(mkIdent `fD):ident))
+  else evalTactic (← `(tactic| refine meets_of (by decide) ?_))
   evalTactic (← `(tactic| intro $(mkIdent `vs) $(mkIdent `bss) $(mkIdent `as) $(mkIdent `b) $(mkIdent `E) $(mkIdent `r) $(mkIdent `f) $(mkIdent `fS)
      $(mkIdent `hpre) $(mkIdent `hty) $(mkIdent `hlen) $(mkIdent `hE) $(mkIdent `hb) $(mkIdent `hnn) $(mkIdent `hargs) $(mkIdent `hsp) $(mkIdent `hlr)))
   let rfl' := mkIdent `rfl
@@ -526,7 +536,7 @@ elab "cm_init" : tactic => do
   let (_, g) ← g.intro1P
   replaceMainGoal [g]
   let ce := mkIdent `cm_entry; let cd := mkIdent `cm_data
-  evalTactic (← `(tactic| simp only [$ce:ident, $cd:ident, segs, conts, putArgs, place, $(mkIdent sigE.constName!):ident, extend, List.map_nil,
+  evalTactic (← `(tactic| simp only [$ce:ident, $cd:ident, segs, conts, contsAny, dataAny, putArgs, place, $(mkIdent sigE.constName!):ident, extend, List.map_nil,
     List.map_cons, List.nil_append, List.cons_append, List.zipWith_cons_cons, List.zipWith_nil_left, List.zipWith_nil_right, List.foldr_cons, List.foldr_nil, Signature.argBytes, slots,
     List.forall_mem_cons, List.not_mem_nil, false_implies, implies_true, and_true, true_and, forall_const, BitVec.setWidth_eq, hi_append, lo_append,
     setWidth_low, setWidth_up, Nat.reduceMul, Nat.reduceLeDiff, Nat.reduceMod, Nat.reduceAdd, Nat.reduceSub, Nat.reduceLT, ↓reduceIte, Fin.zero_eta, Fin.mk_one, Fin.reduceFinMk, Nat.not_lt_zero, Nat.lt_irrefl] at $hE:ident $hargs:ident $hsp:ident $hb:ident ⊢))
@@ -1251,7 +1261,7 @@ elab "cm_run" : tactic => do
       IO.eprintln s!"steps {st.steps} splits {st.paths} omega {st.omegas} ms {t1 - t0}"
     replaceMainGoal []
 
-/-- Proof of `MeetsContract image signature contract` without any input of its own. -/
+/-- Proof of `MeetsContract image signature contract`, or of `MeetsContractAnyData ..`, without any input of its own. -/
 macro "prove_contract" : tactic => `(tactic| (cm_shape; cm_init; cm_pre; cm_run))
 
 end CortexM.Prove

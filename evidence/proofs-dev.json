@@ -8,16 +8,34 @@
  "functions": {
   "armv6m": {
    "D01": {
-    "cause": "time limit",
+    "bytes_checked": 563,
+    "cause": "contract goal not solved",
+    "contract_sha256": "5e2716ca5ce83182730eed89afbc900c659e46a0a77a96c8b25cb9968b538ba7",
+    "elf_sha256": "ca9cea02d3cd8c7d8a28c45ddf90001dd1024adee69a138a121406627d92032b",
     "label": "inconclusive",
-    "peak_mb": 2933,
-    "seconds": 60.1
+    "limits": {
+     "memory_mb": 6144,
+     "seconds": 300
+    },
+    "peak_mb": 1436,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 4.5,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D02": {
-    "cause": "time limit",
+    "bytes_checked": 817,
+    "cause": "memory limit",
+    "contract_sha256": "4bf37e44c88583e9d1c606414b556ab20f2d96abadb2c75ae0ef613d17dc50b3",
+    "elf_sha256": "53e4fcbd10ddf8038b3903d51fb1c5f6afb08aa951689998f7c0df33de8487a1",
     "label": "inconclusive",
-    "peak_mb": 2204,
-    "seconds": 60.1
+    "limits": {
+     "memory_mb": 6144,
+     "seconds": 300
+    },
+    "peak_mb": 6145,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 36.4,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D03": {
     "axioms": [
@@ -40,10 +58,19 @@
     "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D04": {
-    "cause": "time limit",
+    "bytes_checked": 414,
+    "cause": "memory limit",
+    "contract_sha256": "4d4423f6cfda245fc6d0a13f6265fb07e41a1a67d12b5c5f3217c57d6e0577cd",
+    "elf_sha256": "009c2ca1b48bba8b2b081d70ab95beb9b97a18fe94a88d1efa738f63964700b3",
     "label": "inconclusive",
-    "peak_mb": 1677,
-    "seconds": 60.1
+    "limits": {
+     "memory_mb": 6144,
+     "seconds": 300
+    },
+    "peak_mb": 6145,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 249.5,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D05": {
     "axioms": [
@@ -86,10 +113,19 @@
     "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D07": {
-    "cause": "time limit",
+    "bytes_checked": 5968,
+    "cause": "region content not solved",
+    "contract_sha256": "cff551c140d86fc07debae2982a263cbdcea9a88583e2ce1dd10737a77031841",
+    "elf_sha256": "704d34f7b06f6e2ba37b1c5a2ea1075c503a396325885515b3c2997cbe0e9308",
     "label": "inconclusive",
-    "peak_mb": 2579,
-    "seconds": 60.1
+    "limits": {
+     "memory_mb": 6144,
+     "seconds": 300
+    },
+    "peak_mb": 1461,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 3.8,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D08": {
     "axioms": [
@@ -172,12 +208,20 @@
     "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D12": {
-    "cause": "no output",
+    "bytes_checked": 5690,
+    "cause": "memory limit",
+    "contract_sha256": "5bfddace0ac99d4864d3b98b2ad01ada072798529ac13608b60870cfac3a06e8",
+    "elf_sha256": "d5a32dacf940e9fb8574fe012c4bae614b98ede8aac4354eaad88493bd6611e4",
     "input": "given",
     "label": "inconclusive",
-    "limit_s": 300,
-    "peak_mb": 10569,
-    "seconds": 101.9
+    "limits": {
+     "memory_mb": 6144,
+     "seconds": 300
+    },
+    "peak_mb": 6145,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 49.3,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D13": {
     "axioms": [
@@ -200,26 +244,51 @@
     "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D14": {
-    "cause": "no output",
+    "bytes_checked": 5224,
+    "cause": "memory limit",
+    "contract_sha256": "55f29bf5ea3440499391ab2dc3d9346a221a991801d973c4b7195757acd96ded",
+    "elf_sha256": "33125670b6e1655a7bde4fe90f9843dba38871eddbbf1c9634cdbd6a7bf3a71d",
     "input": "given",
     "label": "inconclusive",
-    "limit_s": 300,
-    "peak_mb": 6144,
-    "seconds": 71.4
+    "limits": {
+     "memory_mb": 6144,
+     "seconds": 300
+    },
+    "peak_mb": 6145,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 53.3,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D15": {
-    "cause": "no output",
+    "bytes_checked": 2534,
+    "cause": "memory limit",
+    "contract_sha256": "b12ea3cd335e43a6a3aa24c9f41c045b74211d2229242673b5991480b020381f",
+    "elf_sha256": "ac17aefefd5b178a0e8ccfd81eea3cd08f2b23daa8be5713a112d9be69b6f017",
     "input": "given",
     "label": "inconclusive",
-    "limit_s": 300,
-    "peak_mb": 12972,
-    "seconds": 118.6
+    "limits": {
+     "memory_mb": 6144,
+     "seconds": 300
+    },
+    "peak_mb": 6146,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 49.9,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D16": {
-    "cause": "load from a table at an unknown index",
+    "bytes_checked": 6012,
+    "cause": "contract goal not solved",
+    "contract_sha256": "5064fa951dd14905d8bc8f5c30bb3bc5cc05dc17c9b0a37e00af98ab95b27a87",
+    "elf_sha256": "c1eaac59c5e181771e676d5f2944dfa1757e335d89c1b011593cf7cfab6bfa2b",
     "label": "inconclusive",
-    "peak_mb": 1438,
-    "seconds": 7.1
+    "limits": {
+     "memory_mb": 6144,
+     "seconds": 300
+    },
+    "peak_mb": 1451,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 2.6,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D17": {
     "axioms": [
@@ -242,16 +311,34 @@
     "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D18": {
-    "cause": "memory bound not proved",
+    "bytes_checked": 6890,
+    "cause": "region content not solved",
+    "contract_sha256": "3ab931f888cc236425e88e87a1b5d9c309a0be0ef4348dbff9dd1f26f0c52e3d",
+    "elf_sha256": "ddc5acd8797a07f3c11b6231ce5d71940d191946a48e5169eda7c64042540318",
     "label": "inconclusive",
-    "peak_mb": 1428,
-    "seconds": 1.9
+    "limits": {
+     "memory_mb": 6144,
+     "seconds": 300
+    },
+    "peak_mb": 1448,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 2.8,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D19": {
-    "cause": "time limit",
+    "bytes_checked": 4964,
+    "cause": "contract goal not solved",
+    "contract_sha256": "ab1bf0993a8a8996db7ed5d419bacaa3bca0715c8a0ed4e36be8d94549e1a1a7",
+    "elf_sha256": "18d2c4a0a14d9887896ee7152b2d74ea67718803ffd1e3b377f5db8d9c424dfc",
     "label": "inconclusive",
-    "peak_mb": 2362,
-    "seconds": 60.1
+    "limits": {
+     "memory_mb": 6144,
+     "seconds": 300
+    },
+    "peak_mb": 1495,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 6.0,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D20": {
     "axioms": [
@@ -274,16 +361,34 @@
     "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D21": {
+    "bytes_checked": 6908,
     "cause": "memory bound not proved",
+    "contract_sha256": "931a475d0bb69d6f84d8ae5b0860afe122a8cda815bb1ccf84e844139fd2a40d",
+    "elf_sha256": "c8b777ccc081421c26cc6760ed2b8e728114fe716d0411a3b3fe4108fc6b4bb6",
     "label": "inconclusive",
-    "peak_mb": 1440,
-    "seconds": 2.9
+    "limits": {
+     "memory_mb": 6144,
+     "seconds": 300
+    },
+    "peak_mb": 1503,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 4.6,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D22": {
+    "bytes_checked": 366,
     "cause": "memory bound not proved",
+    "contract_sha256": "4c5c9344ac10c13395c690ced49d12cee9cb7b4e3a632f9041c5bf1e2b9f0d6e",
+    "elf_sha256": "62d44894df9f878628907d81c80a27e771849bb7d4a48649dda6adf77e476cf1",
     "label": "inconclusive",
-    "peak_mb": 1785,
-    "seconds": 34.5
+    "limits": {
+     "memory_mb": 6144,
+     "seconds": 300
+    },
+    "peak_mb": 5535,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 63.5,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D23": {
     "axioms": [
@@ -306,16 +411,34 @@
     "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D24": {
+    "bytes_checked": 27975,
     "cause": "time limit",
+    "contract_sha256": "ceae9b74929c88d3c90c8a87e49747af39b5a7aa5b7e82f477043b02a565b4f9",
+    "elf_sha256": "c67f224ecf1b93a3d04c83145e736ef708161fbc93651104354605df525eb6eb",
     "label": "inconclusive",
-    "peak_mb": 2084,
-    "seconds": 60.1
+    "limits": {
+     "memory_mb": 6144,
+     "seconds": 300
+    },
+    "peak_mb": 2012,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 285.6,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D25": {
+    "bytes_checked": 335378,
     "cause": "load from a table at an unknown index",
+    "contract_sha256": "c9b5305dda42f9414a536ce7177eb25be3b5c14d0089e56b66a4241fd371a74c",
+    "elf_sha256": "b3d5d08263044716ce04e968a21814fc53edbfef84fa6681440c51db0c72f680",
     "label": "inconclusive",
-    "peak_mb": 1418,
-    "seconds": 1.3
+    "limits": {
+     "memory_mb": 6144,
+     "seconds": 300
+    },
+    "peak_mb": 1432,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 2.6,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D26": {
     "axioms": [
@@ -358,10 +481,19 @@
     "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D28": {
+    "bytes_checked": 8386,
     "cause": "memory bound not proved",
+    "contract_sha256": "20744ed5507d01c9dd85795da300c1892881f7c364cdef9c9ed7449f379d7fab",
+    "elf_sha256": "57c2157d41e06b6316699a81dc008c9c94457509dc69df12596aa372616380d4",
     "label": "inconclusive",
-    "peak_mb": 2090,
-    "seconds": 48.4
+    "limits": {
+     "memory_mb": 6144,
+     "seconds": 300
+    },
+    "peak_mb": 1698,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 43.5,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D29": {
     "axioms": [
@@ -404,10 +536,19 @@
     "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D31": {
+    "bytes_checked": 335488,
     "cause": "load from a table at an unknown index",
+    "contract_sha256": "b816e835d1699c2f5ed42f7b8ae9fa0083296680954fcf92e2d54e71feedfa74",
+    "elf_sha256": "a068e9206175c22d34a06734b7829a642fae188b48d24cc7e5f9b3c04b3ecbb1",
     "label": "inconclusive",
-    "peak_mb": 1424,
-    "seconds": 1.5
+    "limits": {
+     "memory_mb": 6144,
+     "seconds": 300
+    },
+    "peak_mb": 1436,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 2.1,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D32": {
     "axioms": [
@@ -430,16 +571,34 @@
     "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D33": {
+    "bytes_checked": 1404,
     "cause": "memory bound not proved",
+    "contract_sha256": "b2d60ee28eea8c3e06de2692237de9856714ec0ea05e1374557b25fcb775adde",
+    "elf_sha256": "13530d6d03eb698f875bbb5e68e2613e43301f9b1ff87882987f0d6c7eac3257",
     "label": "inconclusive",
-    "peak_mb": 1552,
-    "seconds": 22.3
+    "limits": {
+     "memory_mb": 6144,
+     "seconds": 300
+    },
+    "peak_mb": 1565,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 18.8,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D34": {
-    "cause": "at 134218046#32: load",
+    "bytes_checked": 5176,
+    "cause": "time limit",
+    "contract_sha256": "bdfd6a3fb8e129254c024a7b0ef0ab68d84964379997d9ed9b6e9b284383e751",
+    "elf_sha256": "ad2be1bc07e93ebe4e9ffce35a35f55f738715ea157dadcc79328f6815649212",
     "label": "inconclusive",
-    "peak_mb": 1738,
-    "seconds": 28.1
+    "limits": {
+     "memory_mb": 6144,
+     "seconds": 300
+    },
+    "peak_mb": 2718,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 285.7,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D35": {
     "axioms": [
@@ -462,10 +621,19 @@
     "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D36": {
+    "bytes_checked": 676,
     "cause": "time limit",
+    "contract_sha256": "6d68359ff4da60310f636107380159641ad6187d81e78afe4d4108b66acdfdc6",
+    "elf_sha256": "5935ffa03fe06bc52c68e563cac7e26499ac6256172214efdb25693288cc97ab",
     "label": "inconclusive",
-    "peak_mb": 1445,
-    "seconds": 60.1
+    "limits": {
+     "memory_mb": 6144,
+     "seconds": 300
+    },
+    "peak_mb": 1618,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 285.7,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D37": {
     "axioms": [
@@ -488,10 +656,19 @@
     "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D38": {
-    "cause": "at 134217806#32: alignment not proved: (BitVec.toNat b + 8172) % 4 = 0",
+    "bytes_checked": 480,
+    "cause": "contract goal not solved",
+    "contract_sha256": "515c80eca8d340c91c3a48aa7b9e8f66678fce0f3920d2e631eef2edfa272d9d",
+    "elf_sha256": "65d837016ceceecf825b869ac5933ff2b75ba589018c25f393457a4027f8fd47",
     "label": "inconclusive",
-    "peak_mb": 1452,
-    "seconds": 47.1
+    "limits": {
+     "memory_mb": 6144,
+     "seconds": 300
+    },
+    "peak_mb": 1589,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 85.0,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D39": {
     "axioms": [
@@ -514,10 +691,19 @@
     "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D40": {
+    "bytes_checked": 648,
     "cause": "contract goal not solved",
+    "contract_sha256": "bf600ab15fe8768765578f605798b8fa71028a75a14da60db38f53c495d58fef",
+    "elf_sha256": "f4739be041562ab6aae3c5d148065bd6f07b31d812be9928ca1bf47e763026bc",
     "label": "inconclusive",
-    "peak_mb": 1536,
-    "seconds": 4.5
+    "limits": {
+     "memory_mb": 6144,
+     "seconds": 300
+    },
+    "peak_mb": 1540,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 5.0,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D41": {
     "axioms": [
@@ -540,10 +726,19 @@
     "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D42": {
+    "bytes_checked": 754,
     "cause": "time limit",
+    "contract_sha256": "c18f41c0491b4809ca19649b788cc8236520bff322944d842573ac9cc55fda88",
+    "elf_sha256": "564ae77770b613a030a80a15c07b218c08fe4cc917fa02169bcf16103fd325f4",
     "label": "inconclusive",
-    "peak_mb": 2847,
-    "seconds": 60.1
+    "limits": {
+     "memory_mb": 6144,
+     "seconds": 300
+    },
+    "peak_mb": 2427,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 285.8,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D43": {
     "axioms": [
@@ -586,10 +781,19 @@
     "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D45": {
+    "bytes_checked": 698,
     "cause": "load from a table at an unknown index",
+    "contract_sha256": "1e4719985c830c6858248c9a5135527383282e3ff8c87edcc3b82383d6981b9d",
+    "elf_sha256": "977bf9e18a5ea62e3726aab8432e5f138b6457974dd7d7ae965e3ebe301a74a0",
     "label": "inconclusive",
-    "peak_mb": 1479,
-    "seconds": 8.0
+    "limits": {
+     "memory_mb": 6144,
+     "seconds": 300
+    },
+    "peak_mb": 1508,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 7.9,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D46": {
     "axioms": [
@@ -612,10 +816,19 @@
     "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D47": {
-    "cause": "contract goal not solved",
+    "bytes_checked": 390,
+    "cause": "time limit",
+    "contract_sha256": "f7aa67696d20625df1d1f7712dd19e1816f520bd1e75d079a30682e1b398f68d",
+    "elf_sha256": "1d01eee40b50af901773ecfc901891eef28fc768a4315bdb038a2ea23da0068a",
     "label": "inconclusive",
-    "peak_mb": 1674,
-    "seconds": 9.2
+    "limits": {
+     "memory_mb": 6144,
+     "seconds": 300
+    },
+    "peak_mb": 3268,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 285.7,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D48": {
     "bytes_checked": 968,
@@ -675,10 +888,19 @@
   },
   "armv7m": {
    "D01": {
+    "bytes_checked": 635,
     "cause": "no rule for an instruction",
+    "contract_sha256": "5e2716ca5ce83182730eed89afbc900c659e46a0a77a96c8b25cb9968b538ba7",
+    "elf_sha256": "20b2a3983183cb39188fb53aee4c9e610bf4e504b054bdd6f7b53c67f101211e",
     "label": "inconclusive",
-    "peak_mb": 1476,
-    "seconds": 2.9
+    "limits": {
+     "memory_mb": 6144,
+     "seconds": 300
+    },
+    "peak_mb": 1486,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 3.8,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D02": {
     "axioms": [
@@ -721,10 +943,19 @@
     "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D04": {
-    "cause": "time limit",
+    "bytes_checked": 546,
+    "cause": "memory limit",
+    "contract_sha256": "4d4423f6cfda245fc6d0a13f6265fb07e41a1a67d12b5c5f3217c57d6e0577cd",
+    "elf_sha256": "9e0aa02e02ff51a95634d76b325f51e2b2998f21e73a3ed52af75ae8b23b0e50",
     "label": "inconclusive",
-    "peak_mb": 1689,
-    "seconds": 60.1
+    "limits": {
+     "memory_mb": 6144,
+     "seconds": 300
+    },
+    "peak_mb": 6145,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 220.4,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D05": {
     "axioms": [
@@ -767,10 +998,19 @@
     "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D07": {
-    "cause": "time limit",
+    "bytes_checked": 6064,
+    "cause": "region content not solved",
+    "contract_sha256": "cff551c140d86fc07debae2982a263cbdcea9a88583e2ce1dd10737a77031841",
+    "elf_sha256": "66f43b7c0608d5081c7d5f3ecf4066d6ec83c3ba1b86db3a71c945fc0da331ab",
     "label": "inconclusive",
-    "peak_mb": 1978,
-    "seconds": 60.1
+    "limits": {
+     "memory_mb": 6144,
+     "seconds": 300
+    },
+    "peak_mb": 1454,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 2.5,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D08": {
     "axioms": [
@@ -853,12 +1093,20 @@
     "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D12": {
-    "cause": "no output",
+    "bytes_checked": 5766,
+    "cause": "memory limit",
+    "contract_sha256": "5bfddace0ac99d4864d3b98b2ad01ada072798529ac13608b60870cfac3a06e8",
+    "elf_sha256": "92a2a2e214a9169cdd4cf6f6df915185ffcf0e858f89fc50f56966ea9229afac",
     "input": "given",
     "label": "inconclusive",
-    "limit_s": 300,
-    "peak_mb": 13219,
-    "seconds": 114.0
+    "limits": {
+     "memory_mb": 6144,
+     "seconds": 300
+    },
+    "peak_mb": 6145,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 34.7,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D13": {
     "axioms": [
@@ -881,26 +1129,51 @@
     "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D14": {
-    "cause": "no output",
+    "bytes_checked": 5272,
+    "cause": "memory limit",
+    "contract_sha256": "55f29bf5ea3440499391ab2dc3d9346a221a991801d973c4b7195757acd96ded",
+    "elf_sha256": "107d6771049d64e5a4828400fad76473dea3818f067d2f957864a12fc7e81c0e",
     "input": "given",
     "label": "inconclusive",
-    "limit_s": 300,
-    "peak_mb": 10102,
-    "seconds": 95.9
+    "limits": {
+     "memory_mb": 6144,
+     "seconds": 300
+    },
+    "peak_mb": 6145,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 34.5,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D15": {
-    "cause": "no output",
+    "bytes_checked": 2714,
+    "cause": "memory limit",
+    "contract_sha256": "b12ea3cd335e43a6a3aa24c9f41c045b74211d2229242673b5991480b020381f",
+    "elf_sha256": "4d5aaf5b5d517126bc7f43007a9d2b278be8fd28b03316f897bbbd78f696fc4a",
     "input": "given",
     "label": "inconclusive",
-    "limit_s": 300,
-    "peak_mb": 13212,
-    "seconds": 126.4
+    "limits": {
+     "memory_mb": 6144,
+     "seconds": 300
+    },
+    "peak_mb": 6146,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 36.9,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D16": {
-    "cause": "load from a table at an unknown index",
+    "bytes_checked": 6104,
+    "cause": "contract goal not solved",
+    "contract_sha256": "5064fa951dd14905d8bc8f5c30bb3bc5cc05dc17c9b0a37e00af98ab95b27a87",
+    "elf_sha256": "78fb621455e321f95101b5843a18a7b20a3990e92945a725463be972069f6552",
     "label": "inconclusive",
-    "peak_mb": 1403,
-    "seconds": 5.2
+    "limits": {
+     "memory_mb": 6144,
+     "seconds": 300
+    },
+    "peak_mb": 1450,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 2.2,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D17": {
     "axioms": [
@@ -923,16 +1196,34 @@
     "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D18": {
-    "cause": "memory bound not proved",
+    "bytes_checked": 6948,
+    "cause": "region content not solved",
+    "contract_sha256": "3ab931f888cc236425e88e87a1b5d9c309a0be0ef4348dbff9dd1f26f0c52e3d",
+    "elf_sha256": "8c94c76f54b80737383a5e7ec57cca1ade60eb89150af6da20984838e03b3d00",
     "label": "inconclusive",
-    "peak_mb": 1427,
-    "seconds": 1.6
+    "limits": {
+     "memory_mb": 6144,
+     "seconds": 300
+    },
+    "peak_mb": 1447,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 2.2,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D19": {
-    "cause": "no output",
+    "bytes_checked": 5062,
+    "cause": "contract goal not solved",
+    "contract_sha256": "ab1bf0993a8a8996db7ed5d419bacaa3bca0715c8a0ed4e36be8d94549e1a1a7",
+    "elf_sha256": "6e49be6d1738e956adaed4fc159982bc48484b70951fed3e4680237a9c9bc05d",
     "label": "inconclusive",
-    "peak_mb": 2034,
-    "seconds": 53.2
+    "limits": {
+     "memory_mb": 6144,
+     "seconds": 300
+    },
+    "peak_mb": 1586,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 22.2,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D20": {
     "axioms": [
@@ -955,16 +1246,34 @@
     "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D21": {
+    "bytes_checked": 6978,
     "cause": "memory bound not proved",
+    "contract_sha256": "931a475d0bb69d6f84d8ae5b0860afe122a8cda815bb1ccf84e844139fd2a40d",
+    "elf_sha256": "a97cbd1d6d965aed60235256a87b622740bd0553e176f387624302f8ec8b9b32",
     "label": "inconclusive",
-    "peak_mb": 1431,
-    "seconds": 2.2
+    "limits": {
+     "memory_mb": 6144,
+     "seconds": 300
+    },
+    "peak_mb": 1485,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 3.1,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D22": {
+    "bytes_checked": 386,
     "cause": "access that could not be placed",
+    "contract_sha256": "4c5c9344ac10c13395c690ced49d12cee9cb7b4e3a632f9041c5bf1e2b9f0d6e",
+    "elf_sha256": "5e5c4e764671896b6fd0348e02305e671c07b76aceab615ae9c4e097ba9aa695",
     "label": "inconclusive",
-    "peak_mb": 1829,
-    "seconds": 39.4
+    "limits": {
+     "memory_mb": 6144,
+     "seconds": 300
+    },
+    "peak_mb": 5258,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 82.4,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D23": {
     "axioms": [
@@ -987,16 +1296,34 @@
     "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D24": {
-    "cause": "access that could not be placed",
+    "bytes_checked": 27497,
+    "cause": "time limit",
+    "contract_sha256": "ceae9b74929c88d3c90c8a87e49747af39b5a7aa5b7e82f477043b02a565b4f9",
+    "elf_sha256": "ab6fefaf3989a90c38a640a561c541f1df514749c8ca896db59101ce8e3d3431",
     "label": "inconclusive",
-    "peak_mb": 1634,
-    "seconds": 23.2
+    "limits": {
+     "memory_mb": 6144,
+     "seconds": 300
+    },
+    "peak_mb": 1583,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 285.6,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D25": {
-    "cause": "load from a table at an unknown index",
+    "bytes_checked": 335382,
+    "cause": "contract goal not solved",
+    "contract_sha256": "c9b5305dda42f9414a536ce7177eb25be3b5c14d0089e56b66a4241fd371a74c",
+    "elf_sha256": "5eb489732857cc43b4b38afdefb9ee946fa5b5fb36ab132f8aa086fe97ae53df",
     "label": "inconclusive",
-    "peak_mb": 1421,
-    "seconds": 1.4
+    "limits": {
+     "memory_mb": 6144,
+     "seconds": 300
+    },
+    "peak_mb": 1471,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 10.1,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D26": {
     "axioms": [
@@ -1039,10 +1366,19 @@
     "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D28": {
-    "cause": "access that could not be placed",
+    "bytes_checked": 8426,
+    "cause": "contract goal not solved",
+    "contract_sha256": "20744ed5507d01c9dd85795da300c1892881f7c364cdef9c9ed7449f379d7fab",
+    "elf_sha256": "65d3ea7cdc09b5b2034fd231b02c267bfbc9f57a81c192e6e9567040a6566eae",
     "label": "inconclusive",
-    "peak_mb": 1552,
-    "seconds": 22.9
+    "limits": {
+     "memory_mb": 6144,
+     "seconds": 300
+    },
+    "peak_mb": 2416,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 207.2,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D29": {
     "axioms": [
@@ -1085,10 +1421,19 @@
     "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D31": {
+    "bytes_checked": 335498,
     "cause": "load from a table at an unknown index",
+    "contract_sha256": "b816e835d1699c2f5ed42f7b8ae9fa0083296680954fcf92e2d54e71feedfa74",
+    "elf_sha256": "f543f052d518367b08993efbcba720813bdb97d4d359758315a1f05b417d3ecf",
     "label": "inconclusive",
-    "peak_mb": 1425,
-    "seconds": 1.5
+    "limits": {
+     "memory_mb": 6144,
+     "seconds": 300
+    },
+    "peak_mb": 1729,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 89.1,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D32": {
     "axioms": [
@@ -1111,10 +1456,19 @@
     "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D33": {
+    "bytes_checked": 1380,
     "cause": "memory bound not proved",
+    "contract_sha256": "b2d60ee28eea8c3e06de2692237de9856714ec0ea05e1374557b25fcb775adde",
+    "elf_sha256": "7ceab7529df0b0df016eea08040b3496921a4e29ce6b149b58a170e52eef4b7e",
     "label": "inconclusive",
-    "peak_mb": 1553,
-    "seconds": 21.4
+    "limits": {
+     "memory_mb": 6144,
+     "seconds": 300
+    },
+    "peak_mb": 1581,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 17.9,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D34": {
     "bytes_checked": 5094,
@@ -1126,10 +1480,10 @@
      "memory_mb": 6144,
      "seconds": 300
     },
-    "peak_mb": 2741,
-    "prover_sha256": "a9ab3dbefda174872cbebd2814226bd7886c545bacbc7f0c284ec06e1310542d",
+    "peak_mb": 2516,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
     "seconds": 285.7,
-    "tool_commit": "467ab1b04ffcfaeff67ebd46a523d6b40e239a76"
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D35": {
     "axioms": [
@@ -1232,10 +1586,19 @@
     "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D40": {
+    "bytes_checked": 456,
     "cause": "contract goal not solved",
+    "contract_sha256": "bf600ab15fe8768765578f605798b8fa71028a75a14da60db38f53c495d58fef",
+    "elf_sha256": "f7c4f0eb2933ac35d50d997f819fd000d187a2331c935c99a13e3d024ecc2460",
     "label": "inconclusive",
-    "peak_mb": 1509,
-    "seconds": 3.4
+    "limits": {
+     "memory_mb": 6144,
+     "seconds": 300
+    },
+    "peak_mb": 1530,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 3.5,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D41": {
     "axioms": [
@@ -1318,10 +1681,19 @@
     "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D45": {
+    "bytes_checked": 302,
     "cause": "load from a table at an unknown index",
+    "contract_sha256": "1e4719985c830c6858248c9a5135527383282e3ff8c87edcc3b82383d6981b9d",
+    "elf_sha256": "2d16f062256f4100d4128705898d47748d0982b65cac19533b2d71ddb161cdfe",
     "label": "inconclusive",
-    "peak_mb": 1443,
-    "seconds": 4.0
+    "limits": {
+     "memory_mb": 6144,
+     "seconds": 300
+    },
+    "peak_mb": 1655,
+    "prover_sha256": "082e42b3f316ae3a5b3d24401284850c228fe7392db579a6dd5bc5bbe62a8daf",
+    "seconds": 13.3,
+    "tool_commit": "00fb907fbd48b722b62d32b127e43570051dd172"
    },
    "D46": {
     "axioms": [
@@ -1436,13 +1808,12 @@
  "totals": {
   "armv6m": {
    "causes": {
-    "at 134217806#32: alignment not proved: (BitVec.toNat b + 8172) % 4 = 0": 1,
-    "at 134218046#32: load": 1,
-    "contract goal not solved": 3,
-    "load from a table at an unknown index": 4,
-    "memory bound not proved": 5,
-    "no output": 3,
-    "time limit": 8
+    "contract goal not solved": 6,
+    "load from a table at an unknown index": 3,
+    "memory bound not proved": 4,
+    "memory limit": 5,
+    "region content not solved": 2,
+    "time limit": 5
    },
    "contradicted": 2,
    "functions": 50,
@@ -1458,13 +1829,14 @@
   },
   "armv7m": {
    "causes": {
-    "access that could not be placed": 3,
-    "contract goal not solved": 1,
-    "load from a table at an unknown index": 4,
-    "memory bound not proved": 3,
-    "no output": 4,
+    "access that could not be placed": 1,
+    "contract goal not solved": 5,
+    "load from a table at an unknown index": 2,
+    "memory bound not proved": 2,
+    "memory limit": 4,
     "no rule for an instruction": 1,
-    "time limit": 3
+    "region content not solved": 2,
+    "time limit": 2
    },
    "contradicted": 2,
    "functions": 50,
