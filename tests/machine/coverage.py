@@ -12,7 +12,7 @@ SAMPLE = HERE / 'sample.txt'
 NOTES = {
     'YIELD': 'qemu runs the next instruction in the same step, so a NOP follows',
     'WFI': 'with a pending interrupt under PRIMASK, the only case that finishes in qemu',
-    'STREX': 'half after a matching LDREX; an unaligned STREX without one is not compared (qemu does not fault)',
+    'STREX': 'most after a matching LDREX, the rest without; an unaligned STREX without one is not compared (qemu does not fault)',
     'BKPT': 'compared as a hard fault at the address of the BKPT, the immediate comes from the generator',
     'UDF': 'compared as an undefined-instruction fault, the immediate comes from the generator',
     'MRS': 'EPSR reads as 0', 'MSR': 'ARMv6-M: the Q flag that qemu keeps is not compared'}
