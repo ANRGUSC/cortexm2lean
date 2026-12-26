@@ -27,6 +27,9 @@ def stm32f4 (p : Profile) (flash : Mem) : Config where
 def Holds (flash : Mem) (img : Image) : Prop :=
   ∀ c ∈ img.code, ∀ a : Word, c.base.toNat ≤ a.toNat → a.toNat < c.base.toNat + c.size → flash a = img.rom a
 
+/-- Such flash contents exist. -/
+theorem holds_rom (img : Image) : Holds img.rom img := fun _ _ _ _ _ => rfl
+
 /-- Reset from any earlier state `s`: SP and PC from the first two words of the vector table at
 address 0, Thread mode with the main stack and all masks clear. Registers, flags, memory and the
 peripherals keep whatever `s` has. -/
