@@ -621,4 +621,47 @@ simproc_decl maskNat (BitVec.toNat (_ &&& _)) := fun e => do
     let some (_, l, _) := (← inferType pf2).eq? | throwError "maskNat"
     return .visit { expr := q, proof? := some (← mkEqTrans (← mkExpectedTypeHint pf (← mkEq e l)) pf2) }
   return .visit { expr := q, proof? := some (← mkExpectedTypeHint pf (← mkEq e q)) }
+
+/-! Quotient and remainder -/
+@[cm_val] theorem sub_udiv_mul (x y : Word) : x - x / y * y = x % y := by
+  apply BitVec.eq_of_toNat_eq
+  have h := Nat.div_add_mod x.toNat y.toNat
+  have hx := x.isLt
+  have hm : x.toNat / y.toNat * y.toNat ≤ x.toNat := Nat.div_mul_le_self ..
+  rw [Nat.mul_comm] at h
+  simp only [BitVec.toNat_sub, BitVec.toNat_mul, BitVec.toNat_udiv, BitVec.toNat_umod]
+  rw [Nat.mod_eq_of_lt (a := x.toNat / y.toNat * y.toNat) (by omega)]
+  omega
+@[cm_val] theorem sub_sdiv_mul (x y : Word) : x - x.sdiv y * y = x.srem y := by
+  apply BitVec.eq_of_toInt_eq
+  rw [BitVec.toInt_sub, BitVec.toInt_mul, BitVec.toInt_sdiv, BitVec.toInt_srem]
+  simp only [Int.bmod_mul_bmod, Int.sub_bmod_bmod]
+  rw [show x.toInt - x.toInt.tdiv y.toInt * y.toInt = x.toInt.tmod y.toInt by have := Int.mul_tdiv_add_tmod x.toInt y.toInt; rw [Int.mul_comm] at this; omega, ← BitVec.toInt_srem]
+  exact BitVec.toInt_bmod_cancel ..
+theorem sdiv_fact (x y : Word) (h : 0 < y.toInt) :
+    (0 ≤ (x.srem y).toInt ∧ (x.srem y).toInt = x.toInt % y.toInt ∧ (x.sdiv y).toInt = x.toInt / y.toInt) ∨
+    ((x.srem y).toInt < 0 ∧ (x.srem y).toInt + y.toInt = x.toInt % y.toInt ∧ (x.sdiv y).toInt = x.toInt / y.toInt + 1) := by
+  have hne : y ≠ -1#32 := by intro e; subst e; simp at h
+  rw [BitVec.toInt_sdiv_of_ne_or_ne _ _ (.inr hne), BitVec.toInt_srem]
+  have h1 := Int.mul_tdiv_add_tmod x.toInt y.toInt
+  have h2 := Int.tmod_lt_of_pos x.toInt h
+  have h3 := Int.lt_tmod_of_pos x.toInt h
+  generalize x.toInt.tdiv y.toInt = q at *
+  generalize x.toInt.tmod y.toInt = r at *
+  rw [← h1]
+  by_cases hr : 0 ≤ r
+  · left
+    rw [Int.add_comm, Int.add_mul_emod_self_left, Int.add_mul_ediv_left _ _ (by omega), Int.emod_eq_of_lt hr h2, Int.ediv_eq_zero_of_lt hr h2]
+    omega
+  · right
+    have e : y.toInt * q + r = (r + y.toInt) + y.toInt * (q - 1) := by rw [Int.mul_sub]; omega
+    rw [e, Int.add_mul_emod_self_left, Int.add_mul_ediv_left _ _ (by omega), Int.emod_eq_of_lt (by omega) (by omega), Int.ediv_eq_zero_of_lt (by omega) (by omega)]
+    omega
+theorem word_cancel (x y : Word) : x - (x - y) = y := by
+  have hx := x.isLt; have hy := y.isLt
+  apply BitVec.eq_of_toNat_eq; simp only [BitVec.toNat_sub]; omega
+theorem sdiv_mul_eq (x y : Word) : (x.sdiv y * y).toNat = (x - x.srem y).toNat := by
+  rw [← sub_sdiv_mul, word_cancel]
+theorem udiv_mul_eq (x y : Word) : (x / y * y).toNat = (x - x % y).toNat := by
+  rw [← sub_udiv_mul, word_cancel]
 end CortexM.Prove

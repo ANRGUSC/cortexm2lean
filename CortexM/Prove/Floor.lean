@@ -61,6 +61,17 @@ theorem ite_cast {c c' : Prop} [Decidable c] [d : Decidable c'] {a b : Nat} {p q
   subst hc ha hb; by_cases h : c <;> simp [h]
 theorem ite_lo {c : Prop} [Decidable c] {p q l : Int} (h1 : l ≤ p) (h2 : l ≤ q) : l ≤ if c then p else q := by split <;> assumption
 theorem ite_hi {c : Prop} [Decidable c] {p q l : Int} (h1 : p ≤ l) (h2 : q ≤ l) : (if c then p else q) ≤ l := by split <;> assumption
+theorem xor_ones {x k : Nat} (h : x < 2 ^ k) : x ^^^ (2 ^ k - 1) = 2 ^ k - 1 - x := by
+  apply Nat.eq_of_testBit_eq; intro i
+  rw [Nat.testBit_xor, Nat.testBit_two_pow_sub_one, show 2 ^ k - 1 - x = 2 ^ k - (x + 1) by omega, Nat.testBit_two_pow_sub_succ h]
+  by_cases hi : i < k
+  · simp [hi]
+  · simp [hi, Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le h (Nat.pow_le_pow_right (by omega) (by omega : k ≤ i)))]
+theorem nat_xor_ones {a m k : Nat} {x z K : Int} (ha : (a : Int) = x) (hm : Nat.beq m (2 ^ k - 1) = true) (hK : K = ((2 ^ k : Nat) : Int)) (h : x < K) (hz : K - 1 - x = z) :
+    ((a ^^^ m : Nat) : Int) = z := by
+  rw [Nat.eq_of_beq_eq_true hm, xor_ones (by omega)]
+  have := Nat.two_pow_pos k; omega
+theorem nat_xor_flip {a m : Nat} {z : Int} (h : ((m ^^^ a : Nat) : Int) = z) : ((a ^^^ m : Nat) : Int) = z := by rw [Nat.xor_comm]; exact h
 theorem cast_le {a b : Nat} (h : a ≤ b) : (a : Int) ≤ (b : Int) := by omega
 theorem lt_le (x y : Int) : (x < y) = (x + 1 ≤ y) := rfl
 theorem not_le' (x y : Int) : (¬ (x ≤ y)) = (y + 1 ≤ x) := by apply propext; omega
@@ -83,6 +94,8 @@ structure FSt where
   atoms : Array FAtom := #[]
   ids : Std.HashMap Expr Nat := {}
   cache : Std.HashMap Expr (Poly × Expr) := {}
+  /-- a word as a number, by the operation that gives it -/
+  words : Expr → MetaM (Option (Expr × Expr)) := fun _ => return none
   /-- inputs that are cut in two at a power of two -/
   cuts : Std.HashMap Expr Nat := {}
   /-- bounds of a number that is not known otherwise -/
@@ -326,21 +339,25 @@ partial def divP (p : Poly) (m : Nat) (fuel : Nat := 12) : FM (Poly × Expr) := 
   let split (h r : Poly) : FM Expr := do
     let he ← linear (mons [h, r]) fun mk => do mkEq (p.pExprWith mk) (iAdd (iMul mE (h.pExprWith mk)) (r.pExprWith mk))
     return mkAppN (mkConst ``fl_split) #[pe, mE, ← polyE h, ← polyE r, ne, he]
-  -- the rest is in one interval
-  if let some (lo, hi) := ← interval r then
-    if lo / mI == hi / mI then
-      let k := lo / mI
-      let h' := h.pAdd (Poly.const k)
-      let r' := r.pAdd (Poly.const (-(k * mI)))
-      let hs ← split h' r'
-      let re ← polyE r'
-      let h0 ← linear (mons [r']) (fun mk => iLe (iLit 0) (r'.pExprWith mk)) true
-      let h1 ← linear (mons [r']) (fun mk => mkAppM ``LT.lt #[r'.pExprWith mk, mE]) true
-      let hz := mkExpectedPropHint (← mkAppM ``Int.ediv_eq_zero_of_lt #[h0, h1]) (← mkEq (iDiv re mE) (iLit 0))
-      let he := mkExpectedPropHint (← mkAppM ``Int.add_zero #[← polyE h']) (← mkEq (iAdd (← polyE h') (iLit 0)) (← polyE h'))
-      let f ← withLocalDeclD `x intTy fun x => do mkLambdaFVars #[x] (iAdd (← polyE h') x)
-      let hc := mkExpectedPropHint (← mkCongrArg f hz) (← mkEq (iAdd (← polyE h') (iDiv re mE)) (iAdd (← polyE h') (iLit 0)))
-      return ← fin h' (← mkEqTrans hs (← mkEqTrans hc he))
+  -- the rest is in one interval, with coefficients from 0 or around 0
+  let bal (c : Int) : Int := if 2 * (c % mI) > mI then c % mI - mI else c % mI
+  let h2 : Poly := (p.map fun (c, n) => ((c - bal c) / mI, n)).filter (·.1 != 0)
+  let r2 : Poly := (p.map fun (c, n) => (bal c, n)).filter (·.1 != 0)
+  for (h, r) in if r2 == r then [(h, r)] else [(h, r), (h2, r2)] do
+    if let some (lo, hi) := ← interval r then
+      if lo / mI == hi / mI then
+        let k := lo / mI
+        let h' := h.pAdd (Poly.const k)
+        let r' := r.pAdd (Poly.const (-(k * mI)))
+        let hs ← split h' r'
+        let re ← polyE r'
+        let h0 ← linear (mons [r']) (fun mk => iLe (iLit 0) (r'.pExprWith mk)) true
+        let h1 ← linear (mons [r']) (fun mk => mkAppM ``LT.lt #[r'.pExprWith mk, mE]) true
+        let hz := mkExpectedPropHint (← mkAppM ``Int.ediv_eq_zero_of_lt #[h0, h1]) (← mkEq (iDiv re mE) (iLit 0))
+        let he := mkExpectedPropHint (← mkAppM ``Int.add_zero #[← polyE h']) (← mkEq (iAdd (← polyE h') (iLit 0)) (← polyE h'))
+        let f ← withLocalDeclD `x intTy fun x => do mkLambdaFVars #[x] (iAdd (← polyE h') x)
+        let hc := mkExpectedPropHint (← mkCongrArg f hz) (← mkEq (iAdd (← polyE h') (iDiv re mE)) (iAdd (← polyE h') (iLit 0)))
+        return ← fin h' (← mkEqTrans hs (← mkEqTrans hc he))
   -- a quotient inside
   let s ← get
   let re ← polyE r
@@ -513,6 +530,34 @@ where
       let e' ← mkAppM ``HMul.hMul #[a, mkNatLit (2 ^ k)]
       let (p, h) ← fnf e'
       let h0 := mkExpectedPropHint (← mkAppM ``Nat.shiftLeft_eq #[a, b]) (← mkEq e e')
+      return (p, ← mkEqTrans (← mkCongrArg (mkApp2 (mkConst ``Nat.cast [0]) intTy (mkConst ``instNatCastInt)) h0) h)
+    | (``HXor.hXor, #[_, _, _, _, a, b]) =>
+      let (a, b, flip) := if (litN? a).isSome then (b, a, true) else (a, b, false)
+      let some m := litN? b | return ← atom e
+      if flip then return ← atom e
+      let k := (m + 1).log2
+      if m == 0 || 2 ^ k != m + 1 then return ← atom e
+      let (p, h1) ← fnf a
+      let some (_, hi) ← interval p | return ← atom e
+      if hi > m then return ← atom e
+      let r := (Poly.const m).pAdd (p.pSmul (-1))
+      let K := iLit (2 ^ k : Nat)
+      let hK := mkExpectedPropHint (← mkEqRefl K) (← mkEq K (castE (← mkAppM ``HPow.hPow #[mkNatLit 2, mkNatLit k])))
+      let hl ← linear (mons [p]) (fun mk => mkAppM ``LT.lt #[p.pExprWith mk, K]) true
+      let hz ← linear (mons [p]) fun mk => do mkEq (iSub (iSub K (iLit 1)) (p.pExprWith mk)) (r.pExprWith mk)
+      return (r, mkAppN (mkConst ``nat_xor_ones) #[a, b, mkNatLit k, ← polyE p, ← polyE r, K, h1, tR, hK, hl, hz])
+    | (``BitVec.toNat, #[w, x]) =>
+      if x.isFVar then return ← atom e
+      let (``HXor.hXor, #[_, _, _, _, a, b]) := x.getAppFnArgs | do
+        let some (e', h) ← (← get).words e | return ← atom e
+        if e'.isAppOf ``BitVec.toNat then return ← atom e
+        let (p, h') ← fnf e'
+        return (p, ← mkEqTrans (← mkCongrArg (mkApp2 (mkConst ``Nat.cast [0]) intTy (mkConst ``instNatCastInt)) h) h')
+      let some n := (if b.isAppOfArity ``BitVec.ofNat 2 then litN? b.appArg! else none) | return ← atom e
+      let e' ← mkAppM ``HXor.hXor #[← mkAppM ``BitVec.toNat #[a], mkNatLit n]
+      let (p, h) ← fnf e'
+      let h0 := mkExpectedPropHint (← mkAppM ``BitVec.toNat_xor #[a, b]) (← mkEq e e')
+      let _ := w
       return (p, ← mkEqTrans (← mkCongrArg (mkApp2 (mkConst ``Nat.cast [0]) intTy (mkConst ``instNatCastInt)) h0) h)
     | (``ite, #[_, c, inst, a, b]) =>
       let some (x, y, hc) ← (try cmp? c catch _ => pure none) | return ← choice e c inst a b

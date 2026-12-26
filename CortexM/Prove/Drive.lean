@@ -106,8 +106,10 @@ def natSimp : MetaM (Simp.Context × Simp.SimprocsArray) := do
   let some ext ← getSimpExtension? `bitvec_to_nat | throwError "bitvec_to_nat"
   let mut t ← ext.getTheorems
   t ← t.addConst ``BitVec.msb_eq_decide
+  -- quotients of signed words stay whole, see `quotFacts`
+  for n in #[``BitVec.toNat_sdiv, ``BitVec.toNat_srem] do t := t.eraseCore (.decl n)
   for n in #[``BitVec.slt, ``BitVec.sle] do t ← t.addDeclToUnfold n
-  for n in #[``List.length_map, ``List.length_range, ``List.length_reverse, ``List.length_take, ``List.length_drop, ``bytes_length', ``List.length_append, ``List.length_replicate, ``List.length_cons, ``List.length_nil, ``toNat_add_flip, ``toNat_ofBool_decide, ``toNat_decide', ``List.getD_cons_zero, ``List.getD_cons_succ, ``true_or, ``or_true, ``true_and, ``and_true, ``false_or, ``or_false, ``not_true_eq_false, ``not_false_eq_true, ``decide_eq_true_eq, ``decide_eq_false_iff_not, ``toNat_ite, ``toNat_app, ``toNat_ror, ``toNat_pair', ``toNat_up', ``BitVec.extractLsb'_toNat, ``BitVec.toInt_eq_toNat_cond] do t ← t.addConst n (prio := 2000)
+  for n in #[``List.length_map, ``List.length_range, ``List.length_reverse, ``List.length_take, ``List.length_drop, ``bytes_length', ``List.length_append, ``List.length_replicate, ``List.length_cons, ``List.length_nil, ``toNat_add_flip, ``toNat_ofBool_decide, ``toNat_decide', ``List.getD_cons_zero, ``List.getD_cons_succ, ``true_or, ``or_true, ``true_and, ``and_true, ``false_or, ``or_false, ``not_true_eq_false, ``not_false_eq_true, ``decide_eq_true_eq, ``decide_eq_false_iff_not, ``toNat_ite, ``toNat_app, ``toNat_ror, ``toNat_pair', ``toNat_up', ``BitVec.extractLsb'_toNat, ``BitVec.toInt_eq_toNat_cond, ``Int.bmod_def] do t ← t.addConst n (prio := 2000)
   for n in #[``Size.bytes, ``Nat.mod_eq_of_lt] do
     if n == ``Size.bytes then t ← t.addDeclToUnfold n
   let ctx ← Simp.mkContext (config := { failIfUnchanged := false }) (simpTheorems := #[t]) (congrTheorems := ← getSimpCongrTheorems)
@@ -288,6 +290,28 @@ def inverseFacts (ps : List Expr) : MetaM (List Expr × List Expr) := do
       todo := todo ++ e.getAppArgs
   return (out, prods)
 
+/-- Quotients and remainders of words that occur in `ps`. `pos` proves that a divisor is positive. -/
+def quotFacts (ps : List Expr) (pos : Expr → MetaM (Option Expr)) : MetaM (List Expr) := do
+  let mut seen : Std.HashSet Expr := {}
+  let mut out := []
+  let mut todo := ps.toArray
+  while !todo.isEmpty do
+    let e := todo.back!; todo := todo.pop
+    if seen.contains e then continue
+    seen := seen.insert e
+    if let .app .. := e then
+      if !e.hasLooseBVars then
+        match e.getAppFnArgs with
+        | (``BitVec.sdiv, #[w, x, y]) =>
+          if w.nat? == some 32 && !(wordLit? y).isSome then
+            out := mkApp2 (mkConst ``sdiv_mul_eq) x y :: out
+            if let some h ← pos (← mkAppM ``LT.lt #[toExpr (0 : Int), mkApp2 (mkConst ``BitVec.toInt) w y]) then out := mkApp3 (mkConst ``sdiv_fact) x y h :: out
+        | (``HDiv.hDiv, #[t, _, _, _, x, y]) =>
+          if (← isDefEq t wordTy) && !(wordLit? y).isSome then out := mkApp2 (mkConst ``udiv_mul_eq) x y :: out
+        | _ => pure ()
+      todo := todo ++ e.getAppArgs
+  return out
+
 /-- Linear arithmetic with all facts of the context. Words are read as numbers. -/
 def omegaProve (p : Expr) : Y (Option Expr) := do
   modifyThe ES fun s => { s with omegas := s.omegas + 1 }
@@ -331,6 +355,13 @@ def omegaProve (p : Expr) : Y (Option Expr) := do
     let asNat (h : Expr) : MetaM Expr := do
       let (q, _) ← simp (← inferType h) c procs
       match q.proof? with | some e => mkEqMP e h | none => pure h
+    let quots ← quotFacts raw fun p => core fs0 p
+    let quots ← quots.mapM fun h => do
+      let (q, _) ← simp (← inferType h) c procs
+      match q.proof? with | some e => mkEqMP e h | none => pure h
+    if !quots.isEmpty then
+      let more ← iteFacts (← quots.mapM fun f => do instantiateMVars (← inferType f))
+      if let some r ← core (more ++ quots ++ fs) p then return some r
     let (inv, prods) ← inverseFacts raw
     let inv ← inv.mapM (asNat ·)
     fs := inv ++ fs
@@ -385,7 +416,9 @@ where
       match q.proof? with
       | some e => return some (mkApp4 (mkConst ``Eq.mpr [0]) p q.expr e r)
       | none => return some r
-    try act.run' { upper := fun e => upper e, cuts := findCuts (q.expr :: tys) } catch ex => do
+    try act.run' { upper := fun e => upper e, cuts := findCuts (q.expr :: tys), words := fun e => do
+        let (r, _) ← simp e c procs
+        if r.expr == e then return none else return some (r.expr, ← r.getProof) } catch ex => do
       cmLog fun _ => return s!"fnf: {← ex.toMessageData.toString}"
       return none
   /-- Whether the normal form may help. -/
