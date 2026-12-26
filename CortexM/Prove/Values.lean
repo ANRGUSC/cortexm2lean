@@ -66,6 +66,111 @@ theorem logicFlags_logic (f : Flags) (c c' : Bool) (r r' : Word) :
 @[cm_val] theorem rot0 (x : Word) : x.rotateRight 0 = x := by
   apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [BitVec.getLsbD_rotateRight, hi]
 
+/-! Bytes put together. -/
+theorem join {m k : Nat} (x : BitVec m) (y : BitVec k) (h : m ≤ 32) :
+    x.setWidth 32 ||| y.setWidth 32 <<< m = (y ++ x).setWidth 32 := by
+  apply BitVec.eq_of_getLsbD_eq; intro i hi
+  simp only [BitVec.getLsbD_or, BitVec.getLsbD_setWidth, BitVec.getLsbD_shiftLeft, BitVec.getLsbD_append, hi, decide_true, Bool.true_and]
+  by_cases h1 : i < m
+  · simp [h1]
+  · simp [h1, BitVec.getLsbD_of_ge x i (by omega), show i - m < 32 by omega]
+theorem join_add {m k : Nat} (x : BitVec m) (y : BitVec k) :
+    x.setWidth 32 + y.setWidth 32 <<< m = x.setWidth 32 ||| y.setWidth 32 <<< m := by
+  apply BitVec.add_eq_or_of_and_eq_zero
+  apply BitVec.eq_of_getLsbD_eq; intro i hi
+  simp only [BitVec.getLsbD_and, BitVec.getLsbD_setWidth, BitVec.getLsbD_shiftLeft, hi, decide_true, Bool.true_and]
+  by_cases h1 : i < m
+  · simp [h1]
+  · simp [BitVec.getLsbD_of_ge x i (by omega)]
+@[cm_val] theorem shr_app {m k : Nat} (x : BitVec m) (y : BitVec k) (h : k + m ≤ 32) :
+    (BitVec.setWidth 32 (y ++ x)) >>> m = y.setWidth 32 := by
+  apply BitVec.eq_of_getLsbD_eq; intro i hi
+  simp only [BitVec.getLsbD_setWidth, BitVec.getLsbD_ushiftRight, BitVec.getLsbD_append, hi, decide_true, Bool.true_and]
+  by_cases h1 : m + i < 32
+  · simp [h1, show ¬ m + i < m by omega]
+  · simp only [h1, decide_false, Bool.false_and]; symm; apply BitVec.getLsbD_of_ge; omega
+theorem toNat_app {m k : Nat} (x : BitVec m) (y : BitVec k) : (y ++ x).toNat = y.toNat * 2 ^ m + x.toNat := by
+  rw [BitVec.toNat_append, ← Nat.shiftLeft_add_eq_or_of_lt x.isLt, Nat.shiftLeft_eq]
+@[cm_val] theorem join8_8 (x : BitVec 8) (y : BitVec 8) :
+    x.setWidth 32 ||| y.setWidth 32 <<< 8 = (y ++ x : BitVec 16).setWidth 32 := join x y (by omega)
+@[cm_val] theorem join8_8' (x : BitVec 8) (y : BitVec 8) :
+    y.setWidth 32 <<< 8 ||| x.setWidth 32 = (y ++ x : BitVec 16).setWidth 32 := (BitVec.or_comm _ _).trans (join x y (by omega))
+@[cm_val] theorem joina8_8 (x : BitVec 8) (y : BitVec 8) :
+    x.setWidth 32 + y.setWidth 32 <<< 8 = (y ++ x : BitVec 16).setWidth 32 := (join_add x y).trans (join x y (by omega))
+@[cm_val] theorem joina8_8' (x : BitVec 8) (y : BitVec 8) :
+    y.setWidth 32 <<< 8 + x.setWidth 32 = (y ++ x : BitVec 16).setWidth 32 := (BitVec.add_comm _ _).trans ((join_add x y).trans (join x y (by omega)))
+@[cm_val] theorem joino8_8 (x : BitVec 8) (y : BitVec 8) (z : Word) :
+    z ||| x.setWidth 32 ||| y.setWidth 32 <<< 8 = z ||| (y ++ x : BitVec 16).setWidth 32 := (BitVec.or_assoc _ _ _).trans (congrArg (z ||| ·) (join x y (by omega)))
+@[cm_val] theorem joinr8_8 (x : BitVec 8) (y : BitVec 8) (z : Word) :
+    x.setWidth 32 ||| (y.setWidth 32 <<< 8 ||| z) = (y ++ x : BitVec 16).setWidth 32 ||| z := (BitVec.or_assoc _ _ _).symm.trans (congrArg (· ||| z) (join x y (by omega)))
+@[cm_val] theorem join16_8 (x : BitVec 16) (y : BitVec 8) :
+    x.setWidth 32 ||| y.setWidth 32 <<< 16 = (y ++ x : BitVec 24).setWidth 32 := join x y (by omega)
+@[cm_val] theorem join16_8' (x : BitVec 16) (y : BitVec 8) :
+    y.setWidth 32 <<< 16 ||| x.setWidth 32 = (y ++ x : BitVec 24).setWidth 32 := (BitVec.or_comm _ _).trans (join x y (by omega))
+@[cm_val] theorem joina16_8 (x : BitVec 16) (y : BitVec 8) :
+    x.setWidth 32 + y.setWidth 32 <<< 16 = (y ++ x : BitVec 24).setWidth 32 := (join_add x y).trans (join x y (by omega))
+@[cm_val] theorem joina16_8' (x : BitVec 16) (y : BitVec 8) :
+    y.setWidth 32 <<< 16 + x.setWidth 32 = (y ++ x : BitVec 24).setWidth 32 := (BitVec.add_comm _ _).trans ((join_add x y).trans (join x y (by omega)))
+@[cm_val] theorem joino16_8 (x : BitVec 16) (y : BitVec 8) (z : Word) :
+    z ||| x.setWidth 32 ||| y.setWidth 32 <<< 16 = z ||| (y ++ x : BitVec 24).setWidth 32 := (BitVec.or_assoc _ _ _).trans (congrArg (z ||| ·) (join x y (by omega)))
+@[cm_val] theorem joinr16_8 (x : BitVec 16) (y : BitVec 8) (z : Word) :
+    x.setWidth 32 ||| (y.setWidth 32 <<< 16 ||| z) = (y ++ x : BitVec 24).setWidth 32 ||| z := (BitVec.or_assoc _ _ _).symm.trans (congrArg (· ||| z) (join x y (by omega)))
+@[cm_val] theorem join24_8 (x : BitVec 24) (y : BitVec 8) :
+    x.setWidth 32 ||| y.setWidth 32 <<< 24 = (y ++ x : BitVec 32).setWidth 32 := join x y (by omega)
+@[cm_val] theorem join24_8' (x : BitVec 24) (y : BitVec 8) :
+    y.setWidth 32 <<< 24 ||| x.setWidth 32 = (y ++ x : BitVec 32).setWidth 32 := (BitVec.or_comm _ _).trans (join x y (by omega))
+@[cm_val] theorem joina24_8 (x : BitVec 24) (y : BitVec 8) :
+    x.setWidth 32 + y.setWidth 32 <<< 24 = (y ++ x : BitVec 32).setWidth 32 := (join_add x y).trans (join x y (by omega))
+@[cm_val] theorem joina24_8' (x : BitVec 24) (y : BitVec 8) :
+    y.setWidth 32 <<< 24 + x.setWidth 32 = (y ++ x : BitVec 32).setWidth 32 := (BitVec.add_comm _ _).trans ((join_add x y).trans (join x y (by omega)))
+@[cm_val] theorem joino24_8 (x : BitVec 24) (y : BitVec 8) (z : Word) :
+    z ||| x.setWidth 32 ||| y.setWidth 32 <<< 24 = z ||| (y ++ x : BitVec 32).setWidth 32 := (BitVec.or_assoc _ _ _).trans (congrArg (z ||| ·) (join x y (by omega)))
+@[cm_val] theorem joinr24_8 (x : BitVec 24) (y : BitVec 8) (z : Word) :
+    x.setWidth 32 ||| (y.setWidth 32 <<< 24 ||| z) = (y ++ x : BitVec 32).setWidth 32 ||| z := (BitVec.or_assoc _ _ _).symm.trans (congrArg (· ||| z) (join x y (by omega)))
+@[cm_val] theorem join16_16 (x : BitVec 16) (y : BitVec 16) :
+    x.setWidth 32 ||| y.setWidth 32 <<< 16 = (y ++ x : BitVec 32).setWidth 32 := join x y (by omega)
+@[cm_val] theorem join16_16' (x : BitVec 16) (y : BitVec 16) :
+    y.setWidth 32 <<< 16 ||| x.setWidth 32 = (y ++ x : BitVec 32).setWidth 32 := (BitVec.or_comm _ _).trans (join x y (by omega))
+@[cm_val] theorem joina16_16 (x : BitVec 16) (y : BitVec 16) :
+    x.setWidth 32 + y.setWidth 32 <<< 16 = (y ++ x : BitVec 32).setWidth 32 := (join_add x y).trans (join x y (by omega))
+@[cm_val] theorem joina16_16' (x : BitVec 16) (y : BitVec 16) :
+    y.setWidth 32 <<< 16 + x.setWidth 32 = (y ++ x : BitVec 32).setWidth 32 := (BitVec.add_comm _ _).trans ((join_add x y).trans (join x y (by omega)))
+@[cm_val] theorem joino16_16 (x : BitVec 16) (y : BitVec 16) (z : Word) :
+    z ||| x.setWidth 32 ||| y.setWidth 32 <<< 16 = z ||| (y ++ x : BitVec 32).setWidth 32 := (BitVec.or_assoc _ _ _).trans (congrArg (z ||| ·) (join x y (by omega)))
+@[cm_val] theorem joinr16_16 (x : BitVec 16) (y : BitVec 16) (z : Word) :
+    x.setWidth 32 ||| (y.setWidth 32 <<< 16 ||| z) = (y ++ x : BitVec 32).setWidth 32 ||| z := (BitVec.or_assoc _ _ _).symm.trans (congrArg (· ||| z) (join x y (by omega)))
+@[cm_val] theorem join8_24 (x : BitVec 8) (y : BitVec 24) :
+    x.setWidth 32 ||| y.setWidth 32 <<< 8 = (y ++ x : BitVec 32).setWidth 32 := join x y (by omega)
+@[cm_val] theorem join8_24' (x : BitVec 8) (y : BitVec 24) :
+    y.setWidth 32 <<< 8 ||| x.setWidth 32 = (y ++ x : BitVec 32).setWidth 32 := (BitVec.or_comm _ _).trans (join x y (by omega))
+@[cm_val] theorem joina8_24 (x : BitVec 8) (y : BitVec 24) :
+    x.setWidth 32 + y.setWidth 32 <<< 8 = (y ++ x : BitVec 32).setWidth 32 := (join_add x y).trans (join x y (by omega))
+@[cm_val] theorem joina8_24' (x : BitVec 8) (y : BitVec 24) :
+    y.setWidth 32 <<< 8 + x.setWidth 32 = (y ++ x : BitVec 32).setWidth 32 := (BitVec.add_comm _ _).trans ((join_add x y).trans (join x y (by omega)))
+@[cm_val] theorem joino8_24 (x : BitVec 8) (y : BitVec 24) (z : Word) :
+    z ||| x.setWidth 32 ||| y.setWidth 32 <<< 8 = z ||| (y ++ x : BitVec 32).setWidth 32 := (BitVec.or_assoc _ _ _).trans (congrArg (z ||| ·) (join x y (by omega)))
+@[cm_val] theorem joinr8_24 (x : BitVec 8) (y : BitVec 24) (z : Word) :
+    x.setWidth 32 ||| (y.setWidth 32 <<< 8 ||| z) = (y ++ x : BitVec 32).setWidth 32 ||| z := (BitVec.or_assoc _ _ _).symm.trans (congrArg (· ||| z) (join x y (by omega)))
+@[cm_val] theorem join8_16 (x : BitVec 8) (y : BitVec 16) :
+    x.setWidth 32 ||| y.setWidth 32 <<< 8 = (y ++ x : BitVec 24).setWidth 32 := join x y (by omega)
+@[cm_val] theorem join8_16' (x : BitVec 8) (y : BitVec 16) :
+    y.setWidth 32 <<< 8 ||| x.setWidth 32 = (y ++ x : BitVec 24).setWidth 32 := (BitVec.or_comm _ _).trans (join x y (by omega))
+@[cm_val] theorem joina8_16 (x : BitVec 8) (y : BitVec 16) :
+    x.setWidth 32 + y.setWidth 32 <<< 8 = (y ++ x : BitVec 24).setWidth 32 := (join_add x y).trans (join x y (by omega))
+@[cm_val] theorem joina8_16' (x : BitVec 8) (y : BitVec 16) :
+    y.setWidth 32 <<< 8 + x.setWidth 32 = (y ++ x : BitVec 24).setWidth 32 := (BitVec.add_comm _ _).trans ((join_add x y).trans (join x y (by omega)))
+@[cm_val] theorem joino8_16 (x : BitVec 8) (y : BitVec 16) (z : Word) :
+    z ||| x.setWidth 32 ||| y.setWidth 32 <<< 8 = z ||| (y ++ x : BitVec 24).setWidth 32 := (BitVec.or_assoc _ _ _).trans (congrArg (z ||| ·) (join x y (by omega)))
+@[cm_val] theorem joinr8_16 (x : BitVec 8) (y : BitVec 16) (z : Word) :
+    x.setWidth 32 ||| (y.setWidth 32 <<< 8 ||| z) = (y ++ x : BitVec 24).setWidth 32 ||| z := (BitVec.or_assoc _ _ _).symm.trans (congrArg (· ||| z) (join x y (by omega)))
+
+@[cm_val] theorem low_app {m k : Nat} (x : BitVec m) (y : BitVec k) : (y ++ x).setWidth m = x := by
+  apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [BitVec.getLsbD_append, hi]
+
+@[cm_val] theorem ite_eq_lit {w : Nat} (p : Prop) [Decidable p] (a b : BitVec w) (k : Nat) :
+    ((if p then a else b) = BitVec.ofNat w k) = ((p ∧ a = BitVec.ofNat w k) ∨ (¬ p ∧ b = BitVec.ofNat w k)) := by
+  by_cases h : p <;> simp [h]
+
 @[cm_val] theorem subFlags_c (a b r : Word) : (subFlags a b r).c = decide (b ≤ a) := rfl
 @[cm_val] theorem logicFlags_c (f : Flags) (c : Bool) (r : Word) : (logicFlags f c r).c = c := rfl
 @[cm_val] theorem addFlags_c (a b r : Word) (c : Bool) : (addFlags a b c r).c = decide (2 ^ 32 ≤ a.toNat + b.toNat + c.toNat) := rfl
@@ -113,6 +218,7 @@ theorem toNat_m7 : (x &&& 7#32).toNat = x.toNat % 8 := toNat_lo x 3 (by omega)
 theorem toNat_m15 : (x &&& 15#32).toNat = x.toNat % 16 := toNat_lo x 4 (by omega)
 theorem toNat_m31 : (x &&& 31#32).toNat = x.toNat % 32 := toNat_lo x 5 (by omega)
 theorem toNat_m63 : (x &&& 63#32).toNat = x.toNat % 64 := toNat_lo x 6 (by omega)
+theorem toNat_m2147483647 : (x &&& 2147483647#32).toNat = x.toNat % 2147483648 := toNat_lo x 31 (by omega)
 theorem toNat_m127 : (x &&& 127#32).toNat = x.toNat % 128 := toNat_lo x 7 (by omega)
 end
 
@@ -120,6 +226,72 @@ theorem toNat_up' {w n : Nat} (x : BitVec w) (h : w ≤ n) : (x.setWidth n).toNa
   rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le x.isLt (Nat.pow_le_pow_right (by omega) h))]
 theorem toNat_pair' (hi lo : Word) : (hi ++ lo : BitVec 64).toNat = hi.toNat * 4294967296 + lo.toNat := by
   rw [BitVec.toNat_append, ← Nat.shiftLeft_add_eq_or_of_lt lo.isLt, Nat.shiftLeft_eq]
+
+theorem field0 (n k : Nat) : n / 1 % k * 1 = n % k := by simp
+theorem toNat_field (x : Word) (a b : Nat) (h : a + b ≤ 32) :
+    (x &&& BitVec.ofNat 32 ((2 ^ a - 1) * 2 ^ b)).toNat = x.toNat / 2 ^ b % 2 ^ a * 2 ^ b := by
+  have hlt : (2 ^ a - 1) * 2 ^ b < 2 ^ 32 := by
+    have h1 : (2 ^ a - 1) * 2 ^ b < 2 ^ a * 2 ^ b :=
+      Nat.mul_lt_mul_of_pos_right (by have := Nat.two_pow_pos a; omega) (Nat.two_pow_pos b)
+    rw [← Nat.pow_add] at h1
+    exact Nat.lt_of_lt_of_le h1 (Nat.pow_le_pow_right (by omega) h)
+  rw [BitVec.toNat_and, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt]
+  apply Nat.eq_of_testBit_eq; intro i
+  rw [Nat.testBit_and, Nat.testBit_mul_two_pow, Nat.testBit_mul_two_pow, Nat.testBit_two_pow_sub_one, Nat.testBit_mod_two_pow, Nat.testBit_div_two_pow]
+  by_cases h1 : b ≤ i
+  · simp [h1, Nat.sub_add_cancel h1, Bool.and_comm]
+  · simp [h1]
+theorem toNat_ror (x : Word) (r : Nat) (h : r < 32) :
+    (x.rotateRight r).toNat = x.toNat / 2 ^ r + x.toNat % 2 ^ r * 2 ^ (32 - r) := by
+  have hx := x.isLt
+  have hp : 2 ^ r * 2 ^ (32 - r) = 2 ^ 32 := by rw [← Nat.pow_add]; congr 1; omega
+  have hd : x.toNat / 2 ^ r < 2 ^ (32 - r) := by
+    rw [Nat.div_lt_iff_lt_mul (Nat.two_pow_pos r), Nat.mul_comm, hp]; exact hx
+  have e : (x.rotateRight r).toNat = x.toNat % 2 ^ r * 2 ^ (32 - r) + x.toNat / 2 ^ r := by
+    rw [BitVec.rotateRight_def, BitVec.toNat_or, BitVec.toNat_ushiftRight, BitVec.toNat_shiftLeft, Nat.mod_eq_of_lt h, Nat.shiftRight_eq_div_pow,
+      Nat.shiftLeft_eq]
+    have e1 : x.toNat * 2 ^ (32 - r) % 2 ^ 32 = x.toNat % 2 ^ r * 2 ^ (32 - r) := by
+      rw [← hp, Nat.mul_mod_mul_right]
+    rw [e1, Nat.or_comm, ← Nat.shiftLeft_eq, ← Nat.shiftLeft_add_eq_or_of_lt hd]
+  rw [e, Nat.add_comm]
+theorem ext_low {k m s l : Nat} (y : BitVec k) (x : BitVec m) (h : s + l ≤ m) : (y ++ x).extractLsb' s l = x.extractLsb' s l := by
+  apply BitVec.eq_of_getLsbD_eq; intro i hi
+  simp only [BitVec.getLsbD_extractLsb', BitVec.getLsbD_append, hi, decide_true, Bool.true_and]; rw [ite_eq_left (by omega)]
+theorem ext_high {k m s l : Nat} (y : BitVec k) (x : BitVec m) (h : m ≤ s) : (y ++ x).extractLsb' s l = y.extractLsb' (s - m) l := by
+  apply BitVec.eq_of_getLsbD_eq; intro i hi
+  simp only [BitVec.getLsbD_extractLsb', BitVec.getLsbD_append, hi, decide_true, Bool.true_and]
+  rw [ite_eq_right (by omega)]; congr 1; omega
+theorem ext_all {m : Nat} (x : BitVec m) : x.extractLsb' 0 m = x := by
+  apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [hi]
+theorem ext_up {w n s l : Nat} (x : BitVec w) (h : s + l ≤ n) : (x.setWidth n).extractLsb' s l = x.extractLsb' s l := by
+  apply BitVec.eq_of_getLsbD_eq; intro i hi
+  simp [BitVec.getLsbD_extractLsb', hi, show s + i < n by omega]
+attribute [cm_val] ext_low ext_high ext_all ext_up
+@[cm_val] theorem ext_shr {w s l r : Nat} (x : BitVec w) : (x >>> r).extractLsb' s l = x.extractLsb' (r + s) l := by
+  apply BitVec.eq_of_getLsbD_eq; intro i hi
+  simp [BitVec.getLsbD_extractLsb', hi, Nat.add_assoc]
+theorem set_low (x : Word) : x.setWidth 8 = x.extractLsb' 0 8 := by
+  apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [BitVec.getLsbD_extractLsb', BitVec.getLsbD_setWidth, hi]
+theorem ofNat_byte (n : Nat) (x : Byte) (h : n % 256 = x.toNat) : BitVec.ofNat 8 n = x := by
+  apply BitVec.eq_of_toNat_eq; simpa using h
+
+theorem set_app {k m n : Nat} (y : BitVec k) (x : BitVec m) (h : n ≤ m) : (y ++ x).setWidth n = x.setWidth n := by
+  apply BitVec.eq_of_getLsbD_eq; intro i hi
+  simp only [BitVec.getLsbD_setWidth, BitVec.getLsbD_append, hi, decide_true, Bool.true_and]; rw [ite_eq_left (by omega)]
+theorem shr_app' {k m r : Nat} (y : BitVec k) (x : BitVec m) (h : k + m ≤ 32) (hr : m ≤ r) :
+    ((y ++ x).setWidth 32) >>> r = (y.setWidth 32) >>> (r - m) := by
+  apply BitVec.eq_of_getLsbD_eq; intro i hi
+  simp only [BitVec.getLsbD_setWidth, BitVec.getLsbD_ushiftRight, BitVec.getLsbD_append]
+  rw [ite_eq_right (by omega), show r - m + i = r + i - m by omega]
+  by_cases h1 : r + i < 32
+  · simp [h1, show r + i - m < 32 by omega]
+  · simp only [h1, decide_false, Bool.false_and]; symm; rw [BitVec.getLsbD_of_ge y _ (by omega), Bool.and_false]
+theorem shr_self (a : Word) (r : Nat) : a >>> r = (a.setWidth 32) >>> r := by rw [BitVec.setWidth_eq]
+
+theorem mul_bound {m n : Nat} (x : BitVec m) (y : BitVec n) : x.toNat * y.toNat ≤ (2 ^ m - 1) * (2 ^ n - 1) :=
+  Nat.mul_le_mul (Nat.le_sub_one_of_lt x.isLt) (Nat.le_sub_one_of_lt y.isLt)
+theorem toNat_ite {w : Nat} (p : Prop) [Decidable p] (a b : BitVec w) : (if p then a else b).toNat = if p then a.toNat else b.toNat := by
+  split <;> rfl
 
 theorem zero_ne (x : Word) : (0 = x) = (x = 0#32) := propext eq_comm
 theorem lit_eq (k : Nat) (x : Word) : (BitVec.ofNat 32 k = x) = (x = BitVec.ofNat 32 k) := propext eq_comm
@@ -301,4 +473,100 @@ simproc_decl linNeg ((-_ : BitVec 32)) := fun e => do
   let some (e', h) ← linNorm e | return .continue
   return .done { expr := e', proof? := h }
 
+/-- `y ++ x` with its widths (of `y`, of `x`). -/
+def appParts? (e : Expr) : Option (Nat × Nat × Expr × Expr) := do
+  let #[a, b, _, _, y, x] := e.getAppArgs | none
+  guard (e.isAppOf ``HAppend.hAppend)
+  guard (a.isAppOf ``BitVec && b.isAppOf ``BitVec)
+  return (← a.appArg!.nat?, ← b.appArg!.nat?, y, x)
+
+def leDec (a b : Nat) : MetaM Expr := do
+  return mkApp3 (mkConst ``Nat.le_of_ble_eq_true) (mkNatLit a) (mkNatLit b) (mkApp2 (mkConst ``Eq.refl [1]) (mkConst ``Bool) (mkConst ``true))
+
+/-- A bit field that lies in one part of an append. -/
+simproc_decl extApp (BitVec.extractLsb' _ _ _) := fun e => do
+  let_expr BitVec.extractLsb' _ s l a := e | return .continue
+  let (some s, some l) := (s.nat?, l.nat?) | return .continue
+  let some (k, m, y, x) := appParts? a | return .continue
+  if s + l ≤ m then
+    let new := mkApp4 (mkConst ``BitVec.extractLsb') (mkNatLit m) (mkNatLit s) (mkNatLit l) x
+    let h := mkAppN (mkConst ``ext_low) #[mkNatLit k, mkNatLit m, mkNatLit s, mkNatLit l, y, x, ← leDec (s + l) m]
+    return .visit { expr := new, proof? := some (← mkExpectedTypeHint h (← mkEq e new)) }
+  if m ≤ s then
+    let new := mkApp4 (mkConst ``BitVec.extractLsb') (mkNatLit k) (mkNatLit (s - m)) (mkNatLit l) y
+    let h := mkAppN (mkConst ``ext_high) #[mkNatLit k, mkNatLit m, mkNatLit s, mkNatLit l, y, x, ← leDec m s]
+    return .visit { expr := new, proof? := some (← mkExpectedTypeHint h (← mkEq e new)) }
+  return .continue
+
+/-- The low part of an append by truncation. -/
+simproc_decl setApp (BitVec.setWidth _ _) := fun e => do
+  let_expr BitVec.setWidth _ n a := e | return .continue
+  let some n := n.nat? | return .continue
+  let some (k, m, y, x) := appParts? a | return .continue
+  if n ≤ m then
+    let new := mkApp3 (mkConst ``BitVec.setWidth) (mkNatLit m) (mkNatLit n) x
+    let h := mkAppN (mkConst ``set_app) #[mkNatLit k, mkNatLit m, mkNatLit n, y, x, ← leDec n m]
+    return .visit { expr := new, proof? := some (← mkExpectedTypeHint h (← mkEq e new)) }
+  return .continue
+
+/-- Number of an append. -/
+simproc_decl natApp (BitVec.toNat _) := fun e => do
+  let_expr BitVec.toNat _ a := e | return .continue
+  let some (k, m, y, x) := appParts? a | return .continue
+  let new ← mkAppM ``HAdd.hAdd #[← mkAppM ``HMul.hMul #[mkApp2 (mkConst ``BitVec.toNat) (mkNatLit k) y, mkNatLit (2 ^ m)],
+    mkApp2 (mkConst ``BitVec.toNat) (mkNatLit m) x]
+  let h := mkAppN (mkConst ``toNat_app) #[mkNatLit m, mkNatLit k, x, y]
+  return .visit { expr := new, proof? := some (← mkExpectedTypeHint h (← mkEq e new)) }
+
+/-- An append as a word, shifted right. -/
+simproc_decl shrApp (_ >>> _) := fun e => do
+  let_expr HShiftRight.hShiftRight _ _ _ _ a r := e | return .continue
+  let some r := r.nat? | return .continue
+  let_expr BitVec.setWidth w n b := a | 
+    let some (k, m, y, x) := appParts? a | return .continue
+    if k + m != 32 || r < m then return .continue
+    let new ← mkAppM ``HShiftRight.hShiftRight #[mkApp3 (mkConst ``BitVec.setWidth) (mkNatLit k) (mkNatLit 32) y, mkNatLit (r - m)]
+    let h := mkAppN (mkConst ``shr_app') #[mkNatLit k, mkNatLit m, mkNatLit r, y, x, ← leDec (k + m) 32, ← leDec m r]
+    return .visit { expr := new, proof? := some (← mkExpectedTypeHint (← mkEqTrans (← mkExpectedTypeHint (← mkAppM ``shr_self #[a, mkNatLit r]) (← mkEq e (← mkAppM ``HShiftRight.hShiftRight #[mkApp3 (mkConst ``BitVec.setWidth) (mkNatLit 32) (mkNatLit 32) a, mkNatLit r]))) h) (← mkEq e new)) }
+  let _ := w
+  if n.nat? != some 32 then return .continue
+  let some (k, m, y, x) := appParts? b | return .continue
+  if k + m > 32 || r < m then return .continue
+  let new ← mkAppM ``HShiftRight.hShiftRight #[mkApp3 (mkConst ``BitVec.setWidth) (mkNatLit k) (mkNatLit 32) y, mkNatLit (r - m)]
+  let h := mkAppN (mkConst ``shr_app') #[mkNatLit k, mkNatLit m, mkNatLit r, y, x, ← leDec (k + m) 32, ← leDec m r]
+  return .visit { expr := new, proof? := some (← mkExpectedTypeHint h (← mkEq e new)) }
+
+/-- Sign bit of a literal. -/
+simproc_decl msbLit (BitVec.msb _) := fun e => do
+  let_expr BitVec.msb w x := e | return .continue
+  let some n := w.nat? | return .continue
+  let some ⟨_, v⟩ ← getBitVecValue? x | return .continue
+  let r : Bool := v.toNat ≥ 2 ^ (n - 1) && n > 0
+  return .done { expr := toExpr r, proof? := mkApp2 (mkConst ``Eq.refl [1]) (mkConst ``Bool) (toExpr r) }
+
+/-- `x &&& mask` as a number, for a mask that is one run of ones. -/
+simproc_decl maskNat (BitVec.toNat (_ &&& _ : BitVec 32)) := fun e => do
+  let_expr BitVec.toNat _ a := e | return .continue
+  let_expr HAnd.hAnd _ _ _ _ x y := a | return .continue
+  let (x, y, flip) := if (wordLit? x).isSome then (y, x, true) else (x, y, false)
+  let some n := wordLit? y | return .continue
+  if n == 0 then return .continue
+  let mut b := 0
+  while n >>> b % 2 == 0 && b < 32 do b := b + 1
+  let m := n >>> b
+  let a' := (m + 1).log2
+  if 2 ^ a' != m + 1 then return .continue
+  let h ← mkDecideProof (← mkAppM ``LE.le #[mkNatLit (a' + b), mkNatLit 32])
+  let pf ← mkAppM ``toNat_field #[x, mkNatLit a', mkNatLit b, h]
+  let nat ← mkAppM ``BitVec.toNat #[x]
+  let q ← if b == 0 then pure nat else mkAppM ``HDiv.hDiv #[nat, mkNatLit (2 ^ b)]
+  let q ← mkAppM ``HMod.hMod #[q, mkNatLit (2 ^ a')]
+  let q ← if b == 0 then pure q else mkAppM ``HMul.hMul #[q, mkNatLit (2 ^ b)]
+  let pf ← if flip then mkEqTrans (← mkCongrArg (mkApp (mkConst ``BitVec.toNat) (mkNatLit 32)) (← mkAppM ``BitVec.and_comm #[y, x])) pf else pure pf
+  if b == 0 then
+    -- n / 2^0 % k * 2^0
+    let pf2 ← mkAppM ``field0 #[nat, mkNatLit (2 ^ a')]
+    let some (_, l, _) := (← inferType pf2).eq? | throwError "maskNat"
+    return .visit { expr := q, proof? := some (← mkEqTrans (← mkExpectedTypeHint pf (← mkEq e l)) pf2) }
+  return .visit { expr := q, proof? := some (← mkExpectedTypeHint pf (← mkEq e q)) }
 end CortexM.Prove

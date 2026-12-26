@@ -39,11 +39,14 @@ abbrev Y := StateRefT (Array MVarId) X
 def natSimp : MetaM (Simp.Context × Simp.SimprocsArray) := do
   let some ext ← getSimpExtension? `bitvec_to_nat | throwError "bitvec_to_nat"
   let mut t ← ext.getTheorems
-  for n in #[``toNat_m1, ``toNat_m3, ``toNat_m7, ``toNat_m15, ``toNat_m31, ``toNat_m63, ``toNat_m127, ``toNat_pair', ``toNat_up'] do t ← t.addConst n (prio := 2000)
+  t ← t.addConst ``Nat.mul_comm
+  for n in #[``toNat_ite, ``toNat_app, ``toNat_ror, ``toNat_pair', ``toNat_up', ``BitVec.extractLsb'_toNat, ``BitVec.toInt_eq_toNat_cond] do t ← t.addConst n (prio := 2000)
   for n in #[``Size.bytes, ``Nat.mod_eq_of_lt] do
     if n == ``Size.bytes then t ← t.addDeclToUnfold n
   let ctx ← Simp.mkContext (config := { failIfUnchanged := false }) (simpTheorems := #[t]) (congrTheorems := ← getSimpCongrTheorems)
-  return (ctx, #[← Simp.getSimprocs])
+  let own ← ({} : Simp.Simprocs).add ``maskNat false
+  let own ← own.add ``natApp false
+  return (ctx, #[own, ← Simp.getSimprocs])
 
 initialize registerTraceClass `cm.omega
 
@@ -65,24 +68,58 @@ def natFacts : Y (List Expr) := do
     out := e :: out
   return out
 
+/-- Bounds of products of two words. -/
+def mulFacts (p : Expr) : MetaM (List Expr) := do
+  let mut seen : Array Expr := #[]
+  let (c, procs) ← natSimp
+  let (r, _) ← simp p c procs
+  let mut out := []
+  let mut todo := #[r.expr]
+  let mut n := 0
+  while !todo.isEmpty && n < 3000 do
+    let e := todo.back!; todo := todo.pop; n := n + 1
+    match e with
+    | .app .. =>
+      if e.isAppOfArity ``HMul.hMul 6 then
+        let a := e.appFn!.appArg!; let b := e.appArg!
+        if a.isAppOfArity ``BitVec.toNat 2 && b.isAppOfArity ``BitVec.toNat 2 && !seen.contains e then
+          seen := seen.push e
+          out := (← mkAppM ``mul_bound #[a.appArg!, b.appArg!]) :: out
+      todo := todo ++ e.getAppArgs
+    | .lam _ _ b _ => todo := todo.push b
+    | _ => pure ()
+  return out
+
 /-- Linear arithmetic with all facts of the context. Words are read as numbers. -/
 def omegaProve (p : Expr) : Y (Option Expr) := do
   modifyThe ES fun s => { s with omegas := s.omegas + 1 }
-  let saved ← Meta.saveState
-  try
-    let m ← mkFreshExprMVar p
-    let (c, procs) ← natSimp
-    let (g?, _) ← simpTarget m.mvarId! c procs
-    let some g := g? | return some (← instantiateMVars m)
-    let g ← g.falseOrByContra
-    let some g := g | return some (← instantiateMVars m)
-    g.withContext do
-      Omega.omega (← natFacts) g {}
-    return some (← instantiateMVars m)
-  catch ex =>
-    trace[cm.omega] "{ex.toMessageData}"
-    saved.restore
-    return none
+  let fs ← natFacts
+  let fs := fs ++ (← mulFacts p)
+  let t0 ← IO.monoMsNow
+  let r ← (core fs p : MetaM _)
+  let t1 ← IO.monoMsNow
+  if t1 - t0 > 300 then if (← IO.getEnv "CMT").isSome then IO.eprintln s!"omega {t1 - t0} ms {← ppExpr p}"
+  return r
+where
+  core (fs : List Expr) (p : Expr) : MetaM (Option Expr) := do
+    let saved ← Meta.saveState
+    let body : MetaM (Option Expr) := do
+      let m ← mkFreshExprMVar p
+      let (c, procs) ← natSimp
+      let (g?, _) ← simpTarget m.mvarId! c procs
+      let some g := g? | return some (← instantiateMVars m)
+      let known := (← g.getDecl).lctx
+      let some g ← g.falseOrByContra | return some (← instantiateMVars m)
+      g.withContext do
+        let new := (← getLCtx).foldl (init := []) fun l d => if known.contains d.fvarId then l else d.toExpr :: l
+        Core.withCurrHeartbeats <| withTheReader Core.Context (fun c => { c with maxHeartbeats := 20000 * 1000 }) do
+          Omega.omega (new ++ fs) g {}
+      return some (← instantiateMVars m)
+    let handler (ex : Exception) : MetaM (Option Expr) := do
+      trace[cm.omega] "{ex.toMessageData}"
+      saved.restore
+      return none
+    tryCatchRuntimeEx body handler
 
 partial def flagProj (n : Name) (f : Expr) : Option Expr :=
   match f.getAppFnArgs with

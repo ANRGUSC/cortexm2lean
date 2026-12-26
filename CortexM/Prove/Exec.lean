@@ -225,6 +225,8 @@ partial def ev (e : Expr) : X Expr := do
     let r ← whnfCore r.headBeta
     if r == e' then return e'
     return ← ev r
+  if n == ``HMul.hMul || n == ``HAdd.hAdd then
+    if args[0]!.isConstOf ``Nat then if let some k := natEval e then return mkNatLit k
   if arith.contains n then
     return mkAppN fn (← args.mapM fun a => do if a.isApp then ev a else pure a)
   return e

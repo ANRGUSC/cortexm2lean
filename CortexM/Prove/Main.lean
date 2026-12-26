@@ -75,7 +75,7 @@ unsafe def mkCx (imgE : Expr) : MetaM Cx := do
     if d.userName == `halign then
       sctx := sctx.setSimpTheorems (sctx.simpTheorems.push (← ({} : SimpTheorems).add (.fvar d.fvarId) #[] d.toExpr))
   let mut own : Simp.Simprocs := {}
-  for n in #[``linAdd, ``linSub, ``linNeg] do own ← own.add n true
+  for n in #[``linAdd, ``linSub, ``linNeg, ``msbLit, ``extApp, ``setApp, ``shrApp] do own ← own.add n true
   return { image, imgE, sctx, procs := #[procs, own] }
 
 /-- Names of the definitions that a contract is made of. -/
@@ -154,7 +154,7 @@ elab "cm_pre" : tactic => do
   let some pre := v.value.getAppArgs[0]!.constName? | throwError "contract"
   let defs ← ownDefs pre
   let ids := (#[c] ++ defs).map fun n => mkIdent n
-  evalTactic (← `(tactic| (try simp [-BitVec.toNat_setWidth, -BitVec.toNat_append, $[$ids:ident],*, cm_val, cm_post, slice, le] at $hpre:ident)))
+  evalTactic (← `(tactic| (try simp [-BitVec.toNat_setWidth, -BitVec.toNat_append, -List.getD_eq_getElem?_getD, -List.headD_eq_head?_getD, List.getD_cons_zero, List.getD_cons_succ, $[$ids:ident],*, cm_val, cm_post, slice, le] at $hpre:ident)))
   if !(← getGoals).isEmpty then
     evalTactic (← `(tactic| cm_facts))
     if !(← getGoals).isEmpty then
@@ -247,6 +247,7 @@ def runAll (g : MVarId) : X (Array MVarId) := do
     | none => out := out.push g
     | some w =>
       let saved ← Meta.saveState
+      if (← IO.getEnv "CMT").isSome then IO.eprintln s!"{← IO.monoMsNow} pc {(wordLit? w.pc).getD 0} todo {todo.size} steps {(← get).steps}"
       modify fun s => { s with want := none, fresh := #[] }
       let res : Except MessageData (Option (Array MVarId)) ← (try return .ok (← stepWP g w) catch ex => return .error ex.toMessageData)
       match res with
@@ -361,6 +362,285 @@ elab "cm_init" : tactic => do
   for k in [0:16] do
     let i := quote k
     evalTactic (← `(tactic| try generalize $r $i = $(mkIdent (.mkSimple s!"r{k}"))))
+
+theorem optForall {α} {x : α} {p : α → Prop} : (∀ y ∈ some x, p y) ↔ p x := by simp
+theorem optNone {α} {p : α → Prop} : (∀ y ∈ (none : Option α), p y) := by simp
+
+/-- Contents of a region at the end as a list: explicit for a literal size. -/
+def outList (vals : Array Expr) (n m : Expr) : X (Expr × Option Expr) := do
+  let some k := natLit? n | return (mkApp2 (mkConst ``mout) n m, none)
+  let raw := mkApp2 (mkConst ``mout) n m
+  let (l, h) ← absEq (m := X) vals raw fun sub _ => do
+    let m := sub m
+    let mut bs := []
+    for j in [0:k] do
+      let some b ← byteAt m j | throwError "byte {j}"
+      bs := b :: bs
+    let l ← mkListLit (mkApp (mkConst ``BitVec) (mkNatLit 8)) bs.reverse
+    return (l, ← mkEqRefl l)
+  let r ← sv l
+  return (r.expr, some (← mkEqTrans h (← r.getProof)))
+
+theorem outs_nil : List.zipWith (fun (m : Mm) (bs : List Byte) => mout bs.length m) [] [] = [] := rfl
+
+theorem saved_of {a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 : Word} (h4 : a4 = b4) (h5 : a5 = b5) (h6 : a6 = b6) (h7 : a7 = b7) (h8 : a8 = b8)
+    (h9 : a9 = b9) (h10 : a10 = b10) (h11 : a11 = b11) (h13 : a13 = b13) :
+    let r' := regs a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15; let r := regs b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15
+    r' 4 = r 4 ∧ r' 5 = r 5 ∧ r' 6 = r 6 ∧ r' 7 = r 7 ∧ r' 8 = r 8 ∧ r' 9 = r 9 ∧ r' 10 = r 10 ∧ r' 11 = r 11 ∧ r' 13 = r 13 :=
+  ⟨h4, h5, h6, h7, h8, h9, h10, h11, h13⟩
+
+theorem post_of {img g c vs bss r r'} {C' : List Mm} (h1 : r' 4 = r 4 ∧ r' 5 = r 5 ∧ r' 6 = r 6 ∧ r' 7 = r 7 ∧ r' 8 = r 8 ∧ r' 9 = r 9 ∧ r' 10 = r 10 ∧ r' 11 = r 11 ∧ r' 13 = r 13)
+    {k : Nat} (hk : img.data.length = k) {ret : BitVec 64} (hr : resR g.result r' = ret)
+    {v0 : Word} (h0 : r' 0 = v0) (h2 : ∀ x ∈ g.result, x.1 < 4 → v0 = extend x.1 x.2 ((v0.setWidth (8 * x.1)).setWidth 64)) {outs : List (List Byte)}
+    (ho : List.zipWith (fun (m : Mm) bs => mout bs.length m) (C'.drop (k + 1)) bss = outs)
+    (h3 : roOk g.params bss (C'.drop (k + 1)))
+    (h4 : c.post ⟨vs, bss⟩ ⟨ret, outs⟩ = true) : Post img g c vs bss r r' C' := by
+  subst hk hr ho h0
+  refine ⟨h1, ?_, h4, h3⟩
+  intro x hx hl
+  rw [show resR g.result r' = ((r' 0).setWidth (8 * x.1)).setWidth 64 by
+    rw [Option.mem_def.1 hx]; obtain ⟨n, s⟩ := x
+    simp only at hl
+    simp only [resR]
+    split
+    · rename_i h; simp at h
+    · rename_i h; simp only [Option.some.injEq, Prod.mk.injEq] at h; omega
+    · rename_i h; simp only [Option.some.injEq, Prod.mk.injEq] at h; obtain ⟨rfl, rfl⟩ := h; rfl]
+  exact h2 x hx hl
+
+theorem outs_cons {m : Mm} {n : Nat} {l : List Byte} {ms : List Mm} {b : List Byte} {bs ls : List (List Byte)} (hn : b.length = n) (h : mout n m = l)
+    (h' : List.zipWith (fun (m : Mm) (bs : List Byte) => mout bs.length m) ms bs = ls) :
+    List.zipWith (fun (m : Mm) (bs : List Byte) => mout bs.length m) (m :: ms) (b :: bs) = l :: ls := by
+  subst hn h h'; rfl
+
+/-- Goal at the return address: result, contract, unchanged regions. -/
+elab "cm_post" : tactic => do
+  let g ← getMainGoal
+  let some w := wp? (noMData (← instantiateMVars (← g.getType))) | throwError "not a WP goal"
+  let qa := w.Q.getAppArgs
+  let cE := qa[2]!
+  let imgV ← getConstInfoDefn qa[0]!.constName!
+  let nd := (listElems imgV.value.getAppArgs[4]!).size
+  let v ← getConstInfoDefn cE.constName!
+  let defs ← ownDefs v.value.getAppArgs[1]!.constName!
+  let ids := (#[cE.constName!] ++ defs).map fun n => mkIdent n
+  -- explicit outputs
+  let ((outs, ho), (ret, hr), h0, hs) ← g.withContext do
+    let hE ← findOk w.E
+    let cx ← unsafe mkCx (← inferType hE).getAppArgs[1]!
+    let act : X ((Expr × Expr) × (Expr × Expr) × Expr × Expr) := do
+      let vals := valuesOf w.r w.f w.C
+      let sig := qa[1]!
+      let sigD ← delta? sig
+      let sigV ← whnfCore (sigD.getD sig)
+      let res := sigV.getAppArgs[1]!
+      let y0 : Y ((Expr × Expr) × Expr × Expr) := do
+        let hr ← evS w (mkApp2 (mkConst ``resR) res w.r)
+        let (_, h0) ← evS w (mkApp w.r (toExpr (0 : Reg)))
+        let a := w.r.getAppArgs; let b := qa[5]!.getAppArgs
+        let mut hs := #[]
+        for k in [4, 5, 6, 7, 8, 9, 10, 11, 13] do
+          if a[k]! == b[k]! then hs := hs.push (← mkEqRefl a[k]!)
+          else
+            let r ← sv a[k]!
+            if r.expr == b[k]! then hs := hs.push (← r.getProof)
+            else
+              let some h ← omegaProve (← mkEq (← mkAppM ``BitVec.toNat #[a[k]!]) (← mkAppM ``BitVec.toNat #[b[k]!])) | throwError "r{k} is not restored: {a[k]!}"
+              hs := hs.push (← mkAppM ``BitVec.eq_of_toNat_eq #[h])
+        return (hr, h0, mkAppN (mkConst ``saved_of) (a ++ b ++ hs))
+      let ((hr, h0, hs), _) ← y0.run #[]
+      let ms := (listElems w.C).toList.drop (nd + 1)
+      let bs := (listElems qa[4]!).toList
+      let byteL ← mkAppM ``List #[mkApp (mkConst ``BitVec) (mkNatLit 8)]
+      let mut ls ← mkListLit byteL []
+      let mut h := mkConst ``outs_nil
+      for (m, b) in (ms.zip bs).reverse do
+        let len ← mkAppM ``List.length #[b]
+        let n := match listLen? b with | some k => mkNatLit k | none => len
+        let (l, h1?) ← outList vals n m
+        let h1 ← match h1? with | some q => pure q | none => mkEqRefl l
+        let hn ← mkExpectedTypeHint (← mkEqRefl n) (← mkEq len n)
+        h ← mkAppM ``outs_cons #[hn, h1, h]
+        ls ← mkAppM ``List.cons #[l, ls]
+      return ((ls, h), hr, h0, hs)
+    act.run cx |>.run' {}
+  let (g', _) ← g.withContext do
+    let m ← mkFreshExprSyntheticOpaqueMVar (mkApp2 w.Q w.r w.C)
+    g.assign (← mkNamed ``WP.done [(`E, w.E), (`G, w.G), (`r, w.r), (`f, w.f), (`C, w.C), (`Q, w.Q), (`h, m)])
+    return (m.mvarId!, ())
+  replaceMainGoal [g']
+  let hoS ← g'.withContext <| Term.exprToSyntax ho
+  let outsS ← g'.withContext <| Term.exprToSyntax outs
+  let hrS ← g'.withContext <| Term.exprToSyntax hr
+  let retS ← g'.withContext <| Term.exprToSyntax ret
+  let h0S ← g'.withContext <| Term.exprToSyntax h0
+  let hsS ← g'.withContext <| Term.exprToSyntax hs
+  evalTactic (← `(tactic| refine post_of (k := $(quote nd)) (ret := $retS) (outs := $outsS) $hsS rfl $hrS $h0S ?_ $hoS ?_ ?_))
+  let gs ← getUnsolvedGoals
+  let mut left := []
+  for (g, i) in gs.zipIdx do
+    setGoals [g]
+    if i == 0 then
+      evalTactic (← `(tactic| (first | exact optNone | (simp only [optForall]; decide) | (simp only [optForall]; simp only [extend, Nat.reduceLT, forall_const, Nat.reduceMul, cm_val]))))
+    else if i == 1 then
+      evalTactic (← `(tactic| (first | exact True.intro | (simp only [roOk, List.drop_succ_cons, List.drop_zero, List.length_nil, List.length_cons, forall_const, reduceCtorEq, false_implies, Mm.get, implies_true, and_true, Nat.zero_add, Bool.true_eq_false]))))
+    left := left ++ (← getUnsolvedGoals)
+  setGoals left
+  evalTactic (← `(tactic| any_goals simp [-BitVec.toNat_setWidth, -BitVec.toNat_append, -BitVec.toNat_and, -BitVec.toNat_or, -BitVec.toNat_xor, -BitVec.toNat_not, -BitVec.toNat_shiftLeft, -BitVec.toNat_ushiftRight, -BitVec.toNat_add, -BitVec.toNat_sub, -BitVec.toNat_neg, -BitVec.toNat_mul, -BitVec.extractLsb'_toNat, linAdd, linSub, msbLit, extApp, setApp, shrApp, -List.getD_eq_getElem?_getD, -List.headD_eq_head?_getD, List.getD_cons_zero, List.getD_cons_succ, $[$ids:ident],*, cm_val, cm_post, slice, le]))
+
+/-- Close a goal about values. -/
+partial def solveValue (g : MVarId) (depth : Nat := 0) : X Unit := do
+  let g ← (do let (_, g) ← g.intros; return g : MetaM MVarId)
+  g.withContext do
+    let ty ← whnfR (← instantiateMVars (← g.getType))
+    match ty.getAppFnArgs with
+    | (``And, _) =>
+      for g in ← g.constructor do solveValue g depth
+      return
+    | (``Eq, #[α, a, b]) =>
+      if ← (do try withReducible g.refl; return true catch _ => return false : MetaM Bool) then return
+      if α.isAppOf ``List then
+        if (a.isAppOf ``mout || b.isAppOf ``mout) then
+          let g ← if a.isAppOf ``mout then pure g else g.applySymm
+          return ← solveMout g depth
+        else if depth < 4 then
+          let gs ← script g (← `(tactic| simp [bytes, splice, slice, -List.getD_eq_getElem?_getD, -BitVec.toNat_setWidth, -BitVec.toNat_append, cm_val, extApp, setApp, shrApp, -failIfUnchanged]))
+          for g in gs do solveValue g (depth + 1)
+          return
+    | _ => pure ()
+    let ty ← instantiateMVars (← g.getType)
+    let p ← (match ty.eq? with
+      | some (α, a, b) => do
+        let α ← whnfR α
+        if α.isAppOf ``BitVec then mkEq (← mkAppM ``BitVec.toNat #[a]) (← mkAppM ``BitVec.toNat #[b]) else pure ty
+      | none => pure ty : MetaM Expr)
+    let (r, _) ← (omegaProve p).run #[]
+    if let some h := r then
+      if p == ty then g.assign h else g.assign (← mkAppM ``BitVec.eq_of_toNat_eq #[h])
+      return
+    -- enumeration
+    let xs ← smallVars ty
+    let ws ← xs.mapM fun x => do return ((← whnfR (← inferType x)).getAppArgs[0]!.nat?).getD 1000
+    if ws.foldl (· + ·) 0 ≤ 16 && ws.size > 0 then
+      let ok ← (do
+        let saved ← Meta.saveState
+        try
+          let ty ← instantiateMVars (← g.getType)
+          let fs := (collectFVars {} ty).fvarSet
+          let mut hyps := #[]
+          for d in ← getLCtx do
+            if d.isImplementationDetail then continue
+            if ← isProp d.type then
+              let s := (collectFVars {} d.type).fvarIds
+              if s.size > 0 && s.all (fs.contains ·) then hyps := hyps.push d.toExpr
+          let vars := xs ++ hyps
+          let ty' ← mkForallFVars vars ty
+          if ty'.hasFVar then throwError "facts"
+          g.assign (mkAppN (← decideK ty') vars)
+          return true
+        catch _ => saved.restore; return false : MetaM Bool)
+      if ok then return
+    if depth < 3 then
+      if let some gs ← splitFor g (.vars xs) then
+        for g in gs do solveValue (← clean g) (depth + 1)
+        return
+    throwError "not solved: {← ppGoal g}"
+where
+  clean (g : MVarId) : X MVarId := do
+    let c ← read
+    let (g?, _) ← simpTarget g c.sctx c.procs
+    match g? with
+    | some g => return g
+    | none => return (← mkFreshExprMVar (mkConst ``True)).mvarId!
+  /-- Run a tactic script on one goal. -/
+  script (g : MVarId) (t : Syntax) : MetaM (List MVarId) := do
+    let (gs, _) ← Elab.runTactic g t
+    return gs
+  /-- Resolve `(splice l off new).getD j 0` once the new bytes are known to fit. -/
+  rwSplice (g : MVarId) : X MVarId := g.withContext do
+    let ty ← instantiateMVars (← g.getType)
+    let some t := ty.find? fun t => t.isAppOfArity ``List.getD 4 && t.getAppArgs[1]!.isAppOfArity ``splice 3 && !t.hasLooseBVars | return g
+    let #[l, off, new] := t.getAppArgs[1]!.getAppArgs | return g
+    let p ← mkAppM ``LE.le #[← mkAppM ``HAdd.hAdd #[off, ← mkAppM ``List.length #[new]], ← mkAppM ``List.length #[l]]
+    let m ← mkFreshExprMVar p
+    let gs ← script m.mvarId! (← `(tactic| (try simp only [mout_length, splice_len, slice, bytes_length, List.length_take, List.length_drop, List.length_map, List.length_range, List.length_reverse, List.length_append, List.length_cons, List.length_nil, List.length_replicate])))
+    for g in gs do
+      let (r, _) ← (omegaProve (← g.getType)).run #[]
+      let some h := r | throwError "bytes do not fit {p}"
+      g.assign h
+    let h ← mkAppM ``getD_splice #[← instantiateMVars m, t.getAppArgs[2]!]
+    let r ← g.rewrite ty h
+    let g ← g.replaceTargetEq r.eNew r.eqProof
+    rwSplice g
+  solveMout (g : MVarId) (depth : Nat) : X Unit := do
+    let some (_, a, _) := (← instantiateMVars (← g.getType)).eq? | throwError "region"
+    let m := a.appArg!
+    let gs ← g.apply (mkConst ``mout_eq)
+    let [g1, g2] := gs | throwError "mout_eq"
+    for g in ← script g1 (← `(tactic| (try simp only [mout_length, splice_len, slice, bytes_length, List.length_take, List.length_drop, List.length_map, List.length_range, List.length_reverse, List.length_append, List.length_cons, List.length_nil, List.length_replicate]))) do
+      g.withContext do
+        let (r, _) ← (omegaProve (← g.getType)).run #[]
+        let some h := r | throwError "length {← ppGoal g}"
+        g.assign h
+    let (j, g2) ← g2.intro `j
+    let (hj, g2) ← g2.intro `hj
+    let _ := hj
+    -- offsets that were written
+    let mut offs : Array Nat := #[]
+    let mut c := m
+    while c.isAppOfArity ``Mm.wr 4 do
+      let #[o, s, _, c'] := c.getAppArgs | break
+      let some o := natLit? o | throwError "store at an offset that is not known"
+      for k in [0:(byteAt.szOf s).getD 0] do
+        unless offs.contains (o + k) do offs := offs.push (o + k)
+      c := c'
+    let mut gr := g2
+    for o in offs do
+      let (s1, s2) ← gr.withContext do gr.byCases (← mkEq (mkFVar j) (mkNatLit o)) `hoff
+      let g1 ← subst s1.mvarId s1.fvarId
+      let g1 ← g1.withContext do
+        let some (_, a, b) := (← instantiateMVars (← g1.getType)).eq? | throwError "byte"
+        let (new, h) ← absEq (m := X) (valuesOf (mkConst ``Unit) (mkConst ``Unit) (← mkListLit (mkConst ``Mm) [m])) a fun sub _ => do
+          let some v ← byteAt (sub m) o | throwError "byte {o}"
+          return (v, ← mkEqRefl v)
+        let m ← mkFreshExprSyntheticOpaqueMVar (← mkEq new b)
+        g1.assign (← mkEqTrans h m)
+        return m.mvarId!
+      let g1 ← rwSplice g1
+      let gs ← script g1 (← `(tactic| (try simp [getD_append, getD_slice, getD_take, getD_drop, getD_bytes, getD_replicate, cm_val, bytes, extApp, setApp, shrApp, -List.getD_eq_getElem?_getD])))
+      for g in gs do solveValue g depth
+      gr := s2.mvarId
+    -- everywhere else
+    let mut c2 := m
+    while c2.isAppOfArity ``Mm.wr 4 do
+      let #[o, s, _, c'] := c2.getAppArgs | break
+      let some o := natLit? o | break
+      let n := (byteAt.szOf s).getD 0
+      let g := gr
+      gr ← g.withContext do
+        let p := mkNot (mkAnd (← mkAppM ``LE.le #[mkNatLit o, mkFVar j]) (← mkAppM ``LT.lt #[mkFVar j, mkNatLit (o + n)]))
+        let (r, _) ← (omegaProve p).run #[]
+        let some h := r | throwError "offset"
+        let some (_, _, b) := (← instantiateMVars (← g.getType)).eq? | throwError "byte"
+        let m ← mkFreshExprSyntheticOpaqueMVar (← mkEq (mkApp2 (mkConst ``Mm.get) c' (mkFVar j)) b)
+        g.assign (← mkAppM ``get_skip #[h, m])
+        return m.mvarId!
+      c2 := c'
+    gr ← rwSplice gr
+    let gs ← script gr (← `(tactic| ((try simp only [Mm.get]); (try simp only [getD_append, getD_slice, getD_take, getD_drop, List.length_reverse, bytes_length]); (repeat' split) <;> first | rfl | omega | skip)))
+    for g in gs do solveValue g depth
+
+elab "cm_solve" : tactic => do
+  let gs ← getUnsolvedGoals
+  for g in gs do
+    g.withContext do
+      let mut ok := none
+      for d in ← getLCtx do
+        if d.type.isAppOf ``Env.Ok then ok := some d.type.getAppArgs[1]!
+      let some img := ok | throwError "no image"
+      let cx ← unsafe mkCx img
+      ((solveValue g).run cx).run' {}
+  setGoals []
 
 /-- One step, for debugging. -/
 elab "cm_step" : tactic => do

@@ -35,6 +35,9 @@ theorem region_eq {n : Nat} {f : Nat → Byte} {l : List Byte} (hl : l.length = 
 @[cm_post] theorem map_getD_range (l : List Byte) : (List.range l.length).map (fun j => l.getD j 0) = l :=
   region_eq rfl fun _ _ => rfl
 
+@[cm_post] theorem headD_getD (l : List Byte) (d : Byte) : l.headD d = l.getD 0 d := by cases l <;> rfl
+theorem splice_len (l new : List Byte) (off : Nat) :
+    (splice l off new).length = min off l.length + new.length + (l.length - (off + new.length)) := by simp [splice]; omega
 @[cm_post] theorem splice_length {l new : List Byte} {off : Nat} (h : off + new.length ≤ l.length) :
     (splice l off new).length = l.length := by simp [splice]; omega
 @[cm_post] theorem slice_length {l : List Byte} {off n : Nat} (h : off + n ≤ l.length) : (slice l off n).length = n := by
@@ -71,5 +74,42 @@ theorem getD_bytes (n v j : Nat) : (bytes n v).getD j 0 = if j < n then BitVec.o
       rw [Nat.pow_succ, Nat.mul_comm]
 theorem getD_replicate (n j : Nat) (b : Byte) : (List.replicate n b).getD j 0 = if j < n then b else 0 := by
   simp only [List.getD_eq_getElem?_getD, List.getElem?_replicate]; split <;> rfl
+
+/-- Contents of a region of a size that is not known. -/
+def mout (n : Nat) (m : Mm) : List Byte := (List.range n).map m.get
+@[cm_post] theorem mout_base (B : List Byte) : mout B.length (.base fun j => B.getD j 0) = B := map_getD_range B
+@[cm_post] theorem mout_length (n m) : (mout n m).length = n := by simp [mout]
+theorem mout_eq {n : Nat} {m : Mm} {l : List Byte} (hl : l.length = n) (h : ∀ j < n, m.get j = l.getD j 0) : mout n m = l :=
+  region_eq hl h
+
+theorem get_skip {o j : Nat} {s : Size} {v : Word} {m : Mm} {x : Byte} (h : ¬ (o ≤ j ∧ j < o + s.bytes)) (hx : m.get j = x) :
+    (Mm.wr o s v m).get j = x := by simp only [Mm.get]; rw [ite_eq_right h]; exact hx
+
+/-! ### Enumeration -/
+
+def allB : Nat → (Nat → Bool) → Bool
+  | 0, _ => true
+  | n + 1, p => p n && allB n p
+theorem allB_spec {p : Nat → Bool} : ∀ n, allB n p = true → ∀ k < n, p k = true
+  | 0, _, _, h => absurd h (Nat.not_lt_zero _)
+  | n + 1, h, k, hk => by
+    simp only [allB, Bool.and_eq_true] at h
+    rcases Nat.lt_succ_iff_lt_or_eq.1 hk with h' | rfl
+    · exact allB_spec n h.2 k h'
+    · exact h.1
+/-- All words of a small width. -/
+theorem all_bv {w : Nat} {P : BitVec w → Prop} [DecidablePred P] (h : allB (2 ^ w) (fun k => decide (P (BitVec.ofNat w k))) = true) :
+    ∀ x, P x := by
+  intro x
+  have := allB_spec _ h x.toNat x.isLt
+  simpa using this
+instance (priority := high) decAll {w : Nat} {P : BitVec w → Prop} [DecidablePred P] : Decidable (∀ x, P x) :=
+  if h : allB (2 ^ w) (fun k => decide (P (BitVec.ofNat w k))) = true then .isTrue (all_bv h)
+  else .isFalse fun h' => h (by
+    have : ∀ n, allB n (fun k => decide (P (BitVec.ofNat w k))) = true := by
+      intro n; induction n with
+      | zero => rfl
+      | succ n ih => simp only [allB, ih, Bool.and_true]; exact decide_eq_true (h' _)
+    exact this _)
 
 end CortexM.Prove
