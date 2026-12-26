@@ -17,6 +17,11 @@ name = "replay"
 root = "ReplayMain"
 supportInterpreter = true
 
+# The separate judge of the proof tool's theorems
+[[lean_exe]]
+name = "checkproof"
+root = "CheckMain"
+
 # Whole programs proved from reset
 [[lean_lib]]
 name = "Stm32"

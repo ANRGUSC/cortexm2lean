@@ -6,7 +6,7 @@ import argparse, importlib.metadata as metadata, json, os, pathlib, re, runpy, s
 
 HERE = pathlib.Path(__file__).resolve().parent
 PROFILES = ('armv6m', 'armv7m')
-TARGETS = ('CortexM.Prove', 'CC2Lean')
+TARGETS = ('CortexM.Prove', 'CC2Lean', 'checkproof')
 
 
 def source():
@@ -27,7 +27,7 @@ def home():
 
 
 def built(h):
-    return all((h / '.lake/build/lib/lean' / (t.replace('.', '/') + '.olean')).exists() for t in TARGETS)
+    return (h / '.lake/build/bin/checkproof').exists() and all((h / '.lake/build/lib/lean' / (t.replace('.', '/') + '.olean')).exists() for t in TARGETS[:2])
 
 
 def environment(h):

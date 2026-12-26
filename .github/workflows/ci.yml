@@ -136,7 +136,7 @@ jobs:
           elan toolchain install "$(cat lean-toolchain)"
           python -m pip install capstone==5.0.9 pyelftools==0.33
       - name: Build the prover
-        run: lake build CortexM.Prove CC2Lean
+        run: lake build CortexM.Prove CC2Lean checkproof
       - name: Prove the example functions from their ELFs
         run: lake env python examples/functions/run.py
   clean-install:

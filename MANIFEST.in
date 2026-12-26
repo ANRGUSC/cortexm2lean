@@ -1,4 +1,4 @@
-include CortexM.lean CC2Lean.lean lakefile.toml lake-manifest.json lean-toolchain LICENSE CHANGELOG.md
+include CortexM.lean CC2Lean.lean CheckMain.lean lakefile.toml lake-manifest.json lean-toolchain LICENSE CHANGELOG.md
 graft CortexM
 graft licenses
 graft tools
