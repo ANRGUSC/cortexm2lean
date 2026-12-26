@@ -85,6 +85,38 @@ jobs:
           python -m pip install capstone==5.0.9 pyelftools==0.33
       - name: Test the image importer
         run: CLANG=/usr/bin/clang-18 LLD=/usr/bin/ld.lld-18 python -m unittest tests.test_cohort -v
+  embedded:
+    # The two STM32 programs: rebuilt byte for byte, proved from reset, compared with Unicorn and qemu
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Lean, compiler and emulators
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y elan qemu-system-arm clang-18 lld-18
+          elan toolchain install "$(cat lean-toolchain)"
+          python -m pip install unicorn==2.1.4
+      - name: The images are those of the sources, and the Lean files hold their bytes
+        run: |
+          for x in blinky systick; do
+            sh examples/stm32/$x/build.sh
+            cmp examples/stm32/$x/build/$x.elf examples/stm32/$x/$x.elf
+            python tools/embedded/image.py --check examples/stm32/$x/Image.lean examples/stm32/$x/$x.elf
+          done
+      - name: Prove both programs, standard axioms only
+        run: |
+          lake build Stm32
+          lake env lean tests/embedded/Axioms.lean | tee axioms.txt
+          test "$(grep -c 'depends on axioms: \[propext, Classical.choice, Quot.sound\]' axioms.txt)" = 6
+          test "$(wc -l < axioms.txt)" = 6
+      - name: Compare the model with Unicorn and qemu
+        run: |
+          lake build board
+          python tests/embedded/replay.py .lake/build/bin/board --qemu
   proofs:
     # The prover on our own example functions, both profiles
     runs-on: ubuntu-24.04
