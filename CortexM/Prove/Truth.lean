@@ -516,6 +516,14 @@ theorem TV.trim {a x : Nat} {X Z : List Nat} (k : Nat) (hx : TV a X x) (h : allZ
   rcases Nat.lt_or_ge x (2 ^ k) with h2 | h2
   · exact h2
   · have := Nat.div_pos h2 (Nat.two_pow_pos k); omega
+/-- A table at an index whose low bits are 0, as a smaller table. -/
+theorem TV.tabLow {a x m : Nat} {X Z : List Nat} {f : Nat → Nat} (k : Nat) (hx : TV a X x) (h : allZero (X.take k) = true) (hm : Nat.beq m (2 ^ k) = true)
+    (hz : TV a Z ((fun y => f (y * m)) (x / m))) : TV a Z (f x) := by
+  have h1 := val_allZero (a := a) _ h
+  rw [val_take, hx, ← Nat.eq_of_beq_eq_true hm] at h1
+  have h2 := Nat.div_add_mod x m
+  rw [h1, Nat.add_zero, Nat.mul_comm] at h2
+  simp only [h2] at hz; exact hz
 theorem read_idx (m : Mem) (sz : Size) (i k : Word) :
     (m.read sz (i + k)).toNat = (fun n => (m.read sz (BitVec.ofNat 32 n + k)).toNat) i.toNat := by simp
 theorem cond_ite {α} (b : Bool) (x y : α) : (cond b x y) = if b = true then x else y := by cases b <;> rfl

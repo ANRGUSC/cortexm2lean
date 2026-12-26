@@ -36,10 +36,8 @@ right result, and changes no other memory. More in [install and use](docs/instal
 | Instruction forms modelled and tested | 82/82 (100.0%) | 225/225 (100.0%) |
 | Functions imported from their ELF | 50/50 (100.0%) | 50/50 (100.0%) |
 | Functions that agree with an emulator on 200 inputs each | 50/50 (100.0%) | 50/50 (100.0%) |
-| Functions proved automatically | 18/50 (36.0%) | 22/50 (44.0%) |
+| Functions proved automatically | 23/50 (46.0%) | 28/50 (56.0%) |
 | Programs proved from reset, with an agent-written proof | 2/5 (40.0%) | 3/5 (60.0%) |
-
-Some of the unproved functions had less time than the scorecard allows, so this row can still rise ([details](docs/scorecard.md)).
 <!-- end of results -->
 
 [Scorecard](docs/scorecard.md) with labels, causes of the failures, and how to reproduce each number. These are development results: the tool was
@@ -49,7 +47,7 @@ built while looking at these functions. The held-out half has not been run yet.
 
 - Lean's kernel with its three standard axioms. No `sorry`, no `native_decide`, no `bv_decide` in these proofs.
 - The [instruction model](docs/semantics.md). It agrees with two emulators (Unicorn and qemu) on all test vectors, but was not compared with silicon.
-- That your contract says what you mean, and that some input meets its precondition. The tool doesn't check that, and a contract without any allowed input is proved trivially.
+- That your contract says what you mean. That some input meets its precondition is proved too (`Callable`); if the tool finds none, it says so and doesn't count the proof.
 - The assumptions of every function proof: 8192 bytes of free stack, ordinary RAM, no interrupt that changes the function's memory, processor settings as after reset
   ([list](docs/cohort.md#the-call-contract)).
 
@@ -73,7 +71,7 @@ The first version of the project, a small register-only model with its own extra
 ## Development
 
 ```sh
-lake build && lake build CortexM.Prove         # model and programs, then the prover
+lake build && lake build CortexM.Prove checkproof  # model and programs, then the prover
 pip install -e '.[replay]'                     # adds the Unicorn emulator
 python3 -m unittest discover -s tests
 ```

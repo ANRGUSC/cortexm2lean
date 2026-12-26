@@ -6,13 +6,11 @@ Six measures of the CC2Lean scorecard, version 1, on the 50 shared development f
 
 | Profile | 1 Instruction semantics | 1, modelled only | 2 Exact-byte import | 3 Reference agreement | 4 Checked properties | 5 Complete guarantees, automatic | 5, assisted | 6 Proof admission |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| **ARMv6-M** | 82/82 (100.0%) | 0 | 50/50 (100.0%) | 50/50 (100.0%) | 18/50 (36.0%) | 0/5 (0.0%) | 2/5 (40.0%) | 3600/10000 (36.0%) |
-| **ARMv7-M** | 225/225 (100.0%) | 0 | 50/50 (100.0%) | 50/50 (100.0%) | 22/50 (44.0%) | 0/5 (0.0%) | 3/5 (60.0%) | 4400/10000 (44.0%) |
+| **ARMv6-M** | 82/82 (100.0%) | 0 | 50/50 (100.0%) | 50/50 (100.0%) | 23/50 (46.0%) | 0/5 (0.0%) | 2/5 (40.0%) | 4600/10000 (46.0%) |
+| **ARMv7-M** | 225/225 (100.0%) | 0 | 50/50 (100.0%) | 50/50 (100.0%) | 28/50 (56.0%) | 0/5 (0.0%) | 3/5 (60.0%) | 5600/10000 (56.0%) |
 
-- **ARMv6-M, measures 4 and 6:** run with 60 seconds or less instead of 300 for 27 of the unproved functions.
-- **ARMv6-M, memory:** 2 functions used more than the limit of 6 GB, which Lean's own setting doesn't enforce strictly. 0 of them count as proved.
-- **ARMv7-M, measures 4 and 6:** run with 60 seconds or less instead of 300 for 22 of the unproved functions.
-- **ARMv7-M, memory:** 4 functions used more than the limit of 6 GB, which Lean's own setting doesn't enforce strictly. 0 of them count as proved.
+- **ARMv6-M, memory:** 3 functions used more than the limit of 6 GB, which Lean's own setting doesn't enforce strictly. 0 of them count as proved.
+- **ARMv7-M, memory:** 2 functions used more than the limit of 6 GB, which Lean's own setting doesn't enforce strictly. 0 of them count as proved.
 - **Modelled only** counts forms in the model with fewer than 64 agreeing vectors.
 - **Assisted** means that an agent wrote the proof for this program. Lean checks it like any other.
 
@@ -20,23 +18,24 @@ Six measures of the CC2Lean scorecard, version 1, on the 50 shared development f
 
 | Profile | unconditional | restricted | conditional | contradicted | unsupported | inconclusive |
 | --- | --- | --- | --- | --- | --- | --- |
-| ARMv6-M | 18 | 0 | 0 | 2 | 0 | 30 |
-| ARMv7-M | 22 | 0 | 0 | 2 | 0 | 26 |
+| ARMv6-M | 23 | 0 | 0 | 2 | 0 | 25 |
+| ARMv7-M | 28 | 0 | 0 | 2 | 0 | 20 |
 
-Contradicted means that Lean checked a proof that the code breaks its contract on some input, because the original code disagrees with its own documentation. The input can be given by hand (`evidence/proofs-dev.json` says which).
+Contradicted means that Lean checked a proof that the code breaks its contract on some input, because the original code disagrees with its own documentation. The input can be given by hand (`evidence/proofs-dev.json` says which). Conditional means that the proof needs the values that the ELF gives to writable globals. Unconditional proofs hold for any values.
+
+The 5 minutes cover proof, witness and search for a counterexample. After that, a separate process checks each finished theorem once more. On ARMv6-M this took at most 61.4 seconds. On ARMv7-M this took at most 40.2 seconds.
 
 Causes of the unsupported and inconclusive rows:
 
 | Cause | ARMv6-M | ARMv7-M |
 | --- | --- | --- |
-| time limit | 11 | 3 |
-| contract goal not solved | 5 | 5 |
-| load from a table at an unknown index | 4 | 4 |
-| memory bound not proved | 5 | 3 |
-| no output | 3 | 4 |
-| access that could not be placed | 0 | 4 |
-| a proof step failed | 2 | 1 |
-| memory limit | 0 | 1 |
+| contract goal not solved | 7 | 6 |
+| memory limit | 5 | 4 |
+| memory bound not proved | 4 | 2 |
+| time limit | 4 | 2 |
+| load from a table at an unknown index | 3 | 2 |
+| region content not solved | 2 | 2 |
+| access that could not be placed | 0 | 1 |
 | no rule for an instruction | 0 | 1 |
 
 ## Programs of measure 5

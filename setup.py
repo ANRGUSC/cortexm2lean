@@ -5,7 +5,7 @@ from setuptools import setup
 from setuptools.command.build_py import build_py
 
 ROOT = pathlib.Path(__file__).resolve().parent
-TREE = ['CortexM', 'CortexM.lean', 'CC2Lean.lean', 'lakefile.toml', 'lake-manifest.json', 'lean-toolchain', 'LICENSE', 'licenses',
+TREE = ['CortexM', 'CortexM.lean', 'CC2Lean.lean', 'CheckMain.lean', 'lakefile.toml', 'lake-manifest.json', 'lean-toolchain', 'LICENSE', 'licenses',
         'tools', 'tests/machine/profiles', 'examples/functions/elf/clamp_u32-armv7m.elf',
         'examples/functions/contracts/clamp_u32.json', 'examples/functions/contracts/clamp_u32.lean']
 

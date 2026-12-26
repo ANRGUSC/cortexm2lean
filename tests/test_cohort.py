@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools/cohort'))
@@ -49,12 +50,13 @@ class ImporterTests(unittest.TestCase):
             (cls.dir / f'{p}.json').write_text(json.dumps({'forms': [
                 {'id': 'N', 'width': 16, 'encoding': [{'mask': '0x0', 'match': '0x0'}], 'except': [{'mask': '0xff00', 'match': '0xdf00'}]},
                 {'id': 'W', 'width': 32, 'encoding': [{'mask': '0x0', 'match': '0x0'}]}]}))
-        os.environ['CC2LEAN_PROFILES'] = str(cls.dir)
-        os.environ.setdefault('CC2LEAN_COHORT', str(cls.dir))
+        cls.env = mock.patch.dict(os.environ, {'CC2LEAN_PROFILES': str(cls.dir), 'CC2LEAN_COHORT': os.environ.get('CC2LEAN_COHORT', str(cls.dir))})
+        cls.env.start()  # for these tests only
         (cls.dir / 't.c').write_text(C + 'void host(void) { __asm__ volatile("svc 0"); }\n')
 
     @classmethod
     def tearDownClass(cls):
+        cls.env.stop()
         cls.tmp.cleanup()
 
     def image(self, profile, entry):

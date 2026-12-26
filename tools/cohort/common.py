@@ -28,12 +28,36 @@ def work() -> pathlib.Path:
     return d
 
 
+def side() -> str:
+    """Which side of the cohort: the name of its list (`dev.json`) and of its folder in contracts/; set CC2LEAN_SIDE."""
+    return os.environ.get('CC2LEAN_SIDE', 'dev')
+
+
+def listing() -> dict:
+    return json.loads((cohort() / f'{side()}.json').read_text())
+
+
 def functions() -> list:
-    return json.loads((cohort() / 'dev.json').read_text())['functions']
+    return listing()['functions']
+
+
+def contract_dir(fid: str) -> pathlib.Path:
+    return cohort() / 'contracts' / side() / fid
 
 
 def contract(fid: str) -> dict:
-    return json.loads((cohort() / 'contracts/dev' / fid / 'contract.json').read_text())
+    return json.loads((contract_dir(fid) / 'contract.json').read_text())
+
+
+def evidence() -> pathlib.Path:
+    """Where results go; set CORTEXM_EVIDENCE to keep a run out of the repository. They hold numbers, hashes and causes, never contracts."""
+    d = pathlib.Path(os.environ.get('CORTEXM_EVIDENCE', ROOT / 'evidence'))
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def manifest() -> pathlib.Path:
+    return BENCH / 'manifest.json' if side() == 'dev' else evidence() / f'manifest-{side()}.json'
 
 
 def sha(data) -> str:

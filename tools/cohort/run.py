@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Measures 2 (exact-byte import) and 3 (reference agreement) on the development cohort.
+"""Measures 2 (exact-byte import) and 3 (reference agreement) on one side of the cohort, the development side unless CC2LEAN_SIDE names another.
 
     CC2LEAN_COHORT=.../cohort/dev-v1 CC2LEAN_SRC=.../src python3 bench/run.py [ID ...]
 
-Builds the images if they are missing or differ from bench/manifest.json, imports each one, compares the Lean bytes
+Builds the images if they are missing or differ from the manifest, imports each one, compares the Lean bytes
 with the ELF again, compiles the module and runs the 200 frozen inputs in Unicorn and in the Lean model."""
-import collections, concurrent.futures as cf, json, os, re, resource, shutil, subprocess as sp, sys, time
+import collections, concurrent.futures as cf, json, os, re, resource, shutil, subprocess as sp, sys, time, traceback
 import calls, check_image
 from common import *
 from importer import Image, Refused, lean_module
@@ -16,7 +16,7 @@ GEN = work() / 'lean'
 
 
 class Failed(Exception):
-    pass
+    """The first argument is a general cause for the results, the second goes to the private log."""
 
 
 def lean(*cmd, left):
@@ -28,7 +28,7 @@ def lean(*cmd, left):
     if resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss > LIMIT_KB:
         raise Failed('memory limit')
     if r.returncode:
-        raise Failed(f'Lean: {(r.stdout + r.stderr).strip()[:300]}')
+        raise Failed('Lean refuses a file', r.stdout + r.stderr)
     return r.stdout
 
 
@@ -78,29 +78,31 @@ def one(job):
         src.write_text(lean_module(im, s, mod, signature(c)))
         checked = check_image.check(src.read_text(), elf.read_bytes())
         if isinstance(checked, str):
-            raise Failed(f'image check: {checked}')
+            raise Failed('the bytes of the image differ from the ELF', checked)
         row.update(elf_sha256=s['elf_sha256'], module_sha256=sha(src), bytes=checked, instructions=s['instructions'], functions=s['functions'],
                    indirect_calls=s['indirect_calls'], dead_indirect_calls=len(s['dead_indirect_calls']), jump_tables=s['jump_tables'], forms=len(s['forms']))
         (work() / profile / fid / 'import.json').write_text(json.dumps(
             {**s, 'insns': sorted(im.insn), 'succ': {str(k): sorted(v) for k, v in sorted(im.succ.items())},
              'names': {str(f): im.name(f) for f in sorted(im.reached)}}))
+        con = GEN / f'Cohort/Contracts/{profile}_{fid}.lean'
+        for f in (src, con):  # nothing from an earlier run is used
+            f.with_suffix('.olean').unlink(missing_ok=True)
         lean('lean', '-R', GEN, '-o', src.with_suffix('.olean'), src, left=left())
         # contracts are used as frozen, and are not copied into this repository
-        con = GEN / f'Cohort/Contracts/{profile}_{fid}.lean'
         con.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(cohort() / 'contracts/dev' / fid / 'Contract.lean', con)
+        shutil.copyfile(contract_dir(fid) / 'Contract.lean', con)
         lean('lean', '-R', GEN, '-o', con.with_suffix('.olean'), con, left=left())
         cs = [calls.Call(fid, k, c['params'], x) for k, x in enumerate(samples(fid, c['params']))]
         cases = work() / profile / fid / 'cases.txt'
         cases.write_text(' '.join(f'{a:x}' for a in sorted(im.insn)) + '\n' + '\n'.join(map(case_line, cs)) + '\n')
         out = lean(ROOT / '.lake/build/bin/replay', mod, f'Cohort.Contracts.{profile}_{fid}', f'{fid}.contract', cases, left=left()).split('\n')[:-1]
         if len(out) != len(cs):
-            raise Failed(f'replay: {out[-1][:200] if out else "no output"}')
+            raise Failed('the replay stops early', '\n'.join(out))
         wit = src.with_name(f'{fid}_callable.lean')
         wit.write_text(witness(mod, f'Cohort.Contracts.{profile}_{fid}', fid, min(cs, key=lambda c: sum(map(len, c.regions)))))
         axioms = lean('lean', '-R', GEN, wit, left=left()).strip()
         if not axioms.endswith('does not depend on any axioms') and set(re.findall(r'[\w.]+', axioms.split('axioms:')[-1])) - AXIOMS:
-            raise Failed(f'entry witness: {axioms[:200]}')
+            raise Failed('entry witness with other axioms', axioms)
         row['entry_witness'] = True
         ref = calls.Reference(profile, im.segs, s['ranges'], im.entry)
         why = collections.Counter()
@@ -123,43 +125,67 @@ def one(job):
         row['import'] = True
         if why:
             row['causes'] = dict(why)
-    except (Failed, Refused) as e:
-        row['causes'] = {str(e): 200}
+    except Exception as e:  # the cause of this row only
+        why = e.cause if isinstance(e, Refused) else e.args[0] if isinstance(e, Failed) else f'the runner failed ({type(e).__name__})'
+        row.update(agree=0, post=0, causes={why: 200})
+        log = work() / profile / fid / 'error.txt'
+        log.parent.mkdir(parents=True, exist_ok=True)
+        log.write_text(traceback.format_exc())
     row['seconds'] = round(time.time() - t0, 1)
     row['peak_mb'] = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss // 1024
     return profile, fid, row
 
 
+def guarded(job):
+    """`one` in a process of its own: its memory is measured alone, and if it dies, only this row is lost."""
+    with cf.ProcessPoolExecutor(1) as ex:
+        try:
+            return ex.submit(one, job).result()
+        except Exception as e:
+            return *job, {'import': False, 'agree': 0, 'post': 0, 'causes': {f'the runner failed ({type(e).__name__})': 200}, 'seconds': 0, 'peak_mb': 0}
+
+
+def totals(res, n):
+    return {p: {'functions': n, 'measure2_import': sum(r['import'] for r in rs.values()), 'measure3_agree': sum(r['agree'] == 200 for r in rs.values()),
+                'samples_agree': sum(r['agree'] for r in rs.values()), 'contract_holds_on_all_samples': sum(r['post'] == 200 for r in rs.values()),
+                'entry_witness': sum(r.get('entry_witness', False) for r in rs.values()), 'samples': 200 * n} for p, rs in res.items()}
+
+
 def main():
     ids = sys.argv[1:]
-    man = json.loads((BENCH / 'manifest.json').read_text())
     want = [f['id'] for f in functions() if not ids or f['id'] in ids]
-    if any(not (e := work() / p / f / 'image.elf').exists() or sha(e) != man['images'][p][f]['elf_sha256'] for p in PROFILES for f in want):
+    if not manifest().exists():  # a side that was never built: this build makes the manifest
+        sp.run([sys.executable, ROOT / 'tools/cohort/build.py', *want])
+    man = json.loads(manifest().read_text())
+    if any(not (e := work() / p / f / 'image.elf').exists() or sha(e) != man['images'][p].get(f, {}).get('elf_sha256') for p in PROFILES for f in want):
         sp.run([sys.executable, ROOT / 'tools/cohort/build.py', *want])
     for p in PROFILES:
         for f in want:
             e = work() / p / f / 'image.elf'
-            if e.exists() and sha(e) != man['images'][p][f]['elf_sha256']:
+            if e.exists() and sha(e) != man['images'][p].get(f, {}).get('elf_sha256'):
                 raise SystemExit(f'{p} {f}: this build is not the one of the manifest')
     sp.run(['lake', 'build', 'replay', 'CC2Lean', 'CortexM.Machine.Entry'], cwd=ROOT, check=True, stdout=sp.DEVNULL)
     res = {p: {} for p in PROFILES}
-    with cf.ProcessPoolExecutor(2, max_tasks_per_child=1) as ex:
-        for p, f, row in ex.map(one, [(p, f) for p in PROFILES for f in want]):
+    def write(measured):
+        f = evidence() / f'cohort-{side()}.json'
+        text = json.dumps({'cohort': man['cohort'], 'side': man['side'], 'manifest_sha256': sha(manifest()), 'reference': 'Unicorn 2.1.4', **measured,
+            'limits': {'seconds': LIMIT_S, 'memory_kb': LIMIT_KB, 'parallel': 2}, 'totals': totals(res, len(want)), 'functions': res}, indent=1, sort_keys=True) + '\n'
+        f.with_suffix('.tmp').write_text(text)
+        f.with_suffix('.tmp').replace(f)
+    with cf.ThreadPoolExecutor(2) as ex:
+        for x in cf.as_completed([ex.submit(guarded, (p, f)) for p in PROFILES for f in want]):
+            p, f, row = x.result()
             res[p][f] = row
+            if not ids:
+                write({'unfinished': True})
             print(p, f, 'import', 'yes' if row['import'] else 'NO', 'agree', row['agree'], 'contract', row['post'], f"{row['seconds']} s",
                   row.get('causes', ''), flush=True)
-    total = {p: {'functions': len(want), 'measure2_import': sum(r['import'] for r in rs.values()), 'measure3_agree': sum(r['agree'] == 200 for r in rs.values()),
-                 'samples_agree': sum(r['agree'] for r in rs.values()), 'contract_holds_on_all_samples': sum(r['post'] == 200 for r in rs.values()),
-                 'entry_witness': sum(r.get('entry_witness', False) for r in rs.values()),
-                 'samples': 200 * len(want)} for p, rs in res.items()}
+    total = totals(res, len(want))
     print('\n| Profile | Import (measure 2) | Agreement (measure 3) | Samples that agree | Contract holds on all samples | Entry witness |\n|---|---|---|---|---|---|')
     for p, t in total.items():
         print(f"| {p} | {t['measure2_import']}/{len(want)} | {t['measure3_agree']}/{len(want)} | {t['samples_agree']}/{t['samples']} | {t['contract_holds_on_all_samples']}/{len(want)} | {t['entry_witness']}/{len(want)} |")
     if not ids:
-        (ROOT / 'evidence').mkdir(exist_ok=True)
-        (ROOT / 'evidence/cohort-dev.json').write_text(json.dumps(
-            {'cohort': man['cohort'], 'side': man['side'], 'manifest_sha256': sha(BENCH / 'manifest.json'), 'reference': 'Unicorn 2.1.4',
-             'limits': {'seconds': LIMIT_S, 'memory_kb': LIMIT_KB, 'parallel': 2}, 'totals': total, 'functions': res}, indent=1, sort_keys=True) + '\n')
+        write({})
 
 
 if __name__ == '__main__':

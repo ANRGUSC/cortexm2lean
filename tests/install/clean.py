@@ -46,7 +46,7 @@ def main():
         quick = quick.replace('git+' + GITHUB, str(a.package.resolve()))
         if a.no_apt:
             quick = re.sub(r'^sudo apt-get.*\n', '', quick, flags=re.M)
-        axioms = '"axioms": ["propext", "Classical.choice", "Quot.sound"]'
+        axioms = '"axioms": ["Classical.choice", "Quot.sound", "propext"]'
         expect(sh(quick), '"label": "unconditional"', axioms)
         sh('cortexm2lean doctor')
 

@@ -5,8 +5,23 @@
 placement and every entry state, the compiled code returns without a fault and the contract holds. Lean's kernel checks
 it, with the axioms `propext`, `Classical.choice` and `Quot.sound` only. No `native_decide`, no `bv_decide`.
 
+A theorem about no input would be true and worthless. So the tool also proves `Callable image signature contract`: some input that the
+contract allows fits into memory. It looks for one at the edges of the types, or takes yours (`--witness`). If it has none, the label is
+`inconclusive` and says that the theorem might be empty. Before any proof, a second reader compares the bytes of the image with the ELF.
+
+**Globals.** `MeetsContract` starts with the values that the ELF gives to writable globals. If the image has such data, the tool first tries
+`MeetsContractAnyData` (`CortexM/Machine/AnyData.lean`): the same claim for any bytes in them, from which `MeetsContract` follows. Only that one is
+`unconditional`. If only `MeetsContract` can be proved, the label is `conditional`, with the cause "start values of globals".
+
+**The judge.** A contract is a Lean file, and a Lean file can change what later text means, `#print axioms` included. So the label doesn't come from
+Lean's output. `checkproof` (`CheckMain.lean`), a separate process, reads the compiled theorem as plain constants, without the contract's syntax or
+initialisers. It has the kernel check the image, the contract and the proof again on top of the library alone, compares the type of the
+theorem as an expression with the claim about the image, signature and contract of the expected modules, and collects the axioms itself. Hashes show that
+the compiled library, the judge and the image didn't change while the contract was compiled. A contract still runs as code while Lean
+compiles it, so compile only contracts that you would run.
+
 ```sh
-lake build CortexM.Prove
+lake build CortexM.Prove checkproof
 python3 -m tools.prove --elf examples/functions/elf/clamp_u32-armv7m.elf --profile armv7m \
   --signature examples/functions/contracts/clamp_u32.json --contract examples/functions/contracts/clamp_u32.lean \
   --name clamp_u32.contract --out build/clamp        # exit code 0: proved
@@ -20,15 +35,16 @@ python3 examples/functions/run.py                    # all 12 example functions 
 2. `Rules.lean`: one lemma per instruction form about `WP`, proved once from the machine model.
 3. `Exec.lean`, `Drive.lean`: a tactic that applies the lemmas from the entry to the return address. It keeps values in a
    linear normal form, shows each access to be inside a segment with `omega`, and splits the path at a condition that the
-   facts don't decide. Loops are unrolled, so only loops whose end follows from the facts and the path are possible.
+   facts don't decide. Loops are unrolled, so only loops whose end follows from the facts and the path are possible. What the
+   conditions of a loop say about its counter is kept as one lower and one upper bound. After a split, each path is a theorem of its own.
 4. `Main.lean`: at the return address, the remaining goals are about values and lists. They are closed by unfolding
    the contract, linear arithmetic, bit by bit comparison, truth tables, or enumeration.
-5. `Truth.lean`, `TruthTac.lean`: goals and conditions on at most 20 input bits are checked for all inputs at once. A
+5. `Truth.lean`, `TruthTac.lean`: goals and conditions on at most 24 input bits are checked for all inputs at once. A
    truth table is one number with a bit per input, so the kernel's built-in arithmetic does the work. Tables in the image, shifts, sums and
    comparisons are covered, and facts such as `n ≤ 32` reduce the bits of an input.
 6. `Floor.lean`: sums, products, quotients and remainders by constants in one normal form over the integers. Carries
    become quotients, a multiplication by a rounded inverse becomes a division, so arithmetic on 64 or 128 bits in words is compared
-   with one number.
+   with one number. Divisibility tests that a compiler wrote as a product, a rotation and a comparison become `x % d = 0`.
 7. `Refute.lean`: `refute_contract` looks for an input at the edges of the parameter types on which the code violates the
    contract and proves `¬ MeetsContract ..` by running it in the kernel. `refute_contract_with` takes a given input.
 
@@ -37,21 +53,36 @@ the tool reports the cause.
 
 ## Results
 
-`evidence/proofs-dev.json` has the label, time, memory, axioms or cause for each of the 50 development functions on both
-profiles. Labels are `unconditional` (proved), `contradicted` (the negation is proved: the code disagrees with its documentation)
-and `inconclusive`. Reproduce with `bench/prove.py` after `bench/run.py`. Each row has the time limit it was measured with (`limit_s`):
-rows with a result were measured with 300 s, most open ones with 60 s on an earlier version, so an open row can still close.
+`evidence/proofs-dev.json` has the label, claim, time, memory, axioms or cause for each of the 50 development functions on both
+profiles, with the hashes of ELF, signature and contract, the commits of prover and runner, and the limits. Labels are `unconditional` (proved, and
+not empty), `conditional` (proved for the start values of globals in the ELF only), `contradicted` (the negation is proved: the code disagrees with its documentation) and `inconclusive`. Counts are in
+[scorecard.md](scorecard.md).
 
-Four functions have an input written by hand on which the code should fail (`CC2LEAN_COUNTEREXAMPLES` names the file, which
-like the contracts is not in this repository). The kernel accepts the proof for one of them, D13, on both profiles. For D12, D14 and
-D15 Lean runs out of memory or time, so they count as `inconclusive`. For D35 the tool finds the input by itself, and that proof is
-accepted too. So two functions per profile are `contradicted`.
+```sh
+export CC2LEAN_COHORT=/path/to/cohort/dev-v1 CC2LEAN_SRC=/path/to/sources CORTEXM_WORK=/path/to/work
+python3 bench/run.py              # builds and imports the images
+python3 bench/prove.py            # proves; --new keeps rows with the same inputs, prover and runner, so it resumes a stopped run
+```
+
+The limits are 2 cores, 6 GB and 5 minutes per function. Every 50 ms the resident memory of the whole process tree is added up, and a
+function above the limit is stopped with the cause `memory limit`. Proof, witness and search for a counterexample are inside the 5 minutes. The
+judge's second look at a finished theorem is not: its time is in the rows as `check_seconds`. Import and the compiling of image and contract
+aren't counted here either; they take a few seconds.
+
+**Another cohort or side.** `CC2LEAN_SIDE` names the side: the list `<side>.json` and the folder `contracts/<side>/` of the cohort. Function
+names can be anything. The first `bench/run.py` makes the manifest of a side that was never built. `CORTEXM_EVIDENCE` puts the results into
+another folder. For a side other than `dev`, results, manifest and output hold ids, numbers, hashes and general causes: no names of symbols, projects or
+macros, no messages of compilers, no contract text. All of that stays in `CORTEXM_WORK`. If something fails for one function, that is
+the cause of its row, and the run goes on.
+
+**Counterexamples.** For a function without a proof the tool tries inputs at the edges of the types. `CC2LEAN_COUNTEREXAMPLES` names a file with
+inputs written by hand for four functions of the development side; like the contracts it is not in this repository.
 
 ## Limits
 
-- Loops need a bound that follows from the contract and are unrolled, one path per count. Two nested or consecutive loops
-  over 32 or more items come close to the limits of 5 minutes and 6 GB. There is no loop invariant.
-- A result that depends on more than 20 input bits through a table or a mix of sums and bit operations stays open.
+- Loops need a bound that follows from the contract and are unrolled, one path per count. Several consecutive loops with
+  independent counts up to 64 or more exceed the 5 minutes. There is no loop invariant.
+- A result that depends on more than 24 input bits through a table or a mix of sums and bit operations stays open.
 - Tables at an index that isn't bounded, for example by a first table, are not supported.
 - Linked data in a region (trees, reference counts) is only followed as far as the facts give literal offsets.
 - No rule yet for `LDREX`/`STREX`, and no indirect call through a pointer that isn't known.

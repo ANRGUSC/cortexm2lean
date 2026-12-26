@@ -707,6 +707,20 @@ theorem sdiv_fact (x y : Word) (h : 0 < y.toInt) :
 theorem word_cancel (x y : Word) : x - (x - y) = y := by
   have hx := x.isLt; have hy := y.isLt
   apply BitVec.eq_of_toNat_eq; simp only [BitVec.toNat_sub]; omega
+/-- As `sdiv_fact`, with a bound: a remainder that isn't 0 needs a divisor of at least 2. -/
+theorem sdiv_fact' (x y : Word) (h : 0 < y.toInt) :
+    (0 ≤ (x.srem y).toInt ∧ (x.srem y).toInt = x.toInt % y.toInt ∧ (x.sdiv y).toInt = x.toInt / y.toInt) ∨
+    ((x.srem y).toInt < 0 ∧ (x.srem y).toInt + y.toInt = x.toInt % y.toInt ∧ (x.sdiv y).toInt = x.toInt / y.toInt + 1 ∧ -1073741824 ≤ x.toInt / y.toInt) := by
+  rcases sdiv_fact x y h with h1 | ⟨h1, h2, h3⟩
+  · exact .inl h1
+  · refine .inr ⟨h1, h2, h3, ?_⟩
+    have h4 := Int.emod_nonneg x.toInt (show y.toInt ≠ 0 by omega)
+    have hx := BitVec.le_toInt x
+    simp only [Nat.add_one_sub_one, Int.reducePow] at hx
+    have h5 := Int.lt_tmod_of_pos x.toInt h
+    rw [← BitVec.toInt_srem] at h5
+    refine (Int.le_ediv_iff_mul_le h).2 ?_
+    omega
 theorem sdiv_mul_eq (x y : Word) : (x.sdiv y * y).toNat = (x - x.srem y).toNat := by
   rw [← sub_sdiv_mul, word_cancel]
 theorem udiv_mul_eq (x y : Word) : (x / y * y).toNat = (x - x % y).toNat := by
@@ -720,6 +734,21 @@ theorem udiv_mul_eq (x y : Word) : (x / y * y).toNat = (x - x % y).toNat := by
     rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
     have h2 : x.clz.toNat < 32 := by have := BitVec.lt_def.1 h1; simpa using this
     simp; omega
+/-- Leading zeros against a power of two. -/
+theorem clz_cases (x : Word) (k : Nat) (hk : k ≤ 32) :
+    (x.toNat < 2 ^ (32 - k) ∧ k ≤ x.clz.toNat) ∨ (2 ^ (32 - k) ≤ x.toNat ∧ x.clz.toNat < k) := by
+  have h1 : x.clz.toNat ≤ 32 := by have := BitVec.clz_le (x := x); simpa [BitVec.le_def] using this
+  by_cases h0 : x = 0#32
+  · subst h0; left; refine ⟨by simp [Nat.two_pow_pos], ?_⟩
+    have : (BitVec.clz 0#32).toNat = 32 := by decide
+    omega
+  · have hlt : x.toNat < 2 ^ (32 - x.clz.toNat) := by simpa using BitVec.toNat_lt_two_pow_sub_clz (x := x)
+    have hge : 2 ^ (32 - x.clz.toNat - 1) ≤ x.toNat := by simpa [Nat.sub_right_comm] using BitVec.two_pow_sub_clz_le_toNat_of_ne_zero (x := x) (by omega) h0
+    by_cases h : k ≤ x.clz.toNat
+    · exact .inl ⟨Nat.lt_of_lt_of_le hlt (Nat.pow_le_pow_right (by omega) (by omega)), h⟩
+    · exact .inr ⟨Nat.le_trans (Nat.pow_le_pow_right (by omega) (by omega)) hge, by omega⟩
 theorem pair_or (hi lo : Word) : hi.toNat <<< 32 ||| lo.toNat = hi.toNat * 4294967296 + lo.toNat := by
   rw [← Nat.shiftLeft_add_eq_or_of_lt lo.isLt, Nat.shiftLeft_eq]
+@[cm_val] theorem beq_word_false (x y : Word) : ((x == y) = false) = ¬ (x = y) := by simp
+@[cm_val] theorem beq_word_true (x y : Word) : ((x == y) = true) = (x = y) := by simp
 end CortexM.Prove

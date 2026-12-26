@@ -1,4 +1,5 @@
 import CortexM.Prove.Rules
+import CortexM.Machine.AnyData
 /-!
 From `MeetsContract` to a goal about symbolic states, once for all functions.
 -/
@@ -17,6 +18,26 @@ def putArgs (stack : Nat) (ws : List (Nat × Word)) (m : Mm) : Mm :=
 def conts (img : Image) (g : Signature) (ws : List (Nat × Word)) (fS : Nat → Byte) (bss : List (List Byte)) : List Mm :=
   img.data.map (fun c => .base c.byte) ++
     putArgs g.stack ws (.base fS) :: bss.map fun bs => .base fun j => bs.getD j 0
+
+/-- Unknown contents `fD k` for the `k`-th chunk of data. -/
+def dataAny (fD : Nat → Nat → Byte) : Nat → List Chunk → List Mm
+  | _, [] => []
+  | k, _ :: cs => .base (fD k) :: dataAny fD (k + 1) cs
+
+/-- `conts` with unknown contents of the image's data. -/
+def contsAny (img : Image) (g : Signature) (ws : List (Nat × Word)) (fD : Nat → Nat → Byte) (fS : Nat → Byte) (bss : List (List Byte)) : List Mm :=
+  dataAny fD 0 img.data ++ putArgs g.stack ws (.base fS) :: bss.map fun bs => .base fun j => bs.getD j 0
+
+theorem dataAny_length {fD k} {cs : List Chunk} : (dataAny fD k cs).length = cs.length := by
+  induction cs generalizing k <;> simp [dataAny, *]
+
+theorem dataAny_get {fD k} {cs : List Chunk} {j : Nat} (h : j < (dataAny fD k cs).length) : (dataAny fD k cs)[j] = .base (fD (k + j)) := by
+  induction cs generalizing k j with
+  | nil => simp [dataAny] at h
+  | cons c cs ih =>
+    cases j with
+    | zero => rfl
+    | succ j => simp only [dataAny, List.getElem_cons_succ]; rw [ih]; congr 2; omega
 
 /-- `resultOf` on registers. -/
 def resR (res : Option (Nat × Bool)) (r : Reg → Word) : BitVec 64 :=
@@ -244,16 +265,20 @@ theorem region_has {m : Mem} {s : State} {a : Word} :
                 simpa using this
               · intro r hr; apply hw; cases w <;> simp [writable, hr]
 
-/-- The claim about a function follows from one goal about symbolic states. -/
-theorem meets_of {c : Contract} (h32 : g.stack < 2 ^ 32)
+/-- One call, with contents `D` of the image's data. -/
+theorem call_of {c : Contract} (h32 : g.stack < 2 ^ 32)
+    {i : In} {l : Layout} {s : State} (D : List Mm) (hDl : D.length = img.data.length)
+    (hD : ∀ k (h : k < img.data.length) (h' : k < D.length), ∀ j < img.data[k].size, s.mem (img.data[k].base + BitVec.ofNat 32 j) = D[k].get j)
     (H : ∀ (vs : List (BitVec 64)) (bss : List (List Byte)) (as : List Word) (b : Word) (E : Env) (r : Reg → Word) (f : Flags)
       (fS : Nat → Byte), c.pre ⟨vs, bss⟩ = true → typed g.params vs bss = true → as.length = bss.length →
       E.Ok img (segs img g b as bss) → (b.toNat + g.stack) % 8 = 0 → 0 ∉ as → 
       (∀ w ∈ place g.params vs as 0, ∀ h : w.1 < 4, r ⟨w.1, by omega⟩ = w.2) →
       r 13 = b + BitVec.ofNat 32 g.stack → r 14 = E.stop + 1 →
-      WP E (segs img g b as bss) r img.entry f 0 (conts img g (place g.params vs as 0) fS bss) (Post img g c vs bss r)) :
-    MeetsContract img g c := by
-  rintro ⟨vs, bss⟩ ⟨as, sp, ret⟩ s hp hf he
+      WP E (segs img g b as bss) r img.entry f 0 (D ++ putArgs g.stack (place g.params vs as 0) (.base fS) :: bss.map fun bs => .base fun j => bs.getD j 0) (Post img g c vs bss r))
+    (hp : c.pre i = true) (hf : Fits img g i l) (he : EntryAnyData img g i l s) :
+    ∃ n s', run (callConfig img g i l) l.ret n s = .done s' ∧ Exit img g c i l s s' := by
+  obtain ⟨vs, bss⟩ := i
+  obtain ⟨as, sp, ret⟩ := l
   obtain ⟨b, rfl⟩ : ∃ b, sp = b + BitVec.ofNat 32 g.stack := ⟨sp - BitVec.ofNat 32 g.stack, by rw [BitVec.sub_add_cancel]⟩
   have hR := segs_ranges (img := img) (g := g) (b := b) (as := as) (bss := bss) (vs := vs) (ret := ret) hf.room h32
   have ha : as.length = bss.length := hf.addrs
@@ -265,21 +290,23 @@ theorem meets_of {c : Contract} (h32 : g.stack < 2 ^ 32)
   have hBd := hOk.bound
   have hstk : (b, g.stack + g.argBytes) ∈ segs img g b as bss := by simp [segs]
   have hRep : Rep ⟨callConfig img g ⟨vs, bss⟩ ⟨as, b + BitVec.ofNat 32 g.stack, ret⟩, ret, s, s.mem⟩ (segs img g b as bss)
-      (conts img g (place g.params vs as 0) (fun j => s.mem (b + BitVec.ofNat 32 j)) bss) s.mem := by
-    refine ⟨by rw [conts_length, segs_length ha], ?_, fun _ _ => rfl⟩
+      (D ++ putArgs g.stack (place g.params vs as 0) (.base fun j => s.mem (b + BitVec.ofNat 32 j)) :: bss.map fun bs => .base fun j => bs.getD j 0) s.mem := by
+    have hl : (D ++ putArgs g.stack (place g.params vs as 0) (.base fun j => s.mem (b + BitVec.ofNat 32 j)) :: bss.map fun bs => .base fun j => bs.getD j 0).length =
+        img.data.length + 1 + bss.length := by simp [hDl]; omega
+    refine ⟨by rw [hl, segs_length ha], ?_, fun _ _ => rfl⟩
     intro k hk j hj
     rw [segs_length ha] at hk
     rcases Nat.lt_trichotomy k img.data.length with h | h | h
-    · simp only [segs, conts] at hj ⊢
+    · simp only [segs] at hj ⊢
       rw [List.getElem_append_left (by simpa using h)] at hj
-      rw [List.getElem_append_left (by simpa using h), List.getElem_append_left (by simpa using h)]
+      rw [List.getElem_append_left (by simpa using h), List.getElem_append_left (by omega)]
       simp only [List.getElem_map] at hj ⊢
-      exact he.data _ (List.getElem_mem h) j hj
+      exact hD k h (by omega) j hj
     · subst h
-      simp only [segs, conts] at hj ⊢
+      simp only [segs] at hj ⊢
       rw [List.getElem_append_right (by simp)] at hj
-      rw [List.getElem_append_right (by simp), List.getElem_append_right (by simp)]
-      simp only [List.length_map, Nat.sub_self, List.getElem_cons_zero] at hj ⊢
+      rw [List.getElem_append_right (by simp), List.getElem_append_right (by omega)]
+      simp only [List.length_map, hDl, Nat.sub_self, List.getElem_cons_zero] at hj ⊢
       symm
       refine putArgs_get (n := g.stack + g.argBytes) (hBd _ hstk) ?_ hj
       intro w hw h4
@@ -292,11 +319,10 @@ theorem meets_of {c : Contract} (h32 : g.stack < 2 ^ 32)
       have hi : i < bss.length := by omega
       have e := segs_region (img := img) (g := g) (b := b) ha hi
       simp only [e] at hj ⊢
-      have e2 : (conts img g (place g.params vs as 0) (fun j => s.mem (b + BitVec.ofNat 32 j)) bss)[img.data.length + 1 + i]'(by rw [conts_length]; omega) =
+      have e2 : (D ++ putArgs g.stack (place g.params vs as 0) (.base fun j => s.mem (b + BitVec.ofNat 32 j)) :: bss.map fun bs => .base fun j => bs.getD j 0)[img.data.length + 1 + i]'(by rw [hl]; omega) =
           .base fun j => bss[i].getD j 0 := by
-        simp only [conts]
-        rw [List.getElem_append_right (by simp; omega)]
-        have e : img.data.length + 1 + i - (List.map (fun c => Mm.base c.byte) img.data).length = i + 1 := by simp; omega
+        rw [List.getElem_append_right (by omega)]
+        have e : img.data.length + 1 + i - D.length = i + 1 := by omega
         simp only [e, List.getElem_cons_succ, List.getElem_map]
       rw [e2]
       have := he.regions (as[i], bss[i]) (by rw [← List.getElem_zip (h := by simp; omega)]; exact List.getElem_mem _) j hj
@@ -362,5 +388,30 @@ theorem meets_of {c : Contract} (h32 : g.stack < 2 ^ 32)
         have : (s'.1.toNat, s'.2) ∈ (List.zipWith (fun a bs => (a, bs.length)) as bss).map (fun s : Seg => ((s.1.toNat, s.2) : Range)) := List.mem_map_of_mem hs'
         rw [List.map_zipWith] at this
         exact ⟨_, this, hh⟩
+
+/-- The claim about a function follows from one goal about symbolic states. -/
+theorem meets_of {c : Contract} (h32 : g.stack < 2 ^ 32)
+    (H : ∀ (vs : List (BitVec 64)) (bss : List (List Byte)) (as : List Word) (b : Word) (E : Env) (r : Reg → Word) (f : Flags)
+      (fS : Nat → Byte), c.pre ⟨vs, bss⟩ = true → typed g.params vs bss = true → as.length = bss.length →
+      E.Ok img (segs img g b as bss) → (b.toNat + g.stack) % 8 = 0 → 0 ∉ as →
+      (∀ w ∈ place g.params vs as 0, ∀ h : w.1 < 4, r ⟨w.1, by omega⟩ = w.2) →
+      r 13 = b + BitVec.ofNat 32 g.stack → r 14 = E.stop + 1 →
+      WP E (segs img g b as bss) r img.entry f 0 (conts img g (place g.params vs as 0) fS bss) (Post img g c vs bss r)) :
+    MeetsContract img g c := fun _ _ _ hp hf he =>
+  call_of h32 (img.data.map fun c : Chunk => Mm.base c.byte) (by simp)
+    (fun k h _ j hj => by simpa [Mm.get] using (entry_iff.1 he).2 _ (List.getElem_mem h) j hj) H hp hf (entry_iff.1 he).1
+
+/-- The same with unknown contents `fD` of the image's data. -/
+theorem meetsAny_of {c : Contract} (h32 : g.stack < 2 ^ 32)
+    (H : ∀ (fD : Nat → Nat → Byte) (vs : List (BitVec 64)) (bss : List (List Byte)) (as : List Word) (b : Word) (E : Env) (r : Reg → Word) (f : Flags)
+      (fS : Nat → Byte), c.pre ⟨vs, bss⟩ = true → typed g.params vs bss = true → as.length = bss.length →
+      E.Ok img (segs img g b as bss) → (b.toNat + g.stack) % 8 = 0 → 0 ∉ as →
+      (∀ w ∈ place g.params vs as 0, ∀ h : w.1 < 4, r ⟨w.1, by omega⟩ = w.2) →
+      r 13 = b + BitVec.ofNat 32 g.stack → r 14 = E.stop + 1 →
+      WP E (segs img g b as bss) r img.entry f 0 (contsAny img g (place g.params vs as 0) fD fS bss) (Post img g c vs bss r)) :
+    MeetsContractAnyData img g c := fun _ _ s hp hf he =>
+  let fD : Nat → Nat → Byte := fun k j => if h : k < img.data.length then s.mem (img.data[k].base + BitVec.ofNat 32 j) else 0
+  call_of h32 (dataAny fD 0 img.data) dataAny_length
+    (fun k h _ j _ => by rw [dataAny_get]; simp [fD, Mm.get, h]) (H fD) hp hf he
 
 end CortexM.Prove

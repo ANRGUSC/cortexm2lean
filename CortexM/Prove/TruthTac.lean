@@ -475,27 +475,19 @@ where
             pure { l, le, h := mkAppN (mkConst ``TV.div) #[a, (v 0).le, le, x 0, n.e.appArg!, mkRawNatLit k, (v 0).h, tRfl, tRfl] }
           | .tab f _ _ _ _ =>
             let X := trimL (v 0).l; let k := X.length
-            if k > 12 then throwError "table index of {k} bits"
+            let low := (X.takeWhile (· == 0)).length
+            if k - low > 12 then throwError "table index of {k} bits"
             let XE := listE X
             let hx := mkAppN (mkConst ``TV.trim) #[a, x 0, (v 0).le, XE, mkRawNatLit k, (v 0).h, tRfl, tRfl]
-            let mut vs := #[]
-            for j in [0:2 ^ k] do
-              let some n ← closedNat? (mkApp f (mkRawNatLit j)).headBeta | throwError "table entry"
-              vs := vs.push n
-            let w := vs.foldl (fun w n => max w (if n == 0 then 0 else n.log2 + 1)) 1
-            let P := vs.foldr (fun n p => n + p * 2 ^ w) 0
-            -- entries from one packed number
-            let vl := vs.toList
-            let base := vs[0]!
-            let rows := (List.range k).map fun j => Nat.xor base vs[2 ^ j]!
-            if k > 2 && (List.range (2 ^ k)).all fun i => linTab base rows i == vs[i]! then
-              let _ := vl
-              let l := linL M w (litL M w base) rows X; let le := listE l
-              return ← pure { l, le, h := mkAppN (mkConst ``TV.tabLin) #[a, mE, x 0, mkRawNatLit w, XE, le, hM, hx, f, mkRawNatLit k, mkRawNatLit base, listE rows, tRfl, tRfl, tRfl] }
-            let getN (i : Nat) := (P >>> (w * i)) % 2 ^ w
-            let get := mkLambda `i .default natTy (mkApp2 (mkConst ``Nat.mod) (mkApp2 (mkConst ``Nat.shiftRight) (mkRawNatLit P) (mkApp2 (mkConst ``Nat.mul) (mkRawNatLit w) (.bvar 0))) (mkRawNatLit (2 ^ w)))
-            let l := tabL M w getN X.reverse 0; let le := listE l
-            pure { l, le, h := mkAppN (mkConst ``TV.tab) #[a, mE, XE, le, x 0, mkRawNatLit w, get, hM, hx, f, mkRawNatLit k, tRfl, tRfl, tRfl] }
+            if low > 0 && low < k then
+              let m := mkRawNatLit (2 ^ low)
+              let mul (y : Expr) := mkApp2 (mkConst ``Nat.mul) y m
+              let X' := X.drop low; let XE' := listE X'
+              let x' ← mkAppM ``HDiv.hDiv #[x 0, m]
+              let hx' := mkAppN (mkConst ``TV.div) #[a, XE, XE', x 0, m, mkRawNatLit low, hx, tRfl, tRfl]
+              let c ← tabOf a mE hM (mkLambda `y .default natTy (mkApp f (mul (.bvar 0))).headBeta) X' x' XE' hx'
+              return ← pure { c with h := mkAppN (mkConst ``TV.tabLow) #[a, x 0, m, XE, c.le, f, mkRawNatLit low, hx, tRfl, tRfl, c.h] }
+            tabOf a mE hM f X (x 0) XE hx
           | .cast h =>
             let c := v 0
             if n.prop then pure { c with h := mkAppN (mkConst ``TP.cast) #[a, c.le, x 0, n.e, c.h, h] }
@@ -558,6 +550,29 @@ where
     return mkExpectedPropHint h (← mkEq (← mkAppM ``HMod.hMod #[← mkAppM ``HDiv.hDiv #[aE, ← twoPow o], ← twoPow at_.w]) at_.e)
   return some (mkAppN body (#[aE, hM, hltA] ++ hsB))
  trimAdd (l : List Nat) := l
+ /-- `f x` where the tables `X` stand for `x`. -/
+ tabOf (a mE hM f : Expr) (X : List Nat) (x XE hx : Expr) : MetaM TVal := do
+    let k := X.length
+    let mut vs := #[]
+    for j in [0:2 ^ k] do
+      let some n ← closedNat? (mkApp f (mkRawNatLit j)).headBeta | throwError "table entry"
+      vs := vs.push n
+    let w := vs.foldl (fun w n => max w (if n == 0 then 0 else n.log2 + 1)) 1
+    let natTy := mkConst ``Nat
+    let M := mE.rawNatLit?.get!
+    let P := vs.foldr (fun n p => n + p * 2 ^ w) 0
+    -- entries from one packed number
+    let vl := vs.toList
+    let base := vs[0]!
+    let rows := (List.range k).map fun j => Nat.xor base vs[2 ^ j]!
+    if k > 2 && (List.range (2 ^ k)).all fun i => linTab base rows i == vs[i]! then
+      let _ := vl
+      let l := linL M w (litL M w base) rows X; let le := listE l
+      return ← pure { l, le, h := mkAppN (mkConst ``TV.tabLin) #[a, mE, x, mkRawNatLit w, XE, le, hM, hx, f, mkRawNatLit k, mkRawNatLit base, listE rows, tRfl, tRfl, tRfl] }
+    let getN (i : Nat) := (P >>> (w * i)) % 2 ^ w
+    let get := mkLambda `i .default natTy (mkApp2 (mkConst ``Nat.mod) (mkApp2 (mkConst ``Nat.shiftRight) (mkRawNatLit P) (mkApp2 (mkConst ``Nat.mul) (mkRawNatLit w) (.bvar 0))) (mkRawNatLit (2 ^ w)))
+    let l := tabL M w getN X.reverse 0; let le := listE l
+    pure { l, le, h := mkAppN (mkConst ``TV.tab) #[a, mE, XE, le, x, mkRawNatLit w, get, hM, hx, f, mkRawNatLit k, tRfl, tRfl, tRfl] }
  cmp (nm : Name) (a mE hM : Expr) (l : List Nat) (le : Expr) (v0 v1 : TVal) (x0 x1 : Expr) : TVal :=
     { l, le, h := mkAppN (mkConst nm) #[a, mE, v0.le, v1.le, x0, x1, le, hM, v0.h, v1.h, tRfl] }
 

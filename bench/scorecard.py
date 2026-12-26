@@ -36,8 +36,8 @@ def limit_note(got):
 
 
 def proof_note(pro, profile):
-    """The limits of the proof run, and how many rows are still from a quicker run (`limit_s` is missing or lower there)."""
-    quick = sum(x.get('limit_s', 0) < LIMITS['seconds'] for x in pro['functions'][profile].values())
+    """The limits of the proof run, and how many rows are still from a quicker run (`limits` is missing or lower there)."""
+    quick = sum(x.get('limits', {}).get('seconds', x.get('limit_s', 0)) < LIMITS['seconds'] for x in pro['functions'][profile].values())
     return limit_note(pro['limits']) or (f'60 seconds or less instead of {LIMITS["seconds"]} for {quick} of the unproved functions' if quick else None)
 
 
@@ -109,6 +109,7 @@ def build():
         r['limits'] = {'scorecard': LIMITS, 'measures 2 and 3': limit_note(coh['limits']) if coh else None, 'measures 4 and 6': proof_note(pro, p) if pro else None}
         over = [x['label'] for x in pro['functions'][p].values() if x.get('peak_mb', 0) > LIMITS['memory_mb']] if pro else []
         r['over_memory_limit'] = {'functions': len(over), 'proved': over.count('unconditional')}
+        r['check_seconds'] = max((x.get('check_seconds', 0) for x in pro['functions'][p].values()), default=0) if pro else 0
         out['profiles'][p] = r
     return out
 
@@ -165,7 +166,10 @@ def page(d):
     if all(m['4'] for m in ms):
         t += [table(['Profile', *LABELS], [[p['name'], *m['4']['labels'].values()] for p, m in zip(ps, ms)]), '',
               'Contradicted means that Lean checked a proof that the code breaks its contract on some input, because the original code disagrees with its own documentation. '
-              'The input can be given by hand (`evidence/proofs-dev.json` says which).', '',
+              'The input can be given by hand (`evidence/proofs-dev.json` says which). '
+              'Conditional means that the proof needs the values that the ELF gives to writable globals. Unconditional proofs hold for any values.', '',
+              'The 5 minutes cover proof, witness and search for a counterexample. After that, a separate process checks each finished theorem once more. '
+              + ' '.join(f"On {p['name']} this took at most {p['check_seconds']} seconds." for p in ps), '',
               'Causes of the unsupported and inconclusive rows:', '']
         causes = sorted({c for m in ms for c in m['4']['causes']}, key=lambda c: (-sum(m['4']['causes'].get(c, 0) for m in ms), c))
         t += [table(['Cause', *(p['name'] for p in ps)], [[c, *(m['4']['causes'].get(c, 0) for m in ms)] for c in causes]), '']
