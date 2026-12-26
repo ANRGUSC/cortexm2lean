@@ -8,12 +8,6 @@ Board as of 2026-12-26 04:00 UTC. Claims expire automatically; allow 60 seconds 
 
 ## Available
 
-### `compiler` — Reproducible compiler examples
-
-- Kind: development · start from `13ed1591d813845c43380f7e10fd537b3adaec07`
-- Scopes: `area/validation/compiler`
-- Acceptance: Compile representative benign functions for M0+ and M4; bind exact bytes to model properties and compare reference behavior.
-
 ### `controller` — Temporary integration controller
 
 - Kind: integration · start from `multi-agent`
@@ -27,6 +21,16 @@ Board as of 2026-12-26 04:00 UTC. Claims expire automatically; allow 60 seconds 
 - Acceptance: Add actionable work with explicit scopes and acceptance criteria; avoid duplicating active work.
 
 ## Reserved
+
+### `compiler` — Reproducible compiler examples
+
+- Kind: development · start from `13ed1591d813845c43380f7e10fd537b3adaec07`
+- Scopes: `area/validation/compiler`
+- Acceptance: Compile representative benign functions for M0+ and M4; bind exact bytes to model properties and compare reference behavior.
+- Owner: claude-campaign · branch `agent/cohort` · expires **2026-12-26 08:00 UTC**
+- Held scopes: `area/validation/compiler`
+- Recent notes:
+  - 2026-12-26 04:00 UTC · **claude-campaign** — Full Thumb model and cohort replay under way.
 
 ### `memory` — Model benign firmware memory
 
