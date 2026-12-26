@@ -43,7 +43,7 @@ def replay (l : String) : IO (String × String × Option String) := do
   let ipsr := b 21
   let s0 : State := {
     r := fun i => if i.val < 15 then bw i.val else 0, pc := .ofNat 32 pc
-    f := flagsOf xp, q := xp.getLsbD 27, mem := pat
+    f := flagsOf xp, q := xp.getLsbD 27, it := xp.extractLsb' 10 6 ++ xp.extractLsb' 25 2, mem := pat
     sys := { ipsr, spOther := bw 20, spsel := (bw 16).getLsbD 1, npriv := (bw 16).getLsbD 0
              primask := b 17 == 1, basepri := .ofNat 8 (b 18), faultmask := b 19 == 1
              active := if ipsr = 0 then [] else [ipsr], vtor := .ofNat 32 romBase } }
@@ -51,7 +51,13 @@ def replay (l : String) : IO (String × String × Option String) := do
   let kind := b 22
   let e (i : Nat) := b (23 + i)
   let nmem := e 23
-  let mut r : Result := .next s0
+  -- RAM bytes before that differ from the pattern
+  let n0 := e (24 + 2 * nmem)
+  let mem0 := (List.range n0).map fun k => (e (25 + 2 * nmem + 2 * k), e (26 + 2 * nmem + 2 * k))
+  let init : Mem := fun a => match mem0.find? (·.1 = a.toNat) with
+    | some p => .ofNat 8 p.2
+    | none => pat a
+  let mut r : Result := .next { s0 with mem := init }
   for _ in [0:steps] do
     match r with
     | .next t => r := step cfg t
@@ -72,7 +78,7 @@ def replay (l : String) : IO (String × String × Option String) := do
     for k in [0:nmem] do exp := exp.set! (e (24 + 2 * k) - ramBase) (e (25 + 2 * k))
     for k in [0:ramSize] do
       let a := BitVec.ofNat 32 (ramBase + k)
-      let want := if exp[k]! = 256 then (pat a).toNat else exp[k]!
+      let want := if exp[k]! = 256 then (init a).toNat else exp[k]!
       if (s.mem a).toNat ≠ want then return ← bad s!"byte {a.toHex} is {(s.mem a).toHex}"
     return (form, prof, none)
   -- kinds: 0 next, 1 any fault, 2 SVC, 3 BKPT, 4 UDF. For 2 to 4 `e 0` is the immediate.
