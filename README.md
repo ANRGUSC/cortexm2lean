@@ -36,10 +36,8 @@ right result, and changes no other memory. More in [install and use](docs/instal
 | Instruction forms modelled and tested | 82/82 (100.0%) | 225/225 (100.0%) |
 | Functions imported from their ELF | 50/50 (100.0%) | 50/50 (100.0%) |
 | Functions that agree with an emulator on 200 inputs each | 50/50 (100.0%) | 50/50 (100.0%) |
-| Functions proved automatically | 23/50 (46.0%) | 29/50 (58.0%) |
+| Functions proved automatically | 23/50 (46.0%) | 28/50 (56.0%) |
 | Programs proved from reset, with an agent-written proof | 2/5 (40.0%) | 3/5 (60.0%) |
-
-Some of the unproved functions had less time than the scorecard allows, so this row can still rise ([details](docs/scorecard.md)).
 <!-- end of results -->
 
 [Scorecard](docs/scorecard.md) with labels, causes of the failures, and how to reproduce each number. These are development results: the tool was
