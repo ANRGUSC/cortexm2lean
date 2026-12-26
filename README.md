@@ -49,7 +49,7 @@ built while looking at these functions. The held-out half has not been run yet.
 
 - Lean's kernel with its three standard axioms. No `sorry`, no `native_decide`, no `bv_decide` in these proofs.
 - The [instruction model](docs/semantics.md). It agrees with two emulators (Unicorn and qemu) on all test vectors, but was not compared with silicon.
-- That your contract says what you mean, and that some input meets its precondition. The tool doesn't check that, and a contract without any allowed input is proved trivially.
+- That your contract says what you mean. That some input meets its precondition is proved too (`Callable`); if the tool finds none, it says so and doesn't count the proof.
 - The assumptions of every function proof: 8192 bytes of free stack, ordinary RAM, no interrupt that changes the function's memory, processor settings as after reset
   ([list](docs/cohort.md#the-call-contract)).
 
