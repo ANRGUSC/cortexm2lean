@@ -464,7 +464,12 @@ def omegaProve (p : Expr) : Y (Option Expr) := do
     let mut fields := false
     for (n, a, b) in ops do
       if n == ``or_small && ops.size ≤ 6 then
-        for k in [8, 16, 24] do
+        -- the lowest bit of a literal operand, or a byte boundary
+        let lit (x : Expr) : Option Nat := x.nat? <|> (if x.isAppOfArity ``BitVec.toNat 2 then wordLit? x.appArg! else none)
+        let ctz := match lit a <|> lit b with
+          | some n => if n == 0 then [] else (List.range 32).filter (fun k => n % 2 ^ k == 0 && n % 2 ^ (k + 1) != 0 && k > 0)
+          | none => []
+        for k in ctz ++ [8, 16, 24] do
           let pw ← mkAppM ``HPow.hPow #[mkNatLit 2, mkNatLit k]
           let low (x : Expr) : MetaM (Expr × Expr) := return (← mkAppM ``LT.lt #[x, mkNatLit (2 ^ k)], ← mkAppM ``LT.lt #[x, pw])
           let high (x : Expr) : MetaM (Expr × Expr) := return (← mkEq (← mkAppM ``HMod.hMod #[x, mkNatLit (2 ^ k)]) (mkNatLit 0), ← mkEq (← mkAppM ``HMod.hMod #[x, pw]) (mkNatLit 0))

@@ -409,7 +409,7 @@ def isolated (g : MVarId) (act : MVarId → X Unit) : X Unit := do
   act g
   let ty ← instantiateMVars (← g.getType)
   let h ← instantiateMVars (mkMVar g)
-  if h.hasMVar then throwError "open goals"
+  if h.hasMVar || h.hasSorry then throwError "open goals"
   let h ← g.withContext <| mkAuxTheorem ty h (zetaDelta := true)
   let env ← getEnv
   saved.restore
@@ -1216,7 +1216,7 @@ elab "cm_run" : tactic => do
     let cx ← unsafe mkCx imgE
     let t0 ← IO.monoMsNow
     let finish (g : MVarId) : X Unit := do
-      let (gs, _) ← Elab.runTactic g (← `(tactic| (cm_post <;> cm_solve)))
+      let (gs, _) ← Elab.runTactic g (← `(tactic| first | (cm_post <;> cm_solve)))  -- `first`: an error is an error, not a `sorry`
       unless gs.isEmpty do throwError "open goals"
     let (_, st) ← ((runAll finish g).run cx).run {}
     let t1 ← IO.monoMsNow
