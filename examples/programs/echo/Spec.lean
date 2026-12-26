@@ -119,6 +119,12 @@ theorem _root_.CortexM.Machine.Frame.grow {lo lo' sp sp' : Nat} (h : Frame (touc
 theorem _root_.CortexM.Machine.Frame.stack {lo sp : Nat} (h : Frame [(lo, sp)] m m') :
     Frame (touched lo sp) m m' := h.mono fun _ => Or.imp id False.elim
 
+/-- What `putword` changes: output, stack, and the flag that says that a word was written before. -/
+def wordRange (sp : Nat) : List (Nat × Nat) := (0x2000002C, 0x2000002D) :: touched 0x2000FF00 sp
+
+theorem toWord {sp sp' : Nat} {m m' : Mem} (h : Frame (touched 0x2000FF00 sp) m m') (h2 : sp ≤ sp') :
+    Frame (wordRange sp') m m' := (h.grow (Nat.le_refl _) h2).mono fun _ => .inr
+
 /-- Proves that a chain of stores at known addresses stays in known ranges. -/
 macro "frames" : tactic => `(tactic| (
   repeat (refine Frame.write ?_ (by

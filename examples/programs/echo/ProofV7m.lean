@@ -257,5 +257,392 @@ theorem fputc {b : Byte} (hl : Link l) (hpc : s.pc = 0x000002f6#32) (hit : s.it 
   · refine Frame.trans (Frame.stack (lo := 0x2000FF00) (sp := 0x2000FFC8) ?_) (t6.grow (by decide) (by decide))
     frames
 
+theorem putchar {b : Byte} (hl : Link l) (hpc : s.pc = 0x00000314#32) (hit : s.it = 0)
+    (h0 : s.r 0 = b.setWidth 32) (h13 : s.r 13 = 0x2000FFE0#32) (h14 : s.r 14 = l)
+    (ho : o.length + 1 ≤ 4096) (hs : Stdout s.mem) (hout : Out s.mem o) :
+    Reach (cfg flash) s fun t => Returned l s t ∧ Out t.mem (o ++ [b]) ∧
+      Frame (touched 0x2000FF00 0x2000FFE0) s.mem t.mem := by
+  unfold Stdout at hs
+  hstep (i314 h) [hpc, h13]
+  hstep (i316 h) []
+  hstep (i318 h) []
+  hstep (i31a h) []
+  hstep (i31e h) []
+  hstep (i322 h) [hs]
+  hstep (i324 h) [h0]
+  hstep (i328 h) []
+  hstep (i32a h) []
+  hstep (i32c h) []
+  hstep (i32e h) []
+  refine Reach.seq (host_write h (l := 0x333#32) (sp := 0x2000FFD0) (p := 0x2000FFD7) (bs := [b]) (o := o)
+    (by decide) (.inr rfl) (by simp) (by decide) (by simp) (by simpa using ho) (by simp [touched, outRange]) rfl hit
+    (by simp) (by simp) (by simp) (by simp) (by simp) ?_ ?_) ?_
+  · refine hout.frame (R := [(0x2000FF00, 0x2000FFE0)]) ?_ (by omega) (by simp)
+    frames
+  · exact Bytes.single (by decide)
+  rintro t ⟨⟨t1, t2, t3, t4⟩, t5, t6⟩
+  have w0 := t6.word (p := 0x2000FFD8#32) (by decide)
+  have w1 := t6.word (p := 0x2000FFDC#32) (by decide)
+  obtain ⟨k4, k5, k6, k7, k8, k9, k10, k11⟩ := each t4
+  simp (disch := decide) [read_write_disj, Size.trunc] at t1 t3 w0 w1 k4 k5 k6 k7 k8 k9 k10 k11
+  hstep (i332 h) [t1, k7]
+  hstep (i336 h) [t3]
+  hstep (i338 h) [w0, w1, h14, hl.bx]
+  refine .done ⟨⟨rfl, t2, by simp [h13], ?_⟩, t5, ?_⟩
+  · exact keep_of (by simp [k4]) (by simp [k5]) (by simp [k6]) (by simp) (by simp [k8]) (by simp [k9])
+      (by simp [k10]) (by simp [k11])
+  · refine Frame.trans (Frame.stack (lo := 0x2000FF00) (sp := 0x2000FFE0) ?_) (t6.grow (by decide) (by decide))
+    frames
+
+/-- `fputs(p, stdout)` -/
+theorem fputs (hl : Link l) (hpc : s.pc = 0x0000033a#32) (hit : s.it = 0)
+    (h0 : s.r 0 = BitVec.ofNat 32 p) (h1 : s.r 1 = 0x20000000#32) (h13 : s.r 13 = 0x2000FFC8#32) (h14 : s.r 14 = l)
+    (hp : 0x20020008 ≤ p) (hq : p + bs.length < 0x20021000) (hb : Str s.mem p bs)
+    (ho : o.length + bs.length ≤ 4096) (hs : Stdout s.mem) (hout : Out s.mem o) :
+    Reach (cfg flash) s fun t => Returned l s t ∧ Out t.mem (o ++ bs) ∧
+      Frame (touched 0x2000FF00 0x2000FFC8) s.mem t.mem := by
+  unfold Stdout at hs
+  have hdis : ∀ i ≤ bs.length, ∀ r ∈ touched 0x2000FF00 0x2000FFC8, ¬ (r.1 ≤ p + i ∧ p + i < r.2) := by
+    intro i hi; simp [touched, outRange]; omega
+  hstep (i33a h) [hpc, h13]
+  hstep (i33c h) []
+  hstep (i33e h) []
+  hstep (i340 h) []
+  hstep (i342 h) []
+  refine Reach.seq (strlen h (l := 0x347#32) (p := p) (bs := bs) (by decide) (by omega) (by omega)
+    (hb.frame (R := touched 0x2000FF00 0x2000FFC8) ?_ (by omega) hdis) rfl hit (by simp [h0]) (by simp)) ?_
+  · refine Frame.stack ?_
+    frames
+  rintro t ⟨⟨t1, t2, t3, t4⟩, t5, t6⟩
+  obtain ⟨k4, k5, k6, k7, k8, k9, k10, k11⟩ := each t4
+  simp [h0, h1] at t1 t3 k4 k5 k6 k7 k8 k9 k10 k11
+  have hf1 : Frame [(0x2000FF00, 0x2000FFC8)] s.mem t.mem := by
+    rw [t6]
+    frames
+  have hf0 := hf1.stack
+  have w0 : t.mem.read .w 0x2000FFB8#32 = s.r 4 := by rw [t6]; simp (disch := decide) [read_write_disj, Size.trunc]
+  have w1 : t.mem.read .w 0x2000FFBC#32 = s.r 5 := by rw [t6]; simp (disch := decide) [read_write_disj, Size.trunc]
+  have w2 : t.mem.read .w 0x2000FFC0#32 = s.r 7 := by rw [t6]; simp (disch := decide) [read_write_disj, Size.trunc]
+  have w3 : t.mem.read .w 0x2000FFC4#32 = s.r 14 := by rw [t6]; simp (disch := decide) [read_write_disj, Size.trunc]
+  have hs' : t.mem.read .w 0x20000000#32 = 1#32 := (hf0.word (by decide)).trans hs
+  rcases Nat.eq_zero_or_pos bs.length with hz | hz
+  · have hbs : bs = [] := List.length_eq_zero_iff.mp hz
+    subst hbs
+    hstep (i346 h) [t1, t5]
+    hstep (i352 h) []
+    hstep (i354 h) [t3, w0, w1, w2, w3, h14, hl.bx]
+    refine .done ⟨⟨rfl, t2, by simp [h13], ?_⟩, ?_, hf0⟩
+    · exact keep_of (by simp) (by simp) (by simp [k6]) (by simp) (by simp [k8]) (by simp [k9])
+        (by simp [k10]) (by simp [k11])
+    · simpa using hout.frame hf1 (by omega) (by simp)
+  · have hz' : ¬ BitVec.ofNat 32 bs.length = 0#32 := ad_ne_zero hz (by omega)
+    hstep (i346 h) [t1, t5, hz']
+    hstep (i348 h) [t5]
+    hstep (i34a h) [k5, hs']
+    hstep (i34c h) [k4]
+    hstep (i34e h) []
+    refine Reach.seq (host_write h (l := 0x353#32) (sp := 0x2000FFB8) (p := p) (bs := bs) (o := o)
+      (by decide) (.inl rfl) hz (by omega) (by omega) ho ?_ rfl t2
+      (by simp) (by simp) (by simp) (by simp [t3]) (by simp)
+      (hout.frame hf1 (by omega) (by simp)) (hb.bytes.frame hf0 (by omega) fun i hi => hdis i (by omega))) ?_
+    · intro i hi; simp [touched, outRange]; omega
+    rintro u ⟨⟨u1, u2, u3, u4⟩, u5, u6⟩
+    obtain ⟨j4, j5, j6, j7, j8, j9, j10, j11⟩ := each u4
+    simp [k4, k5, k6, k7, k8, k9, k10, k11, t3] at u1 u3 j4 j5 j6 j7 j8 j9 j10 j11
+    have v0 := (u6.word (p := 0x2000FFB8#32) (by decide)).trans w0
+    have v1 := (u6.word (p := 0x2000FFBC#32) (by decide)).trans w1
+    have v2 := (u6.word (p := 0x2000FFC0#32) (by decide)).trans w2
+    have v3 := (u6.word (p := 0x2000FFC4#32) (by decide)).trans w3
+    hstep (i352 h) [u1]
+    hstep (i354 h) [u3, v0, v1, v2, v3, h14, hl.bx]
+    refine .done ⟨⟨rfl, u2, by simp [h13], ?_⟩, u5, hf0.trans (u6.grow (by decide) (by decide))⟩
+    exact keep_of (by simp) (by simp) (by simp [j6]) (by simp) (by simp [j8]) (by simp [j9])
+      (by simp [j10]) (by simp [j11])
+
+/-- `putword(stdout, p)` writes a space unless it is the first word, and the word. -/
+theorem putword {first : Bool} (hl : Link l) (hpc : s.pc = 0x000001c8#32) (hit : s.it = 0)
+    (h0 : s.r 0 = 0x20000000#32) (h1 : s.r 1 = BitVec.ofNat 32 p) (h13 : s.r 13 = 0x2000FFE0#32) (h14 : s.r 14 = l)
+    (hp : 0x20020008 ≤ p) (hq : p + bs.length < 0x20021000) (hb : Str s.mem p bs)
+    (hfl : s.mem.read .b 0x2000002C#32 = if first then 0#32 else 1#32)
+    (ho : o.length + bs.length + 1 ≤ 4096) (hs : Stdout s.mem) (hout : Out s.mem o) :
+    Reach (cfg flash) s fun t => Returned l s t ∧ Out t.mem (o ++ (if first then [] else [32#8]) ++ bs) ∧
+      t.mem.read .b 0x2000002C#32 = 1#32 ∧ Frame (wordRange 0x2000FFE0) s.mem t.mem := by
+  have hdis : ∀ i ≤ bs.length, ∀ r ∈ touched 0x2000FF00 0x2000FFE0, ¬ (r.1 ≤ p + i ∧ p + i < r.2) := by
+    intro i hi; simp [touched, outRange]; omega
+  -- the second half, from the call of fputs on
+  have rest : ∀ (u : State) (o : List Byte), u.pc = 0x000001ea#32 → u.it = 0 → u.r 4 = BitVec.ofNat 32 p →
+      u.r 5 = 0x20000000#32 → u.r 6 = 0x2000002C#32 → u.r 13 = 0x2000FFC8#32 →
+      (∀ j : Reg, 8 ≤ j.val → j.val ≤ 10 → u.r j = s.r j) →
+      u.mem.read .w 0x2000FFC8#32 = s.r 11 → u.mem.read .w 0x2000FFCC#32 = s.r 4 → u.mem.read .w 0x2000FFD0#32 = s.r 5 →
+      u.mem.read .w 0x2000FFD4#32 = s.r 6 → u.mem.read .w 0x2000FFD8#32 = s.r 7 → u.mem.read .w 0x2000FFDC#32 = l →
+      o.length + bs.length ≤ 4096 → Out u.mem o → Frame (touched 0x2000FF00 0x2000FFE0) s.mem u.mem →
+      Reach (cfg flash) u fun t => Returned l s t ∧ Out t.mem (o ++ bs) ∧
+        t.mem.read .b 0x2000002C#32 = 1#32 ∧ Frame (wordRange 0x2000FFE0) s.mem t.mem := by
+    intro u o upc uit u4 u5 u6 u13 uk w0 w1 w2 w3 w4 w5 ho uout uf
+    hstep (i1ea h) [upc, u4]
+    hstep (i1ec h) [u5]
+    hstep (i1ee h) []
+    refine Reach.seq (fputs h (l := 0x1f3#32) (p := p) (bs := bs) (o := o) (by decide) rfl uit (by simp) (by simp)
+      (by simp [u13]) (by simp) hp hq (hb.frame uf (by omega) hdis) ho ((uf.word (by decide)).trans hs) uout) ?_
+    rintro t ⟨⟨t1, t2, t3, t4⟩, t5, t6⟩
+    obtain ⟨k4, k5, k6, k7, k8, k9, k10, k11⟩ := each t4
+    have e8 := uk 8 (by decide) (by decide); have e9 := uk 9 (by decide) (by decide)
+    have e10 := uk 10 (by decide) (by decide)
+    simp [u4, u5, u6, u13, e8, e9, e10] at t1 t3 k4 k5 k6 k7 k8 k9 k10 k11
+    have v0 := (t6.word (p := 0x2000FFC8#32) (by decide)).trans w0
+    have v1 := (t6.word (p := 0x2000FFCC#32) (by decide)).trans w1
+    have v2 := (t6.word (p := 0x2000FFD0#32) (by decide)).trans w2
+    have v3 := (t6.word (p := 0x2000FFD4#32) (by decide)).trans w3
+    have v4 := (t6.word (p := 0x2000FFD8#32) (by decide)).trans w4
+    have v5 := (t6.word (p := 0x2000FFDC#32) (by decide)).trans w5
+    hstep (i1f2 h) [t1]
+    hstep (i1f4 h) [k6]
+    hstep (i1f6 h) [t3, v0]
+    hstep (i1fa h) [v1, v2, v3, v4, v5, hl.bx]
+    have hfr : Frame [(0x2000002C, 0x2000002D)] t.mem (Mem.write t.mem .b 0x2000002c#32 1#32) := by frames
+    refine .done ⟨⟨rfl, t2, by simp [h13], ?_⟩, ?_, by simp [Size.trunc], ?_⟩
+    · exact keep_of (by simp) (by simp) (by simp) (by simp) (by simp [k8]) (by simp [k9])
+        (by simp [k10]) (by simp)
+    · exact t5.frame hfr (by simpa using ho) (by simp)
+    · exact ((toWord uf (by decide)).trans (toWord t6 (by decide))).trans (hfr.mono fun _ => Or.imp id False.elim)
+  have prologue : Reach (cfg flash) s fun u => u.pc = 0x000001e0#32 ∧ u.it = 0 ∧ u.r 4 = BitVec.ofNat 32 p ∧
+      u.r 5 = 0x20000000#32 ∧ u.r 6 = 0x2000002C#32 ∧ u.r 13 = 0x2000FFC8#32 ∧
+      (∀ j : Reg, 8 ≤ j.val → j.val ≤ 10 → u.r j = s.r j) ∧
+      u.mem.read .w 0x2000FFC8#32 = s.r 11 ∧ u.mem.read .w 0x2000FFCC#32 = s.r 4 ∧ u.mem.read .w 0x2000FFD0#32 = s.r 5 ∧
+      u.mem.read .w 0x2000FFD4#32 = s.r 6 ∧ u.mem.read .w 0x2000FFD8#32 = s.r 7 ∧ u.mem.read .w 0x2000FFDC#32 = l ∧
+      u.f.z = !first ∧ Frame [(0x2000FF00, 0x2000FFE0)] s.mem u.mem := by
+    hstep (i1c8 h) [hpc, h13]
+    hstep (i1ca h) []
+    hstep (i1cc h) []
+    hstep (i1d0 h) []
+    hstep (i1d4 h) []
+    hstep (i1d8 h) [hfl]
+    hstep (i1da h) [h1]
+    hstep (i1dc h) []
+    hstep (i1de h) [h0]
+    refine .done ⟨rfl, hit, by simp, by simp, by simp, by simp, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+    · intro j a b
+      have : j = 8 ∨ j = 9 ∨ j = 10 := by
+        rcases j with ⟨j, hj⟩; simp only [Fin.ext_iff] at *; omega
+      rcases this with rfl | rfl | rfl <;> simp
+    · simp [Size.trunc]
+    · simp (disch := decide) [read_write_disj, Size.trunc]
+    · simp (disch := decide) [read_write_disj, Size.trunc]
+    · simp (disch := decide) [read_write_disj, Size.trunc]
+    · simp (disch := decide) [read_write_disj, Size.trunc]
+    · simp (disch := decide) [read_write_disj, Size.trunc, h14]
+    · cases first <;> simp [subFlags]
+    · frames
+  refine Reach.seq prologue ?_
+  rintro u ⟨u1, u2, u4, u5, u6, u13, uk, w0, w1, w2, w3, w4, w5, uz, uf⟩
+  have uout := hout.frame uf (by omega) (by simp)
+  cases first with
+  | true =>
+    hstep (i1e0 h) [u1, Cond.holds, uz]
+    refine rest _ o ?_ u2 u4 u5 u6 u13 uk w0 w1 w2 w3 w4 w5 (by omega) uout uf.stack
+    rfl
+  | false =>
+    hstep (i1e0 h) [u1, Cond.holds, uz]
+    hstep (i1e2 h) []
+    hstep (i1e4 h) [u5]
+    hstep (i1e6 h) []
+    refine Reach.seq (fputc h (l := 0x1eb#32) (b := 32#8) (o := o) (by decide) rfl u2 (by simp) (by simp)
+      (by simp [u13]) (by simp) (by omega) ((uf.word (by decide)).trans hs) uout) ?_
+    rintro t ⟨⟨t1, t2, t3, t4⟩, t5, t6⟩
+    obtain ⟨k4, k5, k6, k7, k8, k9, k10, k11⟩ := each t4
+    simp [u4, u5, u6, u13] at t1 t3 k4 k5 k6 k7 k8 k9 k10 k11
+    have r := rest t (o ++ [32#8]) t1 t2 k4 k5 k6 t3 ?_
+      ((t6.word (by decide)).trans w0) ((t6.word (by decide)).trans w1) ((t6.word (by decide)).trans w2)
+      ((t6.word (by decide)).trans w3) ((t6.word (by decide)).trans w4) ((t6.word (by decide)).trans w5)
+      (by simp; omega) t5 (uf.stack.trans (t6.grow (by decide) (by decide)))
+    · simpa using r
+    · intro j a b
+      rw [← uk j a b]
+      have := t4 j (by omega) (by omega)
+      have h0 : j ≠ 0 := by rintro rfl; exact absurd a (by decide)
+      have h1 : j ≠ 1 := by rintro rfl; exact absurd a (by decide)
+      have h14 : j ≠ 14 := by rintro rfl; exact absurd b (by decide)
+      simpa [h0, h1, h14] using this
+
+/-! ### `strcmp` with "-n", and closing -/
+
+omit h in
+theorem sub_eq {a b : Word} (h : a - b = 0#32) : a = b := by
+  have := congrArg (· + b) h
+  simpa [BitVec.sub_add_cancel] using this
+
+/-- `strcmp(p, "-n")` is 0 exactly for that string. -/
+theorem strcmp_n (hl : Link l) (hpc : s.pc = 0x00000570#32) (hit : s.it = 0)
+    (h0 : s.r 0 = BitVec.ofNat 32 p) (h1 : s.r 1 = 0x5f3#32) (h14 : s.r 14 = l)
+    (hp : 0x20000000 ≤ p) (hq : p + bs.length < 0x20400000) (hb : Str s.mem p bs) :
+    Reach (cfg flash) s fun t => Returned l s t ∧ (t.r 0 = 0#32 ↔ bs = [45#8, 110#8]) ∧ t.mem = s.mem := by
+  suffices H : ∀ D : Prop, (bs = [45#8, 110#8] ↔ D) →
+      Reach (cfg flash) s fun t => Returned l s t ∧ (t.r 0 = 0#32 ↔ D) ∧ t.mem = s.mem from H _ Iff.rfl
+  intro D hD
+  have f0 : flash.read .b 0x5f3#32 = 45#32 := by pword h
+  have f1 : flash.read .b 0x5f4#32 = 110#32 := by pword h
+  have f2 : flash.read .b 0x5f5#32 = 0#32 := by pword h
+  -- the end of the function
+  have fin : ∀ (u : State) (a b : Word), u.pc = 0x0000058a#32 → u.it = 0 → u.r 2 = a → u.r 14 = l → u.r 13 = s.r 13 →
+      (∀ j : Reg, 4 ≤ j.val → j.val ≤ 11 → u.r j = s.r j) → u.mem = s.mem →
+      flash.read .b (u.r 1) = b → (u.r 1 = 0x5f3#32 ∨ u.r 1 = 0x5f4#32 ∨ u.r 1 = 0x5f5#32) → (a - b = 0#32 ↔ D) →
+      Reach (cfg flash) u fun t => Returned l s t ∧ (t.r 0 = 0#32 ↔ D) ∧ t.mem = s.mem := by
+    intro u a b upc uit u2 u14 u13 uk um ub ur hab
+    have load : u.load (cfg flash) (cfg flash).strict .b (u.r 1) = .ok (b, u) := by
+      rw [← ub]
+      rcases ur with e | e | e <;> rw [e] <;> exact plain_load_rom (by decide) (by decide)
+    hstep (i58a h) [upc, load]
+    hstep (i58c h) [u2]
+    hstep (i58e h) [u14, hl.bx]
+    exact .done ⟨⟨rfl, uit, by simp [u13], by keeps uk⟩, by simpa using hab, um⟩
+  have b32 : ∀ (a : Byte) (n : Nat), n < 256 → (a.setWidth 32 = BitVec.ofNat 32 n ↔ a = BitVec.ofNat 8 n) := by
+    intro a n hn
+    rw [← BitVec.toNat_inj, ← BitVec.toNat_inj, BitVec.toNat_setWidth, BitVec.toNat_ofNat, BitVec.toNat_ofNat]
+    have := a.isLt; omega
+  have at_ : ∀ i ≤ bs.length, ∀ (t : State) (st : Bool), t.load (cfg flash) st .b (BitVec.ofNat 32 (p + i)) =
+      .ok ((t.mem (BitVec.ofNat 32 (p + i))).setWidth 32, t) := fun i hi t st => ldb (by omega) (by omega) t st
+  have a0 := at_ 0 (by omega)
+  simp only [Nat.add_zero] at a0
+  match bs, hb, at_, hD with
+  | [], hb, _, hD =>
+    have z := hb.zero
+    simp only [List.length_nil, Nat.add_zero] at z
+    hstep (i570 h) [hpc, h0, a0, z]
+    hstep (i572 h) []
+    hstep (i588 h) []
+    refine fin _ 0#32 45#32 ?_ hit ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
+    · rfl
+    · simp
+    · simp [h14]
+    · simp
+    · keeps fun _ _ _ => rfl
+    · rfl
+    · simp [h1, f0]
+    · simp [h1]
+    · rw [← hD]; simp
+  | a :: w, hb, at_, hD =>
+    have e0 := hb.bytes 0 (by simp)
+    simp only [Nat.add_zero, List.getElem_cons_zero] at e0
+    have na : ¬ a.setWidth 32 = 0#32 := byte_ne_zero fun e => hb.nonzero (e ▸ List.mem_cons_self)
+    hstep (i570 h) [hpc, h0, a0, e0]
+    hstep (i572 h) [na]
+    hstep (i574 h) [h0]
+    hstep (i576 h) []
+    hstep (i578 h) [h1, f0]
+    hstep (i57a h) []
+    by_cases ha : a = 45#8
+    · subst ha
+      have e45 : (45#8).setWidth 32 = 45#32 := rfl
+      have a1 := at_ 1 (by simp)
+      hstep (i57c h) [Cond.holds, subFlags]
+      match w, hb, at_, hD, a1 with
+      | [], hb, _, hD, a1 =>
+        have z := hb.zero
+        simp only [List.length_singleton] at z
+        hstep (i57e h) [ad_add p 1, a1, z]
+        hstep (i582 h) [h1]
+        hstep (i584 h) []
+        hstep (i586 h) [Cond.holds, subFlags]
+        hstep (i588 h) []
+        refine fin _ 0#32 110#32 ?_ hit ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
+        · rfl
+        · simp
+        · simp [h14]
+        · simp
+        · keeps fun _ _ _ => rfl
+        · rfl
+        · simp [f1]
+        · simp
+        · rw [← hD]; simp
+      | b :: w, hb, at_, hD, a1 =>
+        have e1 := hb.bytes 1 (by simp)
+        simp only [List.getElem_cons_succ, List.getElem_cons_zero] at e1
+        have nb : ¬ b.setWidth 32 = 0#32 := byte_ne_zero fun e => hb.nonzero (e ▸ .tail _ List.mem_cons_self)
+        hstep (i57e h) [ad_add p 1, a1, e1]
+        hstep (i582 h) [h1]
+        hstep (i584 h) []
+        hstep (i586 h) [Cond.holds, subFlags, nb]
+        hstep (i578 h) [f1]
+        hstep (i57a h) []
+        by_cases hbn : b = 110#8
+        · subst hbn
+          have a2 := at_ 2 (by simp)
+          hstep (i57c h) [Cond.holds, subFlags]
+          match w, hb, hD, a2 with
+          | [], hb, hD, a2 =>
+            have z := hb.zero
+            simp only [List.length_cons, List.length_nil] at z
+            hstep (i57e h) [ad_add, a2, z, Nat.add_assoc]
+            hstep (i582 h) []
+            hstep (i584 h) []
+            hstep (i586 h) [Cond.holds, subFlags]
+            hstep (i588 h) []
+            refine fin _ 0#32 0#32 ?_ hit ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
+            · rfl
+            · simp
+            · simp [h14]
+            · simp
+            · keeps fun _ _ _ => rfl
+            · rfl
+            · simp [f2]
+            · simp
+            · rw [← hD]; simp
+          | c :: w, hb, hD, a2 =>
+            have e2 := hb.bytes 2 (by simp)
+            simp only [List.getElem_cons_succ, List.getElem_cons_zero] at e2
+            have nc : ¬ c.setWidth 32 = 0#32 :=
+              byte_ne_zero fun e => hb.nonzero (e ▸ .tail _ (.tail _ List.mem_cons_self))
+            hstep (i57e h) [ad_add, a2, e2, Nat.add_assoc]
+            hstep (i582 h) []
+            hstep (i584 h) []
+            hstep (i586 h) [Cond.holds, subFlags, nc]
+            hstep (i578 h) [f2]
+            hstep (i57a h) []
+            hstep (i57c h) [Cond.holds, subFlags, nc]
+            refine fin _ (c.setWidth 32) 0#32 ?_ hit ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
+            · rfl
+            · simp
+            · simp [h14]
+            · simp
+            · keeps fun _ _ _ => rfl
+            · rfl
+            · simp [f2]
+            · simp
+            · rw [← hD]
+              constructor
+              · intro e; exact absurd (sub_eq e) nc
+              · intro e; injection e with _ e; injection e with _ e; cases e
+        · have hne' : ¬ b.setWidth 32 - 110#32 = 0#32 := fun e => hbn ((b32 b 110 (by decide)).mp (sub_eq e))
+          hstep (i57c h) [Cond.holds, subFlags, hne']
+          refine fin _ (b.setWidth 32) 110#32 ?_ hit ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
+          · rfl
+          · simp
+          · simp [h14]
+          · simp
+          · keeps fun _ _ _ => rfl
+          · rfl
+          · simp [f1]
+          · simp
+          · rw [← hD]
+            constructor
+            · intro e; exact absurd e hne'
+            · intro e; injection e with _ e; injection e with e; exact absurd e hbn
+    · have hne : ¬ a.setWidth 32 = 45#32 := fun e => ha ((b32 a 45 (by decide)).mp e)
+      have hne' : ¬ a.setWidth 32 - 45#32 = 0#32 := fun e => hne (sub_eq e)
+      hstep (i57c h) [Cond.holds, subFlags, hne']
+      refine fin _ (a.setWidth 32) 45#32 ?_ hit ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
+      · rfl
+      · simp
+      · simp [h14]
+      · simp
+      · keeps fun _ _ _ => rfl
+      · rfl
+      · simp [h1, f0]
+      · simp [h1]
+      · rw [← hD]
+        constructor
+        · intro e; exact absurd (sub_eq e) hne
+        · intro e; injection e with e; exact absurd e ha
+
 end
 end EchoV7m
