@@ -722,4 +722,6 @@ theorem udiv_mul_eq (x y : Word) : (x / y * y).toNat = (x - x % y).toNat := by
     simp; omega
 theorem pair_or (hi lo : Word) : hi.toNat <<< 32 ||| lo.toNat = hi.toNat * 4294967296 + lo.toNat := by
   rw [← Nat.shiftLeft_add_eq_or_of_lt lo.isLt, Nat.shiftLeft_eq]
+@[cm_val] theorem beq_word_false (x y : Word) : ((x == y) = false) = ¬ (x = y) := by simp
+@[cm_val] theorem beq_word_true (x y : Word) : ((x == y) = true) = (x = y) := by simp
 end CortexM.Prove

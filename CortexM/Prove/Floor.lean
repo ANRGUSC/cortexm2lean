@@ -662,4 +662,142 @@ def fnfTry (p : Expr) : FM (Expr × Expr) := do
   try fnfProp p catch ex => do
     cmLog fun _ => return s!"fnf: {← ex.toMessageData.toString}"
     set s; return (p, ← mkEqRefl p)
+
+/-! ### Divisibility tests
+
+Compilers test `d * 2 ^ r ∣ x` by multiplying with the inverse of the odd `d`, adding `a` multiples of `2 ^ r`, rotating by `r`
+and one comparison. -/
+
+theorem ror_le_iff {y : BitVec 32} {r L : Nat} (hr : r < 32) (hL : L < 2 ^ (32 - r)) :
+    ((y.rotateRight r).toNat ≤ L) ↔ ∃ t, t ≤ L ∧ y.toNat = 2 ^ r * t := by
+  have e := toNat_ror y r hr
+  have hp : 0 < 2 ^ r := Nat.two_pow_pos r
+  have hs : (2:Nat) ^ 32 = 2 ^ r * 2 ^ (32 - r) := by rw [← Nat.pow_add]; congr 1; omega
+  constructor
+  · intro h
+    have h0 : y.toNat % 2 ^ r = 0 := by
+      rcases Nat.eq_zero_or_pos (y.toNat % 2 ^ r) with h1 | h1
+      · exact h1
+      · exfalso
+        have h2 : 1 * 2 ^ (32 - r) ≤ (y.toNat % 2 ^ r) * 2 ^ (32 - r) := Nat.mul_le_mul_right _ h1
+        have h3 := Nat.zero_le (y.toNat / 2 ^ r)
+        generalize y.toNat / 2 ^ r = z1 at *; generalize y.toNat % 2 ^ r * 2 ^ (32 - r) = z2 at *
+        omega
+    rw [h0, Nat.zero_mul, Nat.add_zero] at e
+    refine ⟨y.toNat / 2 ^ r, by omega, ?_⟩
+    have := Nat.div_add_mod y.toNat (2 ^ r); omega
+  · rintro ⟨t, ht, h⟩
+    rw [e, h, Nat.mul_div_cancel_left _ hp, Nat.mul_mod_right, Nat.zero_mul]; omega
+
+/-- `m` is the inverse of `d` and `c = 2 ^ r * a`. The numbers that pass are the multiples `D * q` with `-a ≤ q ≤ L - a`, which
+must be all multiples of `D` in the signed range. -/
+theorem div_test {m c d x : BitVec 32} {r L a D : Nat}
+    (h : (Nat.blt r 32 && Nat.blt L (2 ^ (32 - r)) && Nat.beq D (d.toNat * 2 ^ r) && Nat.beq c.toNat (2 ^ r * a) &&
+      Nat.blt 0 D && Nat.blt (D * a) 2147483649 && Nat.blt 2147483648 (D * (a + 1)) && Nat.ble a L && Nat.blt (D * (L - a)) 2147483648 &&
+      Nat.ble 2147483648 (D * (L - a + 1))) = true) (hm : d * m = 1#32) :
+    ((m * x + c).rotateRight r).toNat ≤ L ↔ x.toInt % (D : Int) = 0 := by
+  simp only [Bool.and_eq_true, Nat.blt_eq, Nat.ble_eq, Nat.beq_eq] at h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨hr, hL⟩, hD⟩, hc⟩, h0⟩, h1⟩, h2⟩, h3⟩, h4⟩, h5⟩ := h
+  rw [ror_le_iff hr hL]
+  have hs : (2:Nat) ^ 32 = 2 ^ r * 2 ^ (32 - r) := by rw [← Nat.pow_add]; congr 1; omega
+  -- the word of an integer
+  have key : ∀ t : Nat, t ≤ L → ((m * x + c).toNat = 2 ^ r * t ↔ x = BitVec.ofInt 32 ((D : Int) * ((t : Int) - a))) := by
+    intro t ht
+    have hlt : 2 ^ r * t < 2 ^ 32 := by rw [hs]; exact Nat.mul_lt_mul_of_pos_left (by omega) (Nat.two_pow_pos r)
+    have e1 : (m * x + c).toNat = 2 ^ r * t ↔ m * x + c = BitVec.ofNat 32 (2 ^ r * t) := by
+      rw [← BitVec.toNat_inj, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt]
+    have e2 : c = BitVec.ofNat 32 (2 ^ r * a) := by rw [← hc]; simp
+    have hdm : m * d = 1#32 := by rw [BitVec.mul_comm]; exact hm
+    have e3 : BitVec.ofInt 32 ((D : Int) * ((t : Int) - a)) = d * (BitVec.ofNat 32 (2 ^ r * t) - BitVec.ofNat 32 (2 ^ r * a)) := by
+      have ed : d = BitVec.ofInt 32 (d.toNat : Int) := by simp
+      rw [Int.mul_sub, hD]
+      conv => rhs; rw [ed]
+      rw [← BitVec.ofInt_natCast, ← BitVec.ofInt_natCast, BitVec.sub_eq_add_neg, ← BitVec.ofInt_neg, ← BitVec.ofInt_add, ← BitVec.ofInt_mul]
+      congr 1; push_cast; rw [← Int.sub_eq_add_neg, Int.mul_sub, Int.mul_assoc, Int.mul_assoc]
+    rw [e1, e3, e2]
+    constructor
+    · intro h
+      have : m * x = BitVec.ofNat 32 (2 ^ r * t) - BitVec.ofNat 32 (2 ^ r * a) := by rw [← h, BitVec.add_sub_cancel]
+      rw [← this, ← BitVec.mul_assoc, hm, BitVec.one_mul]
+    · intro h
+      rw [h, ← BitVec.mul_assoc, hdm, BitVec.one_mul, BitVec.sub_add_cancel]
+  constructor
+  · rintro ⟨t, ht, h⟩
+    have hx := (key t ht).1 h
+    have b1 : -(2147483648 : Int) ≤ (D : Int) * ((t : Int) - a) := by
+      have : (D : Int) * (0 - a) ≤ (D : Int) * ((t : Int) - a) := Int.mul_le_mul_of_nonneg_left (by omega) (by omega)
+      rw [Int.zero_sub, Int.mul_neg] at this; omega
+    have b2 : (D : Int) * ((t : Int) - a) < 2147483648 := by
+      have : (D : Int) * ((t : Int) - a) ≤ (D : Int) * ((L - a : Nat) : Int) := Int.mul_le_mul_of_nonneg_left (by omega) (by omega)
+      rw [← Int.natCast_mul] at this; omega
+    rw [hx, BitVec.toInt_ofInt, Int.bmod_eq_of_le (by omega) (by omega)]
+    exact Int.mul_emod_right _ _
+  · intro h
+    obtain ⟨q, hq⟩ := Int.dvd_of_emod_eq_zero h
+    have r1 := BitVec.le_toInt x
+    have r2 := BitVec.toInt_lt (x := x)
+    simp only [Nat.add_one_sub_one, Int.reducePow] at r1 r2
+    have q1 : -(a : Int) ≤ q := by
+      rcases Int.lt_or_le q (-(a : Int)) with h | h
+      · exfalso
+        have : (D : Int) * q ≤ (D : Int) * (-(a + 1 : Nat) : Int) := Int.mul_le_mul_of_nonneg_left (by omega) (by omega)
+        rw [Int.mul_neg, ← Int.natCast_mul] at this; omega
+      · exact h
+    have q2 : q ≤ (L : Int) - a := by
+      rcases Int.lt_or_le ((L : Int) - a) q with h | h
+      · exfalso
+        have : (D : Int) * ((L - a + 1 : Nat) : Int) ≤ (D : Int) * q := Int.mul_le_mul_of_nonneg_left (by omega) (by omega)
+        rw [← Int.natCast_mul] at this; omega
+      · exact h
+    refine ⟨(q + a).toNat, by omega, (key _ (by omega)).2 ?_⟩
+    rw [show (((q + a).toNat : Nat) : Int) - a = q by omega, ← hq, BitVec.ofInt_toInt]
+theorem tn_ror0 (y : BitVec 32) : (y.rotateRight 0).toNat = y.toNat := by
+  rw [toNat_ror y 0 (by omega)]; simp [Nat.mod_one]
+/-- The same for unsigned numbers. -/
+theorem div_test_u {m d x : BitVec 32} {r L D : Nat}
+    (h : (Nat.blt r 32 && Nat.blt L (2 ^ (32 - r)) && Nat.beq D (d.toNat * 2 ^ r) && Nat.blt 0 D && Nat.blt (D * L) 4294967296 &&
+      Nat.ble 4294967296 (D * (L + 1))) = true) (hm : d * m = 1#32) :
+    ((m * x).rotateRight r).toNat ≤ L ↔ x.toNat % D = 0 := by
+  simp only [Bool.and_eq_true, Nat.blt_eq, Nat.ble_eq, Nat.beq_eq] at h
+  obtain ⟨⟨⟨⟨⟨hr, hL⟩, hD⟩, h0⟩, h4⟩, h5⟩ := h
+  rw [ror_le_iff hr hL]
+  have hs : (2:Nat) ^ 32 = 2 ^ r * 2 ^ (32 - r) := by rw [← Nat.pow_add]; congr 1; omega
+  have hdm : m * d = 1#32 := by rw [BitVec.mul_comm]; exact hm
+  have key : ∀ t : Nat, t ≤ L → ((m * x).toNat = 2 ^ r * t ↔ x = BitVec.ofNat 32 (D * t)) := by
+    intro t ht
+    have hlt : 2 ^ r * t < 2 ^ 32 := by rw [hs]; exact Nat.mul_lt_mul_of_pos_left (by omega) (Nat.two_pow_pos r)
+    have e1 : (m * x).toNat = 2 ^ r * t ↔ m * x = BitVec.ofNat 32 (2 ^ r * t) := by
+      rw [← BitVec.toNat_inj, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt]
+    have e3 : BitVec.ofNat 32 (D * t) = d * BitVec.ofNat 32 (2 ^ r * t) := by
+      rw [hD, Nat.mul_assoc, BitVec.ofNat_mul]; simp
+    rw [e1, e3]
+    constructor
+    · intro h; rw [← h, ← BitVec.mul_assoc, hm, BitVec.one_mul]
+    · intro h; rw [h, ← BitVec.mul_assoc, hdm, BitVec.one_mul]
+  constructor
+  · rintro ⟨t, ht, h⟩
+    have hx := (key t ht).1 h
+    have : D * t ≤ D * L := Nat.mul_le_mul_left _ ht
+    rw [hx, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (a := D * t) (b := 2 ^ 32) (by omega)]
+    exact Nat.mul_mod_right _ _
+  · intro h
+    obtain ⟨q, hq⟩ := Nat.dvd_of_mod_eq_zero h
+    have hx := x.isLt
+    have q2 : q ≤ L := by
+      rcases Nat.lt_or_ge L q with h | h
+      · exfalso
+        have : D * (L + 1) ≤ D * q := Nat.mul_le_mul_left _ h
+        omega
+      · exact h
+    refine ⟨q, q2, (key _ q2).2 ?_⟩
+    rw [← hq]; simp
+theorem le_nat {y : BitVec 32} {L : Nat} {k : BitVec 32} {p : Prop} (hk : k.toNat = L) (h : y.toNat ≤ L ↔ p) : (y ≤ k) = p :=
+  propext (by rw [BitVec.le_def, hk]; exact h)
+theorem gt_nat {y : BitVec 32} {L : Nat} {k : BitVec 32} {p : Prop} (hk : k.toNat = L) (h : y.toNat ≤ L ↔ p) : (k < y) = ¬ p :=
+  propext (by rw [BitVec.lt_def, hk, ← h]; omega)
+theorem lt_nat {y : BitVec 32} {L : Nat} {k : BitVec 32} {p : Prop} (hk : k.toNat = L + 1) (h : y.toNat ≤ L ↔ p) : (y < k) = p :=
+  propext (by rw [BitVec.lt_def, hk, ← h]; omega)
+theorem ge_nat {y : BitVec 32} {L : Nat} {k : BitVec 32} {p : Prop} (hk : k.toNat = L + 1) (h : y.toNat ≤ L ↔ p) : (k ≤ y) = ¬ p :=
+  propext (by rw [BitVec.le_def, hk, ← h]; omega)
+theorem ror_zero (y : BitVec 32) : y.rotateRight 0 = y := by apply BitVec.eq_of_toNat_eq; rw [tn_ror0]
 end CortexM.Prove

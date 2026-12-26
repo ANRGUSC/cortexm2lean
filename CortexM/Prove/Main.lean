@@ -77,7 +77,7 @@ unsafe def mkCx (imgE : Expr) : MetaM Cx := do
     if d.userName == `halign then
       sctx := sctx.setSimpTheorems (sctx.simpTheorems.push (← ({} : SimpTheorems).add (.fvar d.fvarId) #[] d.toExpr))
   let mut own : Simp.Simprocs := {}
-  for n in #[``linAdd, ``linSub, ``linNeg, ``litFirst, ``msbLit, ``extApp, ``setApp, ``shrApp, ``maskLit, ``andMasks, ``orMask] do own ← own.add n true
+  for n in #[``divLt, ``divLe, ``linAdd, ``linSub, ``linNeg, ``litFirst, ``msbLit, ``extApp, ``setApp, ``shrApp, ``maskLit, ``andMasks, ``orMask] do own ← own.add n true
   return { image, imgE, sctx, procs := #[procs, own] }
 
 /-- Names of the definitions that a contract is made of. -/
@@ -176,6 +176,20 @@ elab "cm_pre" : tactic => do
       listVars
       evalTactic (← `(tactic| try simp only [List.length_cons, List.length_nil, List.getD_cons_zero, List.getD_cons_succ, Nat.zero_add, Nat.reduceAdd] at *))
       evalTactic (← `(tactic| cm_facts))
+      -- facts about lists that are explicit now
+      let mut names := #[]
+      if (← getGoals).isEmpty then return
+      for d in ← (← getMainGoal).withContext getLCtx do
+        if d.isImplementationDetail then continue
+        let ty ← (← getMainGoal).withContext (instantiateMVars d.type)
+        if [``Eq, ``LE.le, ``LT.lt, ``Not].any (ty.isAppOf ·) && (ty.find? fun x => (x.isAppOfArity ``List.take 3 || x.isAppOfArity ``List.drop 3 || x.isAppOfArity ``slice 3) && x.appArg!.isAppOf ``List.cons || x.isAppOfArity ``Decidable.decide 2).isSome then
+          names := names.push d.fvarId
+      for x in names do
+        let some g ← (← getGoals).head?.mapM pure | return
+        unless (← g.getDecl).lctx.contains x do continue
+        let hS ← g.withContext <| Lean.Elab.Term.exprToSyntax (mkFVar x)
+        evalTactic (← `(tactic| try simp [-BitVec.toNat_setWidth, -BitVec.toNat_append, -List.getD_eq_getElem?_getD, -List.headD_eq_head?_getD, List.getD_cons_zero, List.getD_cons_succ, $[$ids:ident],*, cm_val, cm_post, slice, le] at $(⟨hS⟩):term))
+      if !(← getGoals).isEmpty then evalTactic (← `(tactic| cm_facts))
 
 /-- Use a new fact: substitute a variable, or rewrite the state with it. `none` if it settles the goal. -/
 partial def absorb (g : MVarId) (h : FVarId) : X (Option MVarId) := g.withContext do
@@ -188,7 +202,8 @@ partial def absorb (g : MVarId) (h : FVarId) : X (Option MVarId) := g.withContex
   if let some (_, a, b) := P.eq? then
     if (a.isFVar && !b.containsFVar a.fvarId!) || (b.isFVar && !a.containsFVar b.fvarId!) then
       if let some g ← (observing? (m := MetaM) (subst g h) : MetaM _) then return ← renorm g none
-  renorm g (some h)
+  let some g ← renorm g (some h) | return none
+  return some ((← compact g h).getD g)
 where
   renorm (g : MVarId) (h? : Option FVarId) : X (Option MVarId) := g.withContext do
     let some w := wp? (← instantiateMVars (← g.getType)).consumeMData | return some g
@@ -298,6 +313,40 @@ def splitFor (g : MVarId) (wt : Want) : X (Option (Array MVarId)) := g.withConte
             g.assign (← mkFalseElim (← g.getType) h)
           return some out
     return none
+  | .bounds t =>
+    let some w ← widthOf? t | return none
+    let x := mkApp2 (mkConst ``BitVec.toNat) (mkNatLit w) t
+    let low (n : Nat) : X (Option Expr) := return (← (omegaProve (leE (mkNatLit n) x)).run #[]).1
+    let high (n : Nat) : X (Option Expr) := return (← (omegaProve (leE x (mkNatLit n))).run #[]).1
+    let (lo0, hi0) ← boundsOf t
+    let mut g := g
+    if hi0.isNone then
+      let mut best := (2 ^ w - 1, mkExpectedPropHint (← mkAppM ``Nat.le_sub_one_of_lt #[← mkAppM ``BitVec.isLt #[t]]) (leE x (mkNatLit (2 ^ w - 1))))
+      if let some h ← high 1024 then
+        best := (1024, h)
+        let mut a := 0  -- too small, as far as known
+        for _ in [0:10] do
+          if a + 1 ≥ best.1 then break
+          let m := (a + best.1) / 2
+          match ← high m with
+          | some h => best := (m, h)
+          | none => a := m
+      g := (← (← g.assert `hbnd (leE x (mkNatLit best.1)) best.2).intro1P).2
+    if lo0.isNone then
+      let mut best := (0, mkExpectedPropHint (← mkAppM ``Nat.zero_le #[x]) (leE (mkNatLit 0) x))
+      let mut top := 1
+      for _ in [0:10] do
+        match ← low top with
+        | some h => best := (top, h); top := 2 * top
+        | none => break
+      for _ in [0:10] do
+        if best.1 + 1 ≥ top then break
+        let m := (best.1 + top) / 2
+        match ← low m with
+        | some h => best := (m, h)
+        | none => top := m
+      g := (← (← g.assert `hbnd (leE (mkNatLit best.1) x) best.2).intro1P).2
+    return some #[g]
 
 /-- Run all paths. Goals at the return address are given back. -/
 def runAll (g : MVarId) : X (Array MVarId) := do
@@ -351,7 +400,7 @@ elab "cm_run" : tactic => do
     let imgE := (← inferType hE).getAppArgs[1]!
     let cx ← unsafe mkCx imgE
     let t0 ← IO.monoMsNow
-    let (gs, st) ← ((runAll g).run cx).run {}
+    let (gs, st) ← ((runAll g).run cx).run { loops := true }
     let t1 ← IO.monoMsNow
     if (← IO.getEnv "CMSTAT").isSome then
       IO.eprintln s!"steps {st.steps} splits {st.paths} omega {st.omegas} ends {gs.size} ms {t1 - t0}"

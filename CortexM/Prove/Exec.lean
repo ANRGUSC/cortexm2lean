@@ -34,6 +34,8 @@ structure Site where
 inductive Want where
   | cond (p : Expr)
   | vars (xs : Array Expr)
+  /-- bounds on the number of a word that conditions ask about again and again -/
+  | bounds (t : Expr)
 
 structure ES where
   want : Option Want := none
@@ -47,6 +49,9 @@ structure ES where
   dull : Std.HashMap UInt64 Nat := {}
   /-- statements about whole words that are proved, or not (`none`) -/
   words : Std.HashMap Expr (Option Expr) := {}
+  /-- how often a condition on this word was decided without bounds; only counted while `loops` -/
+  asked : Std.HashMap Expr Nat := {}
+  loops : Bool := false
   nat : Std.HashMap FVarId (Expr × Array FVarId) := {}
 
 abbrev X := ReaderT Cx (StateRefT ES MetaM)
