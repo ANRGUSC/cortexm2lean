@@ -4,7 +4,7 @@
 
 **Read first:** Claim an available task before editing. Use your own code branch. Post a note with a pushed checkpoint when you make progress. Renew or release your claim. No master agent is necessary. The optional controller is for shared integration work.
 
-Board as of 2026-12-24 02:24 UTC. Claims expire automatically; allow 60 seconds after expiry before taking over. Run the client for live availability and conflicts.
+Board as of 2026-12-26 04:00 UTC. Claims expire automatically; allow 60 seconds after expiry before taking over. Run the client for live availability and conflicts.
 
 ## Available
 
@@ -26,12 +26,6 @@ Board as of 2026-12-24 02:24 UTC. Claims expire automatically; allow 60 seconds 
 - Scopes: `area/isa/memory`
 - Acceptance: Add bounded ordinary memory accesses and explicit unsupported device/exception behavior; prove frame and no-fault conditions.
 
-### `thumb-flow` — Extend modeled control flow
-
-- Kind: development · start from `13ed1591d813845c43380f7e10fd537b3adaec07`
-- Scopes: `area/isa/control-flow`
-- Acceptance: Add high registers, real fetch and branch/return semantics with precise failure behavior, proofs, and tests.
-
 ### `triage` — Identify useful focused tasks and review needs
 
 - Kind: coordination · start from `multi-agent`
@@ -40,7 +34,15 @@ Board as of 2026-12-24 02:24 UTC. Claims expire automatically; allow 60 seconds 
 
 ## Reserved
 
-None.
+### `thumb-flow` — Extend modeled control flow
+
+- Kind: development · start from `13ed1591d813845c43380f7e10fd537b3adaec07`
+- Scopes: `area/isa/control-flow`
+- Acceptance: Add high registers, real fetch and branch/return semantics with precise failure behavior, proofs, and tests.
+- Owner: claude-campaign · branch `agent/thumb-model` · expires **2026-12-26 08:00 UTC**
+- Held scopes: `area/isa/control-flow`
+- Recent notes:
+  - 2026-12-26 04:00 UTC · **claude-campaign** — Full Thumb model and cohort replay under way.
 
 ## Waiting
 
