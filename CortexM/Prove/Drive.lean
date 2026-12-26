@@ -36,20 +36,74 @@ def smallVars (e : Expr) : MetaM (Array Expr) := do
 theorem toNat_add_flip {w : Nat} (x y : BitVec w) : (x + y).toNat = (y.toNat + x.toNat) % 2 ^ w := by
   rw [BitVec.toNat_add, Nat.add_comm]
 
+theorem toNat_ofBool_decide (p : Prop) [Decidable p] : (BitVec.ofBool (decide p)).toNat = if p then 1 else 0 := by
+  by_cases h : p <;> simp [h]
+
 /-- New goals of the current step. -/
 abbrev Y := StateRefT (Array MVarId) X
+
+theorem shl_le {a n : Nat} (c : Nat) (h : a ≤ n) : a <<< c ≤ n * 2 ^ c := by
+  rw [Nat.shiftLeft_eq]; exact Nat.mul_le_mul_right _ h
+theorem div_le' {a n : Nat} (c : Nat) (h : a ≤ n) : a / c ≤ n / c := Nat.div_le_div_right h
+
+/-- A number that bounds `e`, with the proof. Words are bounded by their width. -/
+partial def upper (e : Expr) (fuel : Nat := 40) : MetaM (Option (Nat × Expr)) := do
+  if fuel == 0 then return none
+  let up (x : Expr) := upper x (fuel - 1)
+  let give (n : Nat) (h : Expr) : MetaM (Option (Nat × Expr)) := do
+    if n ≥ 2 ^ 70 then return none
+    return some (n, ← mkExpectedTypeHint h (← mkAppM ``LE.le #[e, mkNatLit n]))
+  if let some n := e.nat? <|> e.rawNatLit? then return some (n, ← mkAppM ``Nat.le_refl #[e])
+  match e.getAppFnArgs with
+  | (``BitVec.toNat, #[w, x]) =>
+    let some w := w.nat? <|> w.rawNatLit? | return none
+    give (2 ^ w - 1) (← mkAppM ``Nat.le_sub_one_of_lt #[← mkAppM ``BitVec.isLt #[x]])
+  | (``HAdd.hAdd, #[_, _, _, _, a, b]) =>
+    let some (n, h) ← up a | return none
+    let some (m, k) ← up b | return none
+    give (n + m) (← mkAppM ``Nat.add_le_add #[h, k])
+  | (``HMul.hMul, #[_, _, _, _, a, b]) =>
+    let some (n, h) ← up a | return none
+    let some (m, k) ← up b | return none
+    give (n * m) (← mkAppM ``Nat.mul_le_mul #[h, k])
+  | (``HDiv.hDiv, #[_, _, _, _, a, b]) =>
+    let some c := b.nat? | return none
+    let some (n, h) ← up a | return none
+    give (n / c) (← mkAppM ``div_le' #[b, h])
+  | (``HMod.hMod, #[_, _, _, _, a, b]) =>
+    let some c := b.nat? | return none
+    if c == 0 then return none
+    if let some (n, h) ← up a then
+      if n < c then return ← give n (← mkAppM ``Nat.le_trans #[← mkAppM ``Nat.mod_le #[a, b], h])
+    give (c - 1) (← mkAppM ``Nat.le_sub_one_of_lt #[← mkAppM ``Nat.mod_lt #[a, ← mkDecideProof (← mkAppM ``GT.gt #[b, mkNatLit 0])]])
+  | (``HShiftLeft.hShiftLeft, #[_, _, _, _, a, b]) =>
+    let some c := b.nat? | return none
+    if c > 64 then return none
+    let some (n, h) ← up a | return none
+    give (n * 2 ^ c) (← mkAppM ``shl_le #[b, h])
+  | _ => return none
+
+/-- `a % m` is `a` when `a` cannot reach `m`. -/
+simproc_decl modFits ((_ % _ : Nat)) := fun e => do
+  let_expr HMod.hMod _ _ _ _ a b := e | return .continue
+  let some c := b.nat? | return .continue
+  let some (n, h) ← upper a | return .continue
+  unless n < c do return .continue
+  let lt ← mkAppM ``Nat.lt_of_le_of_lt #[h, ← mkExpectedTypeHint (← mkDecideProof (← mkAppM ``LT.lt #[mkNatLit n, mkNatLit c])) (← mkAppM ``LT.lt #[mkNatLit n, b])]
+  return .visit { expr := a, proof? := some (← mkAppM ``Nat.mod_eq_of_lt #[lt]) }
 
 def natSimp : MetaM (Simp.Context × Simp.SimprocsArray) := do
   let some ext ← getSimpExtension? `bitvec_to_nat | throwError "bitvec_to_nat"
   let mut t ← ext.getTheorems
   t ← t.addConst ``BitVec.msb_eq_decide
   for n in #[``BitVec.slt, ``BitVec.sle] do t ← t.addDeclToUnfold n
-  for n in #[``toNat_add_flip, ``toNat_ite, ``toNat_app, ``toNat_ror, ``toNat_pair', ``toNat_up', ``BitVec.extractLsb'_toNat, ``BitVec.toInt_eq_toNat_cond] do t ← t.addConst n (prio := 2000)
+  for n in #[``toNat_add_flip, ``toNat_ofBool_decide, ``List.getD_cons_zero, ``List.getD_cons_succ, ``true_or, ``or_true, ``true_and, ``and_true, ``false_or, ``or_false, ``not_true_eq_false, ``not_false_eq_true, ``decide_eq_true_eq, ``decide_eq_false_iff_not, ``toNat_ite, ``toNat_app, ``toNat_ror, ``toNat_pair', ``toNat_up', ``BitVec.extractLsb'_toNat, ``BitVec.toInt_eq_toNat_cond] do t ← t.addConst n (prio := 2000)
   for n in #[``Size.bytes, ``Nat.mod_eq_of_lt] do
     if n == ``Size.bytes then t ← t.addDeclToUnfold n
   let ctx ← Simp.mkContext (config := { failIfUnchanged := false }) (simpTheorems := #[t]) (congrTheorems := ← getSimpCongrTheorems)
   let own ← ({} : Simp.Simprocs).add ``maskNat false
   let own ← own.add ``natApp false
+  let own ← own.add ``modFits true
   let own ← own.add ``litFirst true
   let own ← own.add ``litFirstNat true
   return (ctx, #[own, ← Simp.getSimprocs])
@@ -96,13 +150,66 @@ def mulFacts (p : Expr) : MetaM (List Expr) := do
     | _ => pure ()
   return out
 
+theorem xor_small {w k : Nat} {x y : BitVec w} (hx : x.toNat < 2 ^ k) (hy : y.toNat < 2 ^ k) : (x ^^^ y).toNat < 2 ^ k := by
+  rw [BitVec.toNat_xor]; exact Nat.xor_lt_two_pow hx hy
+theorem or_small {w k : Nat} {x y : BitVec w} (hx : x.toNat < 2 ^ k) (hy : y.toNat < 2 ^ k) : (x ||| y).toNat < 2 ^ k := by
+  rw [BitVec.toNat_or]; exact Nat.or_lt_two_pow hx hy
+
+/-- Operations on bits of two numbers that occur in `p`. -/
+def bitOps (p : Expr) : MetaM (Array (Name × Expr × Expr)) := do
+  let (c, procs) ← natSimp
+  let (r, _) ← simp p c procs
+  let mut out := #[]
+  let mut todo := #[r.expr]
+  let mut n := 0
+  while !todo.isEmpty && n < 3000 do
+    let e := todo.back!; todo := todo.pop; n := n + 1
+    if let .app .. := e then
+      match e.getAppFnArgs with
+      | (``BitVec.toNat, #[_, t]) =>
+        match t.getAppFnArgs with
+        | (``HXor.hXor, #[_, _, _, _, a, b]) => out := out.push (``xor_small, ← mkAppM ``BitVec.toNat #[a], ← mkAppM ``BitVec.toNat #[b])
+        | (``HOr.hOr, #[_, _, _, _, a, b]) => out := out.push (``or_small, ← mkAppM ``BitVec.toNat #[a], ← mkAppM ``BitVec.toNat #[b])
+        | _ => pure ()
+      | (``HXor.hXor, #[.const ``Nat _, _, _, _, a, b]) => out := out.push (``Nat.xor_lt_two_pow, a, b)
+      | (``HOr.hOr, #[.const ``Nat _, _, _, _, a, b]) => out := out.push (``Nat.or_lt_two_pow, a, b)
+      | _ => pure ()
+      todo := todo ++ e.getAppArgs
+  return out.reverse
+
 /-- Linear arithmetic with all facts of the context. Words are read as numbers. -/
 def omegaProve (p : Expr) : Y (Option Expr) := do
   modifyThe ES fun s => { s with omegas := s.omegas + 1 }
   let fs ← natFacts
   let fs := fs ++ (← mulFacts p)
   let t0 ← IO.monoMsNow
-  let r ← (core fs p : MetaM _)
+  let r ← (do
+    if let some r ← core fs p then return some r
+    let mut fs := fs
+    let ops ← bitOps p
+    let n0 := fs.length
+    -- a rotated word that is small is a multiple of a power of two
+    let mut rots : Array (Expr × Nat) := #[]
+    for e in p :: (← (← getLCtx).decls.toList.reduceOption.filterMapM fun d => do
+        if d.isImplementationDetail || !(← isProp d.type) then return none else return some (← instantiateMVars d.type)) do
+      if let some t := e.find? fun t => t.isAppOfArity ``BitVec.rotateRight 3 && !t.hasLooseBVars then
+        if let some r := t.appArg!.nat? then unless rots.contains (t.appFn!.appArg!, r) do rots := rots.push (t.appFn!.appArg!, r)
+    for (y, r) in rots do
+      if let some h ← core fs (← mkEq (← mkAppM ``HMod.hMod #[← mkAppM ``BitVec.toNat #[y], mkNatLit (2 ^ r)]) (mkNatLit 0)) then
+        let (c, procs) ← natSimp
+        let (q, _) ← simp (← inferType h) c procs
+        fs := (← match q.proof? with | some e => mkEqMP e h | none => pure h) :: fs
+    if fs.length == n0 && (ops.isEmpty || ops.size > 6) then return none
+    for (n, a, b) in ops do
+      for k in [1, 4, 8, 16, 24] do
+        let lt (x : Expr) : MetaM Expr := mkAppM ``LT.lt #[x, mkNatLit (2 ^ k)]
+        let some ha ← core fs (← lt a) | continue
+        let some hb ← core fs (← lt b) | continue
+        let pw ← mkAppM ``HPow.hPow #[mkNatLit 2, mkNatLit k]
+        let h ← mkAppM n #[← mkExpectedTypeHint ha (← mkAppM ``LT.lt #[a, pw]), ← mkExpectedTypeHint hb (← mkAppM ``LT.lt #[b, pw])]
+        fs := h :: fs
+        break
+    core fs p : MetaM _)
   let t1 ← IO.monoMsNow
   if t1 - t0 > 300 then if (← IO.getEnv "CMT").isSome then IO.eprintln s!"omega {t1 - t0} ms {← ppExpr p}"
   return r
@@ -611,15 +718,28 @@ where
   tableLoad (nm : List (Name × Expr)) (A pA : Expr) (sz : Size) (rt : Reg) : Y Expr := do
     let vs ← smallVars A
     let img := (← read).image
-    let (l, s) := (parseLin A).run {}
-    let p := polyOf l s.atoms.size
-    let k := p[0]!
-    let i := buildLin s.atoms (p.set! 0 0)
+    let (``HAdd.hAdd, #[_, _, _, _, i, kE]) := A.getAppFnArgs | want (.vars vs) m!"load from {A}"
+    let some k := wordLit? kE | want (.vars vs) m!"load from {A}"
     unless codeHas img (BitVec.ofNat 32 k) sz.bytes do want (.vars vs) m!"load from {A}"
     for v in vs do
       if (← omegaProve (← mkAppM ``LT.lt #[← mkAppM ``BitVec.toNat #[v], mkNatLit 40])).isSome then want (.vars #[v]) m!"table {A}"
-    let _ := (nm, pA, rt, i)
-    throwError "table load from {A}"
+    let bytesE := mkApp (mkConst ``Size.bytes) (toExpr sz)
+    let iN ← mkAppM ``BitVec.toNat #[i]
+    let hs ← if sz.bytes == 1 then mkAppM ``Nat.mod_one #[iN] else do
+      let some h ← omegaProve (← mkEq (← mkAppM ``HMod.hMod #[iN, mkNatLit sz.bytes]) (mkNatLit 0)) | throwError "table alignment {A}"
+      pure h
+    for n in [64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384] do
+      let some hi ← omegaProve (← mkAppM ``LT.lt #[iN, mkNatLit n]) | continue
+      unless (List.range n).all fun j => j % sz.bytes != 0 || codeHas img (BitVec.ofNat 32 (j + k)) sz.bytes do throwError "table load outside the image: {A}"
+      let hk ← withLocalDeclD `j (mkConst ``Nat) fun j => do
+        let at_ ← mkAppM ``HAdd.hAdd #[mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 32) j, kE]
+        let c1 ← mkEq (mkApp3 (mkConst ``codeHas) (← read).imgE at_ bytesE) (mkConst ``true)
+        let c2 ← mkEq (← mkAppM ``HMod.hMod #[← mkAppM ``BitVec.toNat #[at_], bytesE]) (mkNatLit 0)
+        let c0 ← mkEq (← mkAppM ``HMod.hMod #[j, bytesE]) (mkNatLit 0)
+        mkForallFVars #[j] (← mkArrow (← mkAppM ``LT.lt #[j, mkNatLit n]) (← mkArrow c0 (mkAnd c1 c2)))
+      return ← rule ``EX.ldrTab w (nm ++ [(`k, kE), (`i, i), (`n, mkNatLit n), (`hea, pA), (`hi, hi), (`hs, hs), (`hk, ← decideK hk),
+        (`hrt, ← decideK (← mkAppM ``Ne #[toExpr rt, toExpr (15 : Reg)]))])
+    want (.vars vs) m!"table load from {A}"
   codeLoad (nm : List (Name × Expr)) (A pA : Expr) (sz : Size) (rt : Reg) : Y Expr := do
     let some a := wordLit? A | tableLoad nm A pA sz rt
     let img := (← read).image
@@ -633,9 +753,6 @@ where
       (`ha, ← ty (← mkEq (← mkAppM ``Nat.beq #[← mkAppM ``HMod.hMod #[← mkAppM ``BitVec.toNat #[A], bytesE], mkNatLit 0]) (mkConst ``true)) boolRfl),
       (`hv, ← ty (← mkEq (mkApp3 (mkConst ``Mem.read) (mkApp (mkConst ``Image.rom) imgE) (toExpr sz) A) v) (← mkEqRefl v)),
       (`hrt, ← decideK (← mkAppM ``Ne #[toExpr rt, toExpr (15 : Reg)]))])
-
-/-- Load from a table: a split if the index is small, otherwise a value that depends on it. -/
-def tableDummy : Unit := ()
 
 /-- Whether the instruction only writes one register and flags. -/
 def pureDest : Instr → Option Reg
