@@ -42,3 +42,4 @@ echo_() { # profile, namespace, theorem
   echo "PD1 on $1 proved for $sha"
 }
 echo_ v7m V7m
+echo_ v6m V6m

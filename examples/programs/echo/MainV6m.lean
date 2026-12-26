@@ -82,7 +82,7 @@ theorem words : ∀ (ws : List (List Byte)) (w : List Byte) (p q : Nat) (o : Lis
     · simpa [tails] using u5
 
 /-- What `main` changes: the name for error messages, the flag of `putword`, output and stack. -/
-def mainRange : List (Nat × Nat) := (0x20000028, 0x2000002D) :: touched 0x2000FF00 0x2000FFF8
+def mainRange : List (Nat × Nat) := (0x20000028, 0x2000002D) :: touched 0x2000FF00 0x2000FFF0
 
 omit h in
 theorem toMain {m m' : Mem} (hf : Frame (wordRange 0x2000FFD8) m m') : Frame mainRange m m' := by
@@ -177,7 +177,7 @@ theorem main_ {name : List Byte} {args : List (List Byte)} (hl : Link l) (hpc : 
   have start : ∀ v, s.mem.read .w 0x20000034#32 = v → Reach (cfg flash) s fun u => u.pc = 0x00000056#32 ∧ u.it = 0 ∧
       u.r 0 = v ∧ u.r 5 = 0x20000030#32 ∧ u.r 6 = 4#32 ∧ u.r 13 = 0x2000FFD8#32 ∧
       (∀ j : Reg, 8 ≤ j.val → j.val ≤ 11 → u.r j = s.r j) ∧ Saved l s u.mem ∧
-      Frame [(0x20000028, 0x2000002C), (0x2000FF00, 0x2000FFF8)] s.mem u.mem := by
+      Frame [(0x20000028, 0x2000002C), (0x2000FF00, 0x2000FFF0)] s.mem u.mem := by
     intro v hv
     hstep (i040 h) [hpc, h13]
     hstep (i042 h) []
@@ -196,9 +196,9 @@ theorem main_ {name : List Byte} {args : List (List Byte)} (hl : Link l) (hpc : 
         rcases j with ⟨j, hj⟩; simp only [Fin.ext_iff] at *; omega
       rcases this with rfl | rfl | rfl | rfl <;> simp
     all_goals simp (disch := decide) [read_write_disj, Size.trunc, h14]
-  have hc : Clear [(0x20000028, 0x2000002C), (0x2000FF00, 0x2000FFF8)] := by simp [Clear]
+  have hc : Clear [(0x20000028, 0x2000002C), (0x2000FF00, 0x2000FFF0)] := by simp [Clear]
   have hc2 : Clear [(0x2000FF00, 0x2000FFDC)] := by simp [Clear]
-  have hm : ∀ {m m' : Mem}, Frame [(0x20000028, 0x2000002C), (0x2000FF00, 0x2000FFF8)] m m' → Frame mainRange m m' :=
+  have hm : ∀ {m m' : Mem}, Frame [(0x20000028, 0x2000002C), (0x2000FF00, 0x2000FFF0)] m m' → Frame mainRange m m' :=
     fun hf => hf.mono fun a ha => by
       simp only [mainRange, touched, In] at ha ⊢
       rcases ha with x | x | x
