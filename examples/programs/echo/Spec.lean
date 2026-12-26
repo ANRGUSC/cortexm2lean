@@ -147,6 +147,63 @@ theorem Out.frame (h : Out m o) (hf : Frame R m m') (ho : o.length ≤ 4096)
     have := hR r hr; omega
   · have := hR r hr; omega
 
+/-- The null-terminated array of pointers at `q`, to these strings in the host's input. -/
+def Args (m : Mem) : Nat → List (List Byte) → Prop
+  | q, [] => m.read .w (BitVec.ofNat 32 q) = 0#32
+  | q, w :: ws => (∃ p, m.read .w (BitVec.ofNat 32 q) = BitVec.ofNat 32 p ∧ 0x20020008 ≤ p ∧
+      p + w.length < 0x20021000 ∧ Str m p w) ∧ Args m (q + 4) ws
+
+/-- Ranges that miss the pointer array and the host's input. -/
+def Clear (R : List (Nat × Nat)) : Prop :=
+  ∀ r ∈ R, (r.2 ≤ 0x20000030 ∨ 0x20000054 ≤ r.1) ∧ (r.2 ≤ 0x20020000 ∨ 0x20021000 ≤ r.1)
+
+theorem read_word_ad (hf : Frame R m m') {q : Nat} (hq : q + 4 ≤ 2 ^ 32)
+    (hR : ∀ r ∈ R, r.2 ≤ q ∨ q + 4 ≤ r.1) :
+    m'.read .w (BitVec.ofNat 32 q) = m.read .w (BitVec.ofNat 32 q) := by
+  apply hf.read
+  intro i hi
+  simp only [Size.bytes] at hi
+  rw [ad_add, in_ad (by omega)]
+  rintro ⟨r, hr, hx⟩
+  have := hR r hr; omega
+
+theorem Args.frame {ws : List (List Byte)} (hf : Frame R m m') (hR : Clear R) : ∀ {q : Nat}, Args m q ws → 0x20000030 ≤ q →
+    q + 4 * ws.length + 4 ≤ 0x20000054 → Args m' q ws := by
+  induction ws with
+  | nil =>
+    intro q h h1 h2
+    simp only [List.length_nil] at h2
+    simp only [Args] at h ⊢
+    rw [read_word_ad hf (by omega) fun r hr => by have := (hR r hr).1; omega]; exact h
+  | cons w ws ih =>
+    intro q h h1 h2
+    simp only [List.length_cons] at h2
+    obtain ⟨⟨p, h3, h4, h5, h6⟩, h7⟩ := h
+    refine ⟨⟨p, ?_, h4, h5, h6.frame hf (by omega) fun i hi r hr => by have := (hR r hr).2; omega⟩,
+      ih h7 (by omega) (by omega)⟩
+    rw [read_word_ad hf (by omega) fun r hr => by have := (hR r hr).1; omega]; exact h3
+
+/-- Every word after a space. -/
+def tails : List (List Byte) → List Byte
+  | [] => []
+  | w :: ws => 32 :: w ++ tails ws
+
+/-- The words with single spaces between them. -/
+def join : List (List Byte) → List Byte
+  | [] => []
+  | w :: ws => w ++ tails ws
+
+/-- What `echo` prints for these arguments: they are joined by spaces, and a newline follows unless
+the first one is `-n`, which is not printed. -/
+def echo : List (List Byte) → List Byte
+  | [] => [10]
+  | a :: as => if a = [45, 110] then join as else join (a :: as) ++ [10]
+
+/-- Room for the words and one byte after each. -/
+def total : List (List Byte) → Nat
+  | [] => 0
+  | w :: ws => w.length + 1 + total ws
+
 /-- A length below 4096, as the code tests it. -/
 theorem len_shift {n : Nat} (h : n < 4096) : BitVec.ofNat 32 n >>> 12 = 0#32 := by
   apply BitVec.eq_of_toNat_eq

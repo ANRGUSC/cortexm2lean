@@ -644,5 +644,111 @@ theorem strcmp_n (hl : Link l) (hpc : s.pc = 0x00000570#32) (hit : s.it = 0)
         · intro e; exact absurd (sub_eq e) hne
         · intro e; injection e with e; exact absurd e ha
 
+theorem fflush (hl : Link l) (hpc : s.pc = 0x000002ee#32) (hit : s.it = 0) (h14 : s.r 14 = l) :
+    Reach (cfg flash) s fun t => Returned l s t ∧ t.r 0 = 0#32 ∧ t.mem = s.mem := by
+  hstep (i2ee h) [hpc]
+  hstep (i2f0 h) [h14, hl.bx]
+  exact .done ⟨⟨rfl, hit, by simp, by keeps fun _ _ _ => rfl⟩, by simp, rfl⟩
+
+theorem ferror (hl : Link l) (hpc : s.pc = 0x000002f2#32) (hit : s.it = 0) (h14 : s.r 14 = l) :
+    Reach (cfg flash) s fun t => Returned l s t ∧ t.r 0 = 0#32 ∧ t.mem = s.mem := by
+  hstep (i2f2 h) [hpc]
+  hstep (i2f4 h) [h14, hl.bx]
+  exact .done ⟨⟨rfl, hit, by simp, by keeps fun _ _ _ => rfl⟩, by simp, rfl⟩
+
+theorem fclose (hl : Link l) (hpc : s.pc = 0x000002ea#32) (hit : s.it = 0) (h14 : s.r 14 = l) :
+    Reach (cfg flash) s fun t => Returned l s t ∧ t.r 0 = 0#32 ∧ t.mem = s.mem := by
+  hstep (i2ea h) [hpc]
+  hstep (i2ec h) [h14, hl.bx]
+  exact .done ⟨⟨rfl, hit, by simp, by keeps fun _ _ _ => rfl⟩, by simp, rfl⟩
+
+/-- `fshut` finds no error and returns 0. -/
+theorem fshut (hl : Link l) (hpc : s.pc = 0x00000180#32) (hit : s.it = 0) (h13 : s.r 13 = 0x2000FFF8#32)
+    (h14 : s.r 14 = l) :
+    Reach (cfg flash) s fun t => Returned l s t ∧ t.r 0 = 0#32 ∧ Frame [(0x2000FF00, 0x2000FFF8)] s.mem t.mem := by
+  hstep (i180 h) [hpc, h13]
+  hstep (i182 h) []
+  hstep (i184 h) []
+  hstep (i186 h) []
+  hstep (i188 h) []
+  refine Reach.seq (fflush h (l := 0x18d#32) (by decide) rfl hit (by simp)) ?_
+  rintro t ⟨⟨t1, t2, t3, t4⟩, t5, t6⟩
+  obtain ⟨k4, k5, k6, k7, k8, k9, k10, k11⟩ := each t4
+  simp at t1 t3 k4 k5 k6 k7 k8 k9 k10 k11
+  hstep (i18c h) [t1]
+  hstep (i18e h) []
+  refine Reach.seq (ferror h (l := 0x193#32) (by decide) rfl t2 (by simp)) ?_
+  rintro u ⟨⟨u1, u2, u3, u4⟩, u5, u6⟩
+  obtain ⟨j4, j5, j6, j7, j8, j9, j10, j11⟩ := each u4
+  simp [k4, k5, k6, k7, k8, k9, k10, k11, t3] at u1 u3 j4 j5 j6 j7 j8 j9 j10 j11
+  hstep (i192 h) [u1, u5]
+  hstep (i1aa h) []
+  hstep (i1ac h) []
+  refine Reach.seq (fclose h (l := 0x1b1#32) (by decide) rfl u2 (by simp)) ?_
+  rintro v ⟨⟨v1, v2, v3, v4⟩, v5, v6⟩
+  obtain ⟨m4, m5, m6, m7, m8, m9, m10, m11⟩ := each v4
+  simp [j4, j5, j6, j7, j8, j9, j10, j11, u3] at v1 v3 m4 m5 m6 m7 m8 m9 m10 m11
+  have hm : v.mem = t.mem := v6.trans u6
+  rw [t6] at hm
+  hstep (i1b0 h) [v1, v5]
+  hstep (i1c4 h) []
+  hstep (i1c6 h) [v3, hm, h14, hl.bx]
+  refine .done ⟨⟨rfl, v2, by simp [h13], ?_⟩, by simp, by frames⟩
+  exact keep_of (by simp) (by simp) (by simp [m6]) (by simp) (by simp [m8]) (by simp [m9])
+    (by simp [m10]) (by simp [m11])
+
+/-! ### `main` -/
+
+/-- The loop over the words. `w` is the word that R1 points to, `ws` are the ones after it. -/
+theorem words : ∀ (ws : List (List Byte)) (w : List Byte) (p q : Nat) (o : List Byte) (first : Bool) (s : State),
+    s.pc = 0x00000094#32 → s.it = 0 → s.r 1 = BitVec.ofNat 32 p → s.r 5 = 0x20000000#32 →
+    s.r 6 = BitVec.ofNat 32 q → s.r 13 = 0x2000FFE0#32 → 0x20020008 ≤ p → p + w.length < 0x20021000 →
+    Str s.mem p w → Args s.mem q ws → 0x20000030 ≤ q → q + 4 * ws.length + 4 ≤ 0x20000054 → q % 4 = 0 →
+    s.mem.read .b 0x2000002C#32 = (if first then 0#32 else 1#32) → o.length + w.length + 1 + total ws ≤ 4096 →
+    Stdout s.mem → Out s.mem o →
+    Reach (cfg flash) s fun t => t.pc = 0x000000a2#32 ∧ t.it = 0 ∧ t.r 13 = 0x2000FFE0#32 ∧
+      (∀ j : Reg, 8 ≤ j.val → j.val ≤ 11 → t.r j = s.r j) ∧
+      Out t.mem (o ++ (if first then [] else [32#8]) ++ w ++ tails ws) ∧
+      Frame (wordRange 0x2000FFE0) s.mem t.mem := by
+  intro ws
+  induction ws with
+  | nil =>
+    intro w p q o first s hpc hit h1 h5 h6 h13 hp hp' hw hargs hq hq' hq4 hfl ho hs hout
+    sorry
+  | cons w' ws ih =>
+    intro w p q o first s hpc hit h1 h5 h6 h13 hp hp' hw hargs hq hq' hq4 hfl ho hs hout
+    obtain ⟨⟨p', a1, a2, a3, a4⟩, a5⟩ := hargs
+    simp only [total] at ho
+    simp only [List.length_cons] at hq'
+    hstep (i094 h) [hpc, h5]
+    hstep (i096 h) []
+    refine Reach.seq (putword h (l := 0x9b#32) (p := p) (bs := w) (o := o) (first := first) (by decide) rfl hit
+      (by simp) (by simp [h1]) (by simp [h13]) (by simp) hp hp' hw hfl (by omega) hs hout) ?_
+    rintro t ⟨⟨t1, t2, t3, t4⟩, t5, t6, t7⟩
+    have hc : Clear (wordRange 0x2000FFE0) := by simp [Clear, wordRange, touched, outRange]
+    have hld := ldw (p := .v7m) (flash := flash) (a := q) (by omega) (by omega) hq4
+    have hrd := read_word_ad (q := q) t7 (by omega) fun r hr => by have := (hc r hr).1; omega
+    have hnz := ad_ne_zero (n := p') (by omega) (by omega)
+    obtain ⟨k4, k5, k6, k7, k8, k9, k10, k11⟩ := each t4
+    simp [h5, h6, h13] at t1 t3 k4 k5 k6 k7 k8 k9 k10 k11
+    hstep (i09a h) [t1, k6, hld, hrd, a1, ad_add]
+    hstep (i09e h) []
+    hstep (i0a0 h) [Cond.holds, subFlags, hnz]
+    refine Reach.seq (ih w' p' (q + 4) _ false _ rfl t2 (by simp) (by simp [k5]) (by simp) (by simp [t3]) a2 a3
+      (a4.frame t7 (by omega) fun i hi r hr => by have := (hc r hr).2; omega)
+      (a5.frame t7 hc (by omega) (by omega)) (by omega) (by omega) (by omega) t6 ?_ ((t7.word (by decide)).trans hs) t5) ?_
+    · cases first <;> simp <;> omega
+    rintro u ⟨u1, u2, u3, u4, u5, u6⟩
+    refine .done ⟨u1, u2, u3, ?_, ?_, t7.trans u6⟩
+    · intro j a b
+      rw [u4 j a b]
+      have h1 : j ≠ 1 := by rintro rfl; exact absurd a (by decide)
+      have h0 : j ≠ 0 := by rintro rfl; exact absurd a (by decide)
+      have h6 : j ≠ 6 := by rintro rfl; exact absurd a (by decide)
+      have h14 : j ≠ 14 := by rintro rfl; exact absurd b (by decide)
+      have := t4 j (by omega) b
+      simpa [h0, h1, h6, h14] using this
+    · simpa [tails] using u5
+
 end
 end EchoV7m
