@@ -110,12 +110,13 @@ def natSimp : MetaM (Simp.Context × Simp.SimprocsArray) := do
   -- quotients of signed words stay whole, see `quotFacts`
   for n in #[``BitVec.toNat_sdiv, ``BitVec.toNat_srem] do t := t.eraseCore (.decl n)
   for n in #[``BitVec.slt, ``BitVec.sle] do t ← t.addDeclToUnfold n
-  for n in #[``List.length_map, ``List.length_range, ``List.length_reverse, ``List.length_take, ``List.length_drop, ``bytes_length', ``flat_len, ``List.length_append, ``List.length_replicate, ``List.length_cons, ``List.length_nil, ``toNat_add_flip, ``toNat_ofBool_decide, ``toNat_decide', ``List.getD_cons_zero, ``List.getD_cons_succ, ``true_or, ``or_true, ``true_and, ``and_true, ``false_or, ``or_false, ``not_true_eq_false, ``not_false_eq_true, ``decide_eq_true_eq, ``decide_eq_false_iff_not, ``toNat_ite, ``toNat_app, ``toNat_ror, ``toNat_pair', ``toNat_up', ``BitVec.extractLsb'_toNat, ``BitVec.toInt_eq_toNat_cond, ``Int.bmod_def] do t ← t.addConst n (prio := 2000)
+  for n in #[``List.length_map, ``List.length_range, ``List.length_reverse, ``List.length_take, ``List.length_drop, ``bytes_length', ``flat_len, ``pair_or, ``List.length_append, ``List.length_replicate, ``List.length_cons, ``List.length_nil, ``toNat_add_flip, ``toNat_ofBool_decide, ``toNat_decide', ``List.getD_cons_zero, ``List.getD_cons_succ, ``true_or, ``or_true, ``true_and, ``and_true, ``false_or, ``or_false, ``not_true_eq_false, ``not_false_eq_true, ``decide_eq_true_eq, ``decide_eq_false_iff_not, ``toNat_ite, ``toNat_app, ``toNat_ror, ``toNat_pair', ``toNat_up', ``BitVec.extractLsb'_toNat, ``BitVec.toInt_eq_toNat_cond, ``Int.bmod_def] do t ← t.addConst n (prio := 2000)
   for n in #[``Size.bytes, ``Nat.mod_eq_of_lt] do
     if n == ``Size.bytes then t ← t.addDeclToUnfold n
   let ctx ← Simp.mkContext (config := { failIfUnchanged := false }) (simpTheorems := #[t]) (congrTheorems := ← getSimpCongrTheorems)
   let own ← ({} : Simp.Simprocs).add ``maskNat false
   let own ← own.add ``natApp false
+  let own ← own.add ``maskLit true
   let own ← own.add ``modFits true
   let own ← own.add ``litFirst true
   let own ← own.add ``litFirstNat true
@@ -175,6 +176,13 @@ theorem xor_parity {w : Nat} (x y : BitVec w) : (x ^^^ y).toNat % 2 = (x.toNat +
   rw [BitVec.toNat_xor]; exact xor_parity_nat ..
 theorem or_small {w k : Nat} {x y : BitVec w} (hx : x.toNat < 2 ^ k) (hy : y.toNat < 2 ^ k) : (x ||| y).toNat < 2 ^ k := by
   rw [BitVec.toNat_or]; exact Nat.or_lt_two_pow hx hy
+
+theorem or_add {w k : Nat} {x y : BitVec w} (hx : x.toNat % 2 ^ k = 0) (hy : y.toNat < 2 ^ k) : (x ||| y).toNat = x.toNat + y.toNat := by
+  have h := Nat.div_add_mod x.toNat (2 ^ k)
+  rw [hx, Nat.add_zero, Nat.mul_comm, ← Nat.shiftLeft_eq] at h
+  rw [BitVec.toNat_or, ← h, ← Nat.shiftLeft_add_eq_or_of_lt hy]
+theorem or_add' {w k : Nat} {x y : BitVec w} (hx : x.toNat < 2 ^ k) (hy : y.toNat % 2 ^ k = 0) : (x ||| y).toNat = x.toNat + y.toNat := by
+  rw [BitVec.or_comm, or_add hy hx, Nat.add_comm]
 
 /-- Operations on bits of two numbers that occur in `ps`, which are read as numbers already. -/
 def bitOps (ps : List Expr) : MetaM (Array (Name × Expr × Expr)) := do
@@ -348,7 +356,26 @@ def omegaProve (p : Expr) : Y (Option Expr) := do
       if let some l := l? then
         let (q, _) ← simp (← inferType l) c procs
         fs := (← match q.proof? with | some e => mkEqMP e l | none => pure l) :: fs
+    -- two fields that do not overlap
+    let mut fields := false
+    for (n, a, b) in ops do
+      if n == ``or_small && ops.size ≤ 6 then
+        for k in [8, 16, 24] do
+          let pw ← mkAppM ``HPow.hPow #[mkNatLit 2, mkNatLit k]
+          let low (x : Expr) : MetaM (Expr × Expr) := return (← mkAppM ``LT.lt #[x, mkNatLit (2 ^ k)], ← mkAppM ``LT.lt #[x, pw])
+          let high (x : Expr) : MetaM (Expr × Expr) := return (← mkEq (← mkAppM ``HMod.hMod #[x, mkNatLit (2 ^ k)]) (mkNatLit 0), ← mkEq (← mkAppM ``HMod.hMod #[x, pw]) (mkNatLit 0))
+          let try' (f : Name) (p q : Expr × Expr) : MetaM (Option Expr) := do
+            let some h1 ← core fs p.1 | return none
+            let some h2 ← core fs q.1 | return none
+            let h ← mkAppM f #[mkExpectedPropHint h1 p.2, mkExpectedPropHint h2 q.2]
+            let (q, _) ← simp (← inferType h) c procs
+            return some (← match q.proof? with | some e => mkEqMP e h | none => pure h)
+          let h? ← match ← try' ``or_add (← high a) (← low b) with
+            | some h => pure (some h)
+            | none => try' ``or_add' (← low a) (← high b)
+          if let some h := h? then fs := h :: fs; fields := true; break
     if let some r ← core fs p then return some r
+    if fields then if let some r ← normal fs p then return some r
     -- a rotated word that is small is a multiple of a power of two
     let mut rots : Array (Expr × Nat) := #[]
     let raw := p :: (← (← getLCtx).decls.toList.reduceOption.filterMapM fun d => do

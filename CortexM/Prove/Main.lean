@@ -77,7 +77,7 @@ unsafe def mkCx (imgE : Expr) : MetaM Cx := do
     if d.userName == `halign then
       sctx := sctx.setSimpTheorems (sctx.simpTheorems.push (← ({} : SimpTheorems).add (.fvar d.fvarId) #[] d.toExpr))
   let mut own : Simp.Simprocs := {}
-  for n in #[``linAdd, ``linSub, ``linNeg, ``litFirst, ``msbLit, ``extApp, ``setApp, ``shrApp] do own ← own.add n true
+  for n in #[``linAdd, ``linSub, ``linNeg, ``litFirst, ``msbLit, ``extApp, ``setApp, ``shrApp, ``maskLit] do own ← own.add n true
   return { image, imgE, sctx, procs := #[procs, own] }
 
 /-- Names of the definitions that a contract is made of. -/
@@ -937,7 +937,7 @@ where
         g1.assign (← mkEqTrans h m)
         return m.mvarId!
       let g1 ← rwSplice g1
-      let gs ← script g1 (← `(tactic| (try simp [getD_flat, getD_append, getD_slice, getD_take, getD_drop, getD_bytes, getD_replicate, cm_val, bytes, extApp, setApp, shrApp, List.getD_cons_zero, List.getD_cons_succ, -List.getD_eq_getElem?_getD])))
+      let gs ← script g1 (← `(tactic| ((try simp only [getD_flat, flat_len]); try simp [getD_append, getD_slice, getD_take, getD_drop, getD_bytes, getD_replicate, cm_val, bytes, extApp, setApp, shrApp, List.getD_cons_zero, List.getD_cons_succ, -List.getD_eq_getElem?_getD])))
       for g in gs do solveValue g depth
       gr := s2.mvarId
       away := away.insert o s2.fvarId

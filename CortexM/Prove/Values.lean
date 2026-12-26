@@ -594,6 +594,16 @@ simproc_decl msbLit (BitVec.msb _) := fun e => do
   let r : Bool := v.toNat ≥ 2 ^ (n - 1) && n > 0
   return .done { expr := toExpr r, proof? := mkApp2 (mkConst ``Eq.refl [1]) (mkConst ``Bool) (toExpr r) }
 
+/-- The mask of a bit field with literal bounds. -/
+simproc_decl maskLit (fieldMask _ _) := fun e => do
+  if e.hasFVar || e.hasMVar then return .continue
+  match Kernel.whnf (← getEnv) {} (mkApp2 (mkConst ``BitVec.toNat) (mkNatLit 32) e) with
+  | .ok r =>
+    let some n := r.rawNatLit? <|> r.nat? | return .continue
+    let v := wordLit n
+    return .done { expr := v, proof? := some (← mkExpectedTypeHint (← mkEqRefl v) (← mkEq e v)) }
+  | .error _ => return .continue
+
 /-- `x &&& mask` as a number, for a mask that is one run of ones. -/
 simproc_decl maskNat (BitVec.toNat (_ &&& _)) := fun e => do
   let_expr BitVec.toNat wE a := e | return .continue
@@ -673,4 +683,6 @@ theorem udiv_mul_eq (x y : Word) : (x / y * y).toNat = (x - x % y).toNat := by
     rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
     have h2 : x.clz.toNat < 32 := by have := BitVec.lt_def.1 h1; simpa using this
     simp; omega
+theorem pair_or (hi lo : Word) : hi.toNat <<< 32 ||| lo.toNat = hi.toNat * 4294967296 + lo.toNat := by
+  rw [← Nat.shiftLeft_add_eq_or_of_lt lo.isLt, Nat.shiftLeft_eq]
 end CortexM.Prove
