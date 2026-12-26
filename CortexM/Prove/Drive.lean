@@ -32,8 +32,11 @@ def smallVars (e : Expr) : MetaM (Array Expr) := do
   let fs := (collectFVars {} e).fvarIds.map mkFVar
   fs.filterM fun x => do return (← whnfR (← inferType x)).isAppOf ``BitVec
 
-/-- New goals of the current step. -/
+/-- The literal of a sum comes first: the kernel unfolds `x + literal` one successor at a time. -/
+theorem toNat_add_flip {w : Nat} (x y : BitVec w) : (x + y).toNat = (y.toNat + x.toNat) % 2 ^ w := by
+  rw [BitVec.toNat_add, Nat.add_comm]
 
+/-- New goals of the current step. -/
 abbrev Y := StateRefT (Array MVarId) X
 
 def natSimp : MetaM (Simp.Context × Simp.SimprocsArray) := do
@@ -41,7 +44,7 @@ def natSimp : MetaM (Simp.Context × Simp.SimprocsArray) := do
   let mut t ← ext.getTheorems
   t ← t.addConst ``BitVec.msb_eq_decide
   for n in #[``BitVec.slt, ``BitVec.sle] do t ← t.addDeclToUnfold n
-  for n in #[``toNat_ite, ``toNat_app, ``toNat_ror, ``toNat_pair', ``toNat_up', ``BitVec.extractLsb'_toNat, ``BitVec.toInt_eq_toNat_cond] do t ← t.addConst n (prio := 2000)
+  for n in #[``toNat_add_flip, ``toNat_ite, ``toNat_app, ``toNat_ror, ``toNat_pair', ``toNat_up', ``BitVec.extractLsb'_toNat, ``BitVec.toInt_eq_toNat_cond] do t ← t.addConst n (prio := 2000)
   for n in #[``Size.bytes, ``Nat.mod_eq_of_lt] do
     if n == ``Size.bytes then t ← t.addDeclToUnfold n
   let ctx ← Simp.mkContext (config := { failIfUnchanged := false }) (simpTheorems := #[t]) (congrTheorems := ← getSimpCongrTheorems)

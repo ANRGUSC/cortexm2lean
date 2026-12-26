@@ -523,20 +523,6 @@ partial def solveValue (g : MVarId) (depth : Nat := 0) : X Unit := do
     if let some h := r then
       if p == ty then g.assign h else g.assign (← mkAppM ``BitVec.eq_of_toNat_eq #[h])
       return
-    -- a condition inside
-    if depth < 9 then
-      if let some c := findIte ty then
-        if !c.hasLooseBVars then
-          let (s1, s2) ← g.byCases c `h
-          for s in #[s1, s2] do
-            let hS ← s.mvarId.withContext <| pure (mkFVar s.fvarId)
-            let r ← s.mvarId.withContext do
-              let ts ← ({} : SimpTheorems).add (.fvar s.fvarId) #[] hS
-              let cx ← read
-              let (g?, _) ← simpTarget s.mvarId (cx.sctx.setSimpTheorems (cx.sctx.simpTheorems.push ts)) cx.procs
-              return g?
-            if let some g := r then solveValue g (depth + 1)
-          return
     -- enumeration
     let xs ← smallVars ty
     let ws ← xs.mapM fun x => do return ((← whnfR (← inferType x)).getAppArgs[0]!.nat?).getD 1000
@@ -559,6 +545,20 @@ partial def solveValue (g : MVarId) (depth : Nat := 0) : X Unit := do
           return true
         catch _ => saved.restore; return false : MetaM Bool)
       if ok then return
+    -- a condition inside
+    if depth < 9 then
+      if let some c := findIte ty then
+        if !c.hasLooseBVars then
+          let (s1, s2) ← g.byCases c `h
+          for s in #[s1, s2] do
+            let hS ← s.mvarId.withContext <| pure (mkFVar s.fvarId)
+            let r ← s.mvarId.withContext do
+              let ts ← ({} : SimpTheorems).add (.fvar s.fvarId) #[] hS
+              let cx ← read
+              let (g?, _) ← simpTarget s.mvarId (cx.sctx.setSimpTheorems (cx.sctx.simpTheorems.push ts)) cx.procs
+              return g?
+            if let some g := r then solveValue g (depth + 1)
+          return
     if depth < 3 then
       if let some gs ← splitFor g (.vars xs) then
         for g in gs do solveValue (← clean g) (depth + 1)

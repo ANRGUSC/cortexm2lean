@@ -4,7 +4,7 @@
     CC2LEAN_COHORT=... CORTEXM_WORK=<folder of a finished bench/run.py> python3 bench/prove.py [ID ...]
 
 Needs the images and contracts that bench/run.py compiled. Two functions run at a time, each with 2 cores, 6 GB and 5 minutes."""
-import collections, concurrent.futures as cf, json, pathlib, sys
+import collections, concurrent.futures as cf, json, os, pathlib, sys
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / 'tools/cohort')]
 from tools.prove.core import AXIOMS, LIMIT_MB, LIMIT_S, CORES, prove  # noqa: E402
@@ -12,13 +12,14 @@ from common import BENCH, PROFILES, functions, sha, work  # noqa: E402
 
 GEN = work() / 'lean'
 EVID = ROOT / 'evidence/proofs-dev.json'
+SECONDS = min(LIMIT_S, int(os.environ.get('PROVE_SECONDS', LIMIT_S)))  # a quick run may use less than the limit, never more
 
 
 def one(job):
     profile, fid = job
     mod = f'Cohort.{profile.capitalize()}.{fid}'
     row, out, f = prove(work() / 'proofs', mod, None, f'Cohort.Contracts.{profile}_{fid}', f'{fid}.contract',
-                        [ROOT / '.lake/build/lib/lean', GEN])
+                        [os.environ.get('PROVE_LIB', ROOT / '.lake/build/lib/lean'), GEN], SECONDS)
     f.with_suffix('.out').write_text(out)
     return profile, fid, row
 
@@ -40,7 +41,7 @@ def main():
                     'causes': dict(collections.Counter(r['cause'] for r in rs.values() if 'cause' in r).most_common())}
         print(p, json.dumps(total[p]))
     EVID.write_text(json.dumps({'cohort': 'cc2lean-shared-v1', 'side': 'dev', 'manifest_sha256': sha(BENCH / 'manifest.json'),
-        'limits': {'seconds': LIMIT_S, 'memory_mb': LIMIT_MB, 'cores': CORES, 'parallel': 2}, 'axioms_allowed': sorted(AXIOMS),
+        'limits': {'seconds': SECONDS, 'memory_mb': LIMIT_MB, 'cores': CORES, 'parallel': 2}, 'axioms_allowed': sorted(AXIOMS),
         'totals': total, 'functions': res}, indent=1, sort_keys=True) + '\n')
 
 
