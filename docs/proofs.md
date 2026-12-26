@@ -41,7 +41,6 @@ the tool reports the cause.
 profiles. Labels are `unconditional` (proved), `contradicted` (the negation is proved: the code disagrees with its documentation)
 and `inconclusive`. Reproduce with `bench/prove.py` after `bench/run.py`. Each row has the time limit it was measured with (`limit_s`):
 rows with a result were measured with 300 s, most open ones with 60 s on an earlier version, so an open row can still close.
-Three refutations with a given input need more than 6 GB in the kernel and are stopped by the system, so they count as open here.
 
 Four functions have an input written by hand on which the code should fail (`CC2LEAN_COUNTEREXAMPLES` names the file, which
 like the contracts is not in this repository). The kernel accepts the proof for one of them, D13, on both profiles. For D12, D14 and
