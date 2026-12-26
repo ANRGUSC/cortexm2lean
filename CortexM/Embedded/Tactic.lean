@@ -47,16 +47,26 @@ macro "ssimp" "[" ls:Lean.Parser.Tactic.simpLemma,* "]" : tactic => `(tactic|
     read_write_disj, Size.trunc, Instr.itOk, Instr.noFlags, Instr.isBkpt, itAdvance, condOf,
     List.append_assoc, $ls,*])
 
-macro "istep" i:term:max "[" ls:Lean.Parser.Tactic.simpLemma,* "]" : tactic => `(tactic|
-  (refine Within.next (by first | trivial | assumption | simp [$ls,*]) ?_
-   rw [step_at $i (by first | rfl | assumption) (by first | rfl | assumption)]
+/-- One instruction outside IT blocks, in a goal `(step cfg s).andThen Q`. -/
+macro "xstep" i:term:max "[" ls:Lean.Parser.Tactic.simpLemma,* "]" : tactic => `(tactic|
+  (rw [step_at $i (by first | rfl | assumption) (by first | rfl | assumption)]
    ssimp [$ls,*]))
 
-/-- The same for an instruction inside an IT block. -/
-macro "itstep" i:term:max "[" ls:Lean.Parser.Tactic.simpLemma,* "]" : tactic => `(tactic|
-  (refine Within.next (by first | trivial | assumption | simp [$ls,*]) ?_
-   rw [step_eq_issue (by first | exact $i | (simp only [*]; exact $i))]
+/-- One instruction inside an IT block. The facts have to give ITSTATE and the flags if the state
+does not show them. -/
+macro "xitstep" i:term:max "[" ls:Lean.Parser.Tactic.simpLemma,* "]" : tactic => `(tactic|
+  (first
+    | rw [step_eq_issue $i]
+    | rw [step_eq_issue (by simp only [$ls,*]; exact $i)]
    simp only [issue, execIt]
    ssimp [$ls,*]))
+
+macro "istep" i:term:max "[" ls:Lean.Parser.Tactic.simpLemma,* "]" : tactic => `(tactic|
+  (refine Within.next (by first | trivial | assumption | simp [$ls,*]) ?_
+   xstep $i [$ls,*]))
+
+macro "itstep" i:term:max "[" ls:Lean.Parser.Tactic.simpLemma,* "]" : tactic => `(tactic|
+  (refine Within.next (by first | trivial | assumption | simp [$ls,*]) ?_
+   xitstep $i [$ls,*]))
 
 end CortexM.Machine

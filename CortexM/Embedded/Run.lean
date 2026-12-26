@@ -88,6 +88,11 @@ def Result.andThen : Result → (State → Prop) → Prop
 
 @[simp] theorem andThen_next (t : State) (k : State → Prop) : (Result.next t).andThen k = k t := rfl
 
+theorem Result.of_andThen {r : Result} {k : State → Prop} (h : r.andThen k) : ∃ t, r = .next t ∧ k t := by
+  cases r with
+  | next t => exact ⟨t, rfl, h⟩
+  | _ => exact h.elim
+
 /-- Symbolic execution of one instruction. -/
 theorem Within.next (hp : P s) (h : (step cfg s).andThen fun t => Within cfg P N t Q) :
     Within cfg P (N + 1) s Q := by
@@ -301,6 +306,19 @@ theorem step_trace (h : step cfg s = .next t) : s.trace <+: t.trace := by
   unfold step at h
   repeat' split at h
   all_goals first | cases h | exact issue_trace h
+
+/-- If an event is not in the trace at the end of a path, it was not there before. -/
+theorem Path.without {e : Ev} (h : Path cfg P n s t) (ht : e ∉ t.trace) :
+    Path cfg (fun x => e ∉ x.trace) n s t := by
+  induction n generalizing s with
+  | zero => exact h
+  | succ n ih =>
+    obtain ⟨hp, u, hs, h⟩ := h
+    refine ⟨fun hm => ht (((step_trace hs).trans ?_).subset hm), u, hs, ih h⟩
+    clear ih ht hs hp
+    induction n generalizing u with
+    | zero => cases h; exact List.prefix_rfl
+    | succ n ih => obtain ⟨-, v, hs, h⟩ := h; exact (step_trace hs).trans (ih v h)
 
 theorem Path.trace (h : Path cfg P n s t) : s.trace <+: t.trace := by
   induction n generalizing s with
