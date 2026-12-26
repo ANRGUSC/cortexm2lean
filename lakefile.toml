@@ -1,6 +1,9 @@
 name = "cortexm2lean"
 version = "0.1.0"
-defaultTargets = ["CortexM"]
+defaultTargets = ["CortexM", "CC2Lean"]
 
 [[lean_lib]]
 name = "CortexM"
+
+[[lean_lib]]
+name = "CC2Lean"

@@ -1,0 +1,2259 @@
+{
+ "cohort": "cc2lean-shared-v1",
+ "images": {
+  "armv6m": {
+   "D01": {
+    "absent_symbols": [],
+    "contract_sha256": "5e2716ca5ce83182730eed89afbc900c659e46a0a77a96c8b25cb9968b538ba7",
+    "elf_bytes": 137028,
+    "elf_sha256": "ca9cea02d3cd8c7d8a28c45ddf90001dd1024adee69a138a121406627d92032b",
+    "flags": [
+     "-Os",
+     "-fno-builtin",
+     "--target=thumbv6m-none-eabi",
+     "-std=gnu11",
+     "-ffreestanding",
+     "-nostdinc",
+     "-DNDEBUG",
+     "-DHAVE_STDINT_H",
+     "-DUSE_URANDOM",
+     "-DHAVE_OPEN",
+     "-DHAVE_READ",
+     "-DHAVE_CLOSE",
+     "-DHAVE_GETTIMEOFDAY",
+     "-DHAVE_GETPID",
+     "-DHAVE_SCHED_YIELD",
+     "-DHAVE_ATOMIC_BUILTINS",
+     "-w"
+    ],
+    "lang": "c",
+    "project": "jansson",
+    "samples_sha256": "1c0b6b7ee3d1ec341b56085695e4999140876970f03f771039bd4624d93a643d",
+    "shim_sha256": "ba1cedd182ab4628a5ff167bfa6d145cd7015f18ea5bbc8dbaced01658144940",
+    "source_sha256": "d2a12217ca81b0db01aed1cce04a30d99013364445812ac3c3e04b9ccee488a4"
+   },
+   "D02": {
+    "absent_symbols": [],
+    "contract_sha256": "4bf37e44c88583e9d1c606414b556ab20f2d96abadb2c75ae0ef613d17dc50b3",
+    "elf_bytes": 158156,
+    "elf_sha256": "53e4fcbd10ddf8038b3903d51fb1c5f6afb08aa951689998f7c0df33de8487a1",
+    "flags": [
+     "-Os",
+     "-fno-builtin",
+     "--target=thumbv6m-none-eabi",
+     "-std=gnu11",
+     "-ffreestanding",
+     "-nostdinc",
+     "-DNDEBUG",
+     "-w"
+    ],
+    "lang": "c",
+    "project": "libcanard",
+    "samples_sha256": "eef57506104cd3db519e686fd35b19777722e64409ec4a0d0d8f512cae0ca2b7",
+    "shim_sha256": "e3df575293af7d121f380a7dc92cb3c1f95d1121ab73c2b5f04d50e5fc920fc9",
+    "source_sha256": "ad5ad6236a3db89a72fb8796f8732a32ac9bb6579fbf934df9581f657a943c6b"
+   },
+   "D03": {
+    "absent_symbols": [],
+    "contract_sha256": "aa231be1e3885f9f96ba13672bca42479200019a0534be60bccdc1c938c8b0fc",
+    "elf_bytes": 70228,
+    "elf_sha256": "040468ee82eff2b06fc0927fd3150d7432f0862a623935851ccf0956ffe2bd56",
+    "flags": [
+     "-Os",
+     "-fno-builtin",
+     "--target=thumbv6m-none-eabi",
+     "-std=gnu11",
+     "-ffreestanding",
+     "-nostdinc",
+     "-DNDEBUG",
+     "-w"
+    ],
+    "lang": "c",
+    "project": "qcbor",
+    "samples_sha256": "e3e1bbde61950a4098e77abb396bd882d17ba469157b5e63485728fa4ba0b1bb",
+    "shim_sha256": "a81a2ab51d29bf91aba1656903a9a4a7ecd9ad930276f74af08a8801d17022d2",
+    "source_sha256": "260ee199f26fc89c838025b4cdbe7bdf23928632b5997b9dcdb45a3533b78839"
+   },
+   "D04": {
+    "absent_symbols": [],
+    "contract_sha256": "4d4423f6cfda245fc6d0a13f6265fb07e41a1a67d12b5c5f3217c57d6e0577cd",
+    "elf_bytes": 136952,
+    "elf_sha256": "009c2ca1b48bba8b2b081d70ab95beb9b97a18fe94a88d1efa738f63964700b3",
+    "flags": [
+     "-Os",
+     "-fno-builtin",
+     "--target=thumbv6m-none-eabi",
+     "-std=gnu11",
+     "-ffreestanding",
+     "-nostdinc",
+     "-DNDEBUG",
+     "-w"
+    ],
+    "lang": "c",
+    "project": "heatshrink",
+    "samples_sha256": "ee6b15ba7df5c85bb2e748b9a631a4e9a30beff9025d67863651b235fd88a3de",
+    "shim_sha256": "d637d27d58f53a329a6698c61d340249a91260a71770c3e775b05e863588d4a3",
+    "source_sha256": "2a216c1ac555ce65cc2dae68ca427a4e30cf4f2dd4c3c19c185afbb52f635b53"
+   },
+   "D05": {
+    "absent_symbols": [],
+    "contract_sha256": "b3e9127feb04e10e8151adc9506e1a826bbd84fb8953028df7a71c5a9fd6d9d2",
+    "elf_bytes": 174436,
+    "elf_sha256": "38b6ce335d2215f71ce28853209b0dc8a4366b918c79e3cbc125d901bcc9a090",
+    "flags": [
+     "-Os",
+     "-fno-builtin",
+     "--target=thumbv6m-none-eabi",
+     "-std=gnu11",
+     "-ffreestanding",
+     "-nostdinc",
+     "-DNDEBUG",
+     "-DQCBOR_DISABLE_FLOAT_HW_USE",
+     "-w"
+    ],
+    "lang": "c",
+    "project": "qcbor",
+    "samples_sha256": "70076e147b2e648a354ba0260f1813d08e42f862ee8e779c3be60f076031d093",
+    "shim_sha256": "0cdf716c1392b6f5561c295aadf932a0350ba42addcb87230c36ea151429b6b4",
+    "source_sha256": "5b9131f6d26690bd90d425a589d73d8eea1b17c47bf590ea8964900b135b675c"
+   },
+   "D06": {
+    "absent_symbols": [],
+    "contract_sha256": "fc32e223cf88b5e2a6f6a042144c9a63871eb8f7eb12cba357742a32be1f95b2",
+    "elf_bytes": 137012,
+    "elf_sha256": "345baf5fd4944a365e6cc1043a9d3a177e0cb7551b451ce13d0ee93d848efd37",
+    "flags": [
+     "-Os",
+     "-fno-builtin",
+     "--target=thumbv6m-none-eabi",
+     "-std=gnu11",
+     "-ffreestanding",
+     "-nostdinc",
+     "-DNDEBUG",
+     "-w"
+    ],
+    "lang": "c",
+    "project": "libmodbus",
+    "samples_sha256": "1e8ca83b287cf8fe4e53ec7c346331b843591f2904c6247551c34e3b6a5bf666",
+    "shim_sha256": "45ceb2c1a48038d4a7ad65359d7b720e509214794b1626357602ec8da27bae47",
+    "source_sha256": "bed879af37bf2b7c04e370ef4c2b0eaff09b1477dc923b1a0d22c4e26f39b96e"
+   },
+   "D07": {
+    "absent_symbols": [],
+    "contract_sha256": "cff551c140d86fc07debae2982a263cbdcea9a88583e2ce1dd10737a77031841",
+    "elf_bytes": 176592,
+    "elf_sha256": "704d34f7b06f6e2ba37b1c5a2ea1075c503a396325885515b3c2997cbe0e9308",
+    "flags": [
+     "-Os",
+     "-fno-builtin",
+     "--target=thumbv6m-none-eabi",
+     "-std=gnu11",
+     "-ffreestanding",
+     "-nostdinc",
+     "-DNDEBUG",
+     "-DHAVE_STDINT_H",
+     "-w"
+    ],
+    "lang": "c",
+    "project": "jansson",
+    "samples_sha256": "7aa746b22a3b2390a5bccb2c95ad4d0f1b560775d4392167ca27d4627b1b47ef",
+    "shim_sha256": "f7a012d5b8e1d19c08db2272753da607249de089c6ce3c07fd848db1839c960c",
+    "source_sha256": "239ab9708630e789b5d5b0ea5cb0bd77a5ff879d7e567e500725f7edb356707e"
+   },
+   "D08": {
+    "absent_symbols": [],
+    "contract_sha256": "95f066d70801337e06ee1d86067158245e05177b62b8c85bc0f30935a37b5181",
+    "elf_bytes": 174656,
+    "elf_sha256": "3352ab010a9352d985c6a28d583391ba042109a37bf068f740d54e6a45ef3738",
+    "flags": [
+     "-Os",
+     "-fno-builtin",
+     "--target=thumbv6m-none-eabi",
+     "-std=gnu11",
+     "-ffreestanding",
+     "-nostdinc",
+     "-DNDEBUG",
+     "-DQCBOR_DISABLE_FLOAT_HW_USE",
+     "-w"
+    ],
+    "lang": "c",
+    "project": "qcbor",
+    "samples_sha256": "3d1222ebff8ab55331d8d1f951a65a426f34dd0d41d8e0b25ac23dfd35fda2ff",
+    "shim_sha256": "04a6d714e04fe4028f7085c0054d9e8bb1aa6970ab2d6ce9f2cc04908b354e2d",
+    "source_sha256": "894451892c7a10660f2075d2a380de0aaee0ea361a500571edad29ed88cb06d2"
+   },
+   "D09": {
+    "absent_symbols": [],
+    "contract_sha256": "51713d7991ad166d03cf627849f2e6fb036283bff72988c5afecd9162b3f6b0b",
+    "elf_bytes": 90620,
+    "elf_sha256": "5eba3f7cf2a5c40ced7028f5a4e531cc08c5e2710ea3b0d1b1f9226bfeb099b8",
+    "flags": [
+     "-Os",
+     "-fno-builtin",
+     "--target=thumbv6m-none-eabi",
+     "-std=gnu11",
+     "-ffreestanding",
+     "-nostdinc",
+     "-DNDEBUG",
+     "-w"
+    ],
+    "lang": "c",
+    "project": "uzlib",
+    "samples_sha256": "74baeff2e078a4f26f41a4d68566d6375487ab98a358fbe056edc358bbf63eb5",
+    "shim_sha256": "10a023faaea2888db066e9e222791c19be0143589125e621902247014f576671",
+    "source_sha256": "a4c6c809a952a02edbd313477ab997ef9168b48247308381ffaae16bcdd1a892"
+   },
+   "D10": {
+    "absent_symbols": [],
+    "contract_sha256": "ada76d2780a057365de5c41565e85f75687cc080a25bc2dd3b7a22ca7127ee21",
+    "elf_bytes": 144152,
+    "elf_sha256": "342221db4d3559ca4aa53ffaa0f748939e3b461f0e0b384ecc3771517e33531c",
+    "flags": [
+     "-Os",
+     "-fno-builtin",
+     "--target=thumbv6m-none-eabi",
+     "-std=gnu11",
+     "-ffreestanding",
+     "-nostdinc",
+     "-DNDEBUG",
+     "-w"
+    ],
+    "lang": "c",
+    "project": "qcbor",
+    "samples_sha256": "be2ac7ed7203ec7df6d080c9e3d3c320662318414410263cd6c9ebdb43d13677",
+    "shim_sha256": "f1f5121f47e936d17264d490c9497bc24c973283c21af3510ddeafb23af88162",
+    "source_sha256": "2b052ac27f11b54c737b3a1309125384a5d4d5fa97958f22e5b8b80221661c58"
+   },
+   "D11": {
+    "absent_symbols": [],
+    "contract_sha256": "65e16e945b1351774755f6a093abf75cd4e0f81c62cb08d13f0453681d4dc153",
+    "elf_bytes": 138132,
+    "elf_sha256": "9fa5b93ca37ce25251beb58e9932011fa9c9f93bc41828436c6a7554fde79870",
+    "flags": [
+     "-Os",
+     "-fno-builtin",
+     "--target=thumbv6m-none-eabi",
+     "-std=gnu11",
+     "-ffreestanding",
+     "-nostdinc",
+     "-DNDEBUG",
+     "-DHAVE_NETINET_IN_H",
+     "-DHAVE_NETINET_IP_H",
+     "-w"
+    ],
+    "lang": "c",
+    "project": "libmodbus",
+    "samples_sha256": "9e1261aa776660243e264dc558ff538f0e6eb941a7f3c51dbddf75b7d02e67f3",
+    "shim_sha256": "7f5876fa562049381b9d571d376ba4903a2aeb62c501a7bc161173aba33da20b",
+    "source_sha256": "afd52500edeba614590552d65dcc84c9148cf907ae4a3cd25fd706a7231be9ff"
+   },
+   "D12": {
+    "absent_symbols": [],
+    "contract_sha256": "5bfddace0ac99d4864d3b98b2ad01ada072798529ac13608b60870cfac3a06e8",
+    "elf_bytes": 174436,
+    "elf_sha256": "d5a32dacf940e9fb8574fe012c4bae614b98ede8aac4354eaad88493bd6611e4",
+    "flags": [
+     "-Os",
+     "-fno-builtin",
+     "--target=thumbv6m-none-eabi",
+     "-std=gnu11",
+     "-ffreestanding",
+     "-nostdinc",
+     "-DNDEBUG",
+     "-DQCBOR_DISABLE_FLOAT_HW_USE",
+     "-w"
+    ],
+    "lang": "c",
+    "project": "qcbor",
+    "samples_sha256": "8efc9974ae56f8dbb9c22b7fe123831ae0a93c936df43897ff45378ffe6dba7d",
+    "shim_sha256": "9eb16084565e84da5752d45bbc6bdee0c11a581845c4318d4653e08f0b82780f",
+    "source_sha256": "61455764a336a6470f836f49a9555e70fcd156fc6efc1c0caa4954c35f19acd9"
+   },
+   "D13": {
+    "absent_symbols": [],
+    "contract_sha256": "c5d1f8d389dc22dec7471f7a059fc28fbee47c3bfe1ed73528e36bcedb0ac61c",
+    "elf_bytes": 174480,
+    "elf_sha256": "afa20e46215354b8e337fc610ea263c443049672081f2c1169b5084715dec181",
+    "flags": [
+     "-Os",
+     "-fno-builtin",
+     "--target=thumbv6m-none-eabi",
+     "-std=gnu11",
+     "-ffreestanding",
+     "-nostdinc",
+     "-DNDEBUG",
+     "-DQCBOR_DISABLE_FLOAT_HW_USE",
+     "-w"
+    ],
+    "lang": "c",
+    "project": "qcbor",
+    "samples_sha256": "2bbfea3ed027f1c39c4443e5753a8360383cde1e90ca8efa5fb1c22b54390a3a",
+    "shim_sha256": "cf4146f0cf67004d9a1b626fbe91e027c809d5b86340572a504745a4df4f3958",
+    "source_sha256": "c929736f35bf9ea92569e9f6bd2c1e16c60a1a61ad4fb5b1771378230fd8ad32"
+   },
+   "D14": {
+    "absent_symbols": [],
+    "contract_sha256": "55f29bf5ea3440499391ab2dc3d9346a221a991801d973c4b7195757acd96ded",
+    "elf_bytes": 174436,
+    "elf_sha256": "33125670b6e1655a7bde4fe90f9843dba38871eddbbf1c9634cdbd6a7bf3a71d",
+    "flags": [
+     "-Os",
+     "-fno-builtin",
+     "--target=thumbv6m-none-eabi",
+     "-std=gnu11",
+     "-ffreestanding",
+     "-nostdinc",
+     "-DNDEBUG",
+     "-DQCBOR_DISABLE_FLOAT_HW_USE",
+     "-w"
+    ],
+    "lang": "c",
+    "project": "qcbor",
+    "samples_sha256": "a1d7f4037bf80c63cf8e322f20bc59aa0b6bcf1ed820deb58a8b94c79651758d",
+    "shim_sha256": "d75612d6378b0b3691439a47178139bfed366f9e83460a2610b63857eeaac8d6",
+    "source_sha256": "57e0cf58fac1e615fedce83f28de90e33c4759c48ad9e095cfc199e994de98ac"
+   },
+   "D15": {
+    "absent_symbols": [],
+    "contract_sha256": "b12ea3cd335e43a6a3aa24c9f41c045b74211d2229242673b5991480b020381f",
+    "elf_bytes": 142308,
+    "elf_sha256": "ac17aefefd5b178a0e8ccfd81eea3cd08f2b23daa8be5713a112d9be69b6f017",
+    "flags": [
+     "-Os",
+     "-fno-builtin",
+     "--target=thumbv6m-none-eabi",
+     "-std=gnu11",
+     "-ffreestanding",
+     "-nostdinc",
+     "-DNDEBUG",
+     "-DHAVE_NETINET_IN_H",
+     "-DHAVE_NETINET_IP_H",
+     "-w"
+    ],
+    "lang": "c",
+    "project": "libmodbus",
+    "samples_sha256": "6bde5579ad468baada06e1c71ff071f34093aa898cfee3254c6624ae5946ec5d",
+    "shim_sha256": "a23dedcc0f01ceb230cc57f3540d4a0f3bf2fe1d52835c0f8973688d0c10ba44",
+    "source_sha256": "76c296e557cba6090b091959b2befa8b322ddea5958797b16d0e2a0345bc6bff"
+   },
+   "D16": {
+    "absent_symbols": [],
+    "contract_sha256": "5064fa951dd14905d8bc8f5c30bb3bc5cc05dc17c9b0a37e00af98ab95b27a87",
+    "elf_bytes": 155808,
+    "elf_sha256": "c1eaac59c5e181771e676d5f2944dfa1757e335d89c1b011593cf7cfab6bfa2b",
+    "flags": [
+     "-Os",
+     "-fno-builtin",
+     "--target=thumbv6m-none-eabi",
+     "-std=gnu11",
+     "-ffreestanding",
+     "-nostdinc",
+     "-DNDEBUG",
+     "-w"
+    ],
+    "lang": "c",
+    "project": "sds",
+    "samples_sha256": "aa6caf4d9ac8a7f59888984e3afc29918ce1f6a2d1344998b852dc0d4d1de078",
+    "shim_sha256": "8f66c697ff9540626b13b74e0e4943c4380f9f16899fc38156bf790d10b6b691",
+    "source_sha256": "088d4127dd1d3ab2fefa9ea72234fad2473288f81d8ba54f50b037399c71acc0"
+   },
+   "D17": {
+    "absent_symbols": [],
+    "contract_sha256": "7cf76132d8ccd1d3b764eea21dd7a9528ab1039c248ad9ae236fddc6d27456d5",
+    "elf_bytes": 466640,
+    "elf_sha256": "86611df74109d443b520304298431fbe951b45eba2b7afb979d6cd89f6995692",
+    "flags": [
+     "-Os",
+     "-fno-builtin",
+     "--target=thumbv6m-none-eabi",
+     "-std=gnu11",
+     "-ffreestanding",
+     "-nostdinc",
+     "-DNDEBUG",
+     "-w"
+    ],
+    "lang": "c",
+    "project": "utf8proc",
+    "samples_sha256": "fe0cc48718a597795d9bca235841af840d78e3d535de67203305fe13f1877c33",
+    "shim_sha256": "c4fdbbb9e7a312ab00339d429c51a47f6f4c5aefef6abae4e71e2007f3850542",
+    "source_sha256": "be04714b80ae3719678037615a80fb0228d17b0fc1916ff03909c3e4248bf191"
+   },
+   "D18": {
+    "absent_symbols": [],
+    "contract_sha256": "3ab931f888cc236425e88e87a1b5d9c309a0be0ef4348dbff9dd1f26f0c52e3d",
+    "elf_bytes": 176768,
+    "elf_sha256": "ddc5acd8797a07f3c11b6231ce5d71940d191946a48e5169eda7c64042540318",
+    "flags": [
+     "-Os",
+     "-fno-builtin",
+     "--target=thumbv6m-none-eabi",
+     "-std=gnu11",
+     "-ffreestanding",
+     "-nostdinc",
+     "-DNDEBUG",
+     "-DHAVE_CONFIG_H",
+     "-DHAVE_STDINT_H",
+     "-w"
+    ],
+    "lang": "c",
+    "project": "jansson",
+    "samples_sha256": "bb6547c11e49e1291bd473b369d5bec1edfdd6e866dbd498bdaec57ad62ff0a0",
+    "shim_sha256": "f461a50324c21812da4edf629be77649d8781a2b8113d0be38a77a75dd405b8b",
+    "source_sha256": "735993ff17f4df5db8ba7ac648e60754ad8d04aca705e4e7673a37826bc16ed3"
+   },
+   "D19": {
+    "absent_symbols": [],
+    "contract_sha256": "ab1bf0993a8a8996db7ed5d419bacaa3bca0715c8a0ed4e36be8d94549e1a1a7",
+    "elf_bytes": 137588,
+    "elf_sha256": "18d2c4a0a14d9887896ee7152b2d74ea67718803ffd1e3b377f5db8d9c424dfc",
+    "flags": [
+     "-Os",
+     "-fno-builtin",
+     "--target=thumbv6m-none-eabi",
+     "-std=gnu11",
+     "-ffreestanding",
+     "-nostdinc",
+     "-DNDEBUG",
+     "-DHAVE_CONFIG_H",
+     "-DHAVE_STDINT_H",
+     "-w"
+    ],
+    "lang": "c",
+    "project": "jansson",
+    "samples_sha256": "0b085ae2427be559fb630e0982745db023418cc0d8bc9362045bab49e061a56f",
+    "shim_sha256": "f2197d73f9a6f8895c8d761616c583c9a3d815e248d123323833c2b1a936d5c3",
+    "source_sha256": "d6a1b4d614220b6a9153cdb428bc1b2988476a3970ca92844473d049ef089fbf"
+   },
+   "D20": {
+    "absent_symbols": [],
+    "contract_sha256": "d3988cc113d200999f3b58e367c0228b77a5406f6e996576d6763e724602f759",
+    "elf_bytes": 136904,
+    "elf_sha256": "89c2380dda88304299657d46052b556cd3632a6cf86d1a632266ad4e89db83e3",
+    "flags": [
+     "-Os",
+     "-fno-builtin",
+     "--target=thumbv6m-none-eabi",
+     "-std=gnu11",
+     "-ffreestanding",
+     "-nostdinc",
+     "-DNDEBUG",
+     "-w"
+    ],
+    "lang": "c",
+    "project": "heatshrink",
+    "samples_sha256": "48bea7d7a52b17d712a0ea12041868f26299133c5bbcdf76dfb9a3b668e3ace5",
+    "shim_sha256": "02cd9500f24ad1df8914d247e3b2596e793cf8664290c77557e3e36281ee535c",
+    "source_sha256": "7712b90165a6c5c0b53aa31d3e02c29ec76506a35b8984b670d4cbc4a8f6174f"
+   },
+   "D21": {
+    "absent_symbols": [],
+    "contract_sha256": "931a475d0bb69d6f84d8ae5b0860afe122a8cda815bb1ccf84e844139fd2a40d",
+    "elf_bytes": 176820,
+    "elf_sha256": "c8b777ccc081421c26cc6760ed2b8e728114fe716d0411a3b3fe4108fc6b4bb6",
+    "flags": [
+     "-Os",
+     "-fno-builtin",
+     "--target=thumbv6m-none-eabi",
+     "-std=gnu11",
+     "-ffreestanding",
+     "-nostdinc",
+     "-DNDEBUG",
+     "-DHAVE_STDINT_H",
+     "-w"
+    ],
+    "lang": "c",
+    "project": "jansson",
+    "samples_sha256": "11de8e2d741621e2dfa4d688f35da5a93f244b1d4ecd6af3bcd0ff66234ad206",
+    "shim_sha256": "63d4d91501e413fcd8baebd06f7e8c5dc14a20a8bb37587ea53e6941f40aaa70",
+    "source_sha256": "746d40887afb76b43742ce258305d807be4a9e0837f6883914b289d3520fcbcb"
+   },
+   "D22": {
+    "absent_symbols": [],
+    "contract_sha256": "4c5c9344ac10c13395c690ced49d12cee9cb7b4e3a632f9041c5bf1e2b9f0d6e",
+    "elf_bytes": 136744,
+    "elf_sha256": "62d44894df9f878628907d81c80a27e771849bb7d4a48649dda6adf77e476cf1",
+    "flags": [
+     "-Os",
+     "-fno-builtin",
+     "--target=thumbv6m-none-eabi",
+     "-std=gnu11",
+     "-ffreestanding",
+     "-nostdinc",
+     "-DNDEBUG",
+     "-w"
+    ],
+    "lang": "c",
+    "project": "jansson",
+    "samples_sha256": "7b78cfc1dd8ee1a4e02fe8cb68d3bf26fe5d214ad28276da2bb4529c3054add7",
+    "shim_sha256": "6866039b97374db601ce00b2088b8d9c569037b6d1ee3c0718695cbc1510268e",
+    "source_sha256": "ebcbf2cbde5af1f15930a60aed2373b789a3e19e15fdb740bda5e35a67a5ebb7"
+   },
+   "D23": {
+    "absent_symbols": [],
+    "contract_sha256": "0001c439bdd1f2e6476415607c7cff285c0744871b680749e5d35ab065b95592",
+    "elf_bytes": 466684,
+    "elf_sha256": "ba05affe02f5361ed1cf759a45e3a64151a8528c5af732bd091c1dc6ad8ccb1c",
+    "flags": [
+     "-Os",
+     "-fno-builtin",
+     "--target=thumbv6m-none-eabi",
+     "-std=gnu11",
+     "-ffreestanding",
+     "-nostdinc",
+     "-DNDEBUG",
+     "-DUTF8PROC_STATIC",
+     "-w"
+    ],
+    "lang": "c",
+    "project": "utf8proc",
+    "samples_sha256": "3fcbadd2d6b8d50413823436591449c3f56aa9a92f80a95d23c6ee4718758e7a",
+    "shim_sha256": "7a896462fe997c2531b9566a2228ea6f9066e4e89635d213c89aade56341c9cb",
+    "source_sha256": "f6133d567b0c1b38511e43ef5787b0c7f0500faf91195166e3cc37a2f36a625c"
+   },
+   "D24": {
+    "absent_symbols": [],
+    "contract_sha256": "ceae9b74929c88d3c90c8a87e49747af39b5a7aa5b7e82f477043b02a565b4f9",
+    "elf_bytes": 189456,
+    "elf_sha256": "c67f224ecf1b93a3d04c83145e736ef708161fbc93651104354605df525eb6eb",
+    "flags": [
+     "-Os",
+     "-fno-builtin",
+     "--target=thumbv6m-none-eabi",
+     "-std=gnu11",
+     "-ffreestanding",
+     "-nostdinc",
+     "-DNDEBUG",
+     "-DHAVE_STDINT_H",
+     "-DCC2LEAN_ARENA=16384",
+     "-DMB_LEN_MAX=16",
+     "-w"
+    ],
+    "lang": "c",
+    "project": "jansson",
+    "samples_sha256": "6a1063ea61febb4648e33cd0680a9d7232d8cc0f69463dd42d5fa5090db28da0",
+    "shim_sha256": "aa2dc719ac7730368c5c3d78d8b1ab69ddcbd31270310539aa8a9f13edf2c1d4",
+    "source_sha256": "b7afe900f743b87514fb7f081b2a477e9d3aafbe7b53f6b063e97f770184baf9"
+   },
+   "D25": {
+    "absent_symbols": [],
+    "contract_sha256": "c9b5305dda42f9414a536ce7177eb25be3b5c14d0089e56b66a4241fd371a74c",
+    "elf_bytes": 466684,
+    "elf_sha256": "b3d5d08263044716ce04e968a21814fc53edbfef84fa6681440c51db0c72f680",
+    "flags": [
+     "-Os",
+     "-fno-builtin",
+     "--target=thumbv6m-none-eabi",
+     "-std=gnu11",
+     "-ffreestanding",
+     "-nostdinc",
+     "-DNDEBUG",
+     "-DUTF8PROC_STATIC",
+     "-w"
+    ],
+    "lang": "c",
+    "project": "utf8proc",
+    "samples_sha256": "cbe648328482288beb1f664f36de4046b8846a7fb516664af820088fa59a9be7",
+    "shim_sha256": "ea8e5a79e7c9100488b1b2871f40b5c7e3da97a441160901231fb3107c5a11ae",
+    "source_sha256": "88b7c2b62d220090f4b05d5fad28252a167c38d9286e5fad2923dd9ecda9091c"
+   },
+   "D26": {
+    "absent_symbols": [],
+    "contract_sha256": "22b2494b7f0640213ed978bb2411808937f5b89f044764c2eef40671e6ecc9a2",
+    "elf_bytes": 158276,
+    "elf_sha256": "88b7533fa26e2c05ac3402c7406c5532dba332cabb0a133da0c8965b9083f37f",
+    "flags": [
+     "-Os",
+     "-fno-builtin",
+     "--target=thumbv6m-none-eabi",
+     "-std=gnu11",
+     "-ffreestanding",
+     "-nostdinc",
+     "-DNDEBUG",
+     "-w"
+    ],
+    "lang": "c",
+    "project": "libcanard",
+    "samples_sha256": "e22cd2efda8614ee467f825a37dbae2ba42fad769bf16a0250508f36f4f8a648",
+    "shim_sha256": "2e654f388e6d1abc6e971d5b0b8018f42b809964418bf519a82c50354b8c94a5",
+    "source_sha256": "167c4bb29b338a9446174b19ef819bfd16b1861a84c3f499d25dd674bc510b9d"
+   },
+   "D27": {
+    "absent_symbols": [],
+    "contract_sha256": "7fb50d0e6b4c91a7f5e1316d3d72f7d38aa7903b98fb33cce9e61f90d7199920",
+    "elf_bytes": 137744,
+    "elf_sha256": "272f159f4d6f9df31d0a7b23bed8e52564570814e26b933ed7e9564625eea609",
+    "flags": [
+     "-Os",
+     "-fno-builtin",
+     "--target=thumbv6m-none-eabi",
+     "-std=gnu11",
+     "-ffreestanding",
+     "-nostdinc",
+     "-DNDEBUG",
+     "-w"
+    ],
+    "lang": "c",
+    "project": "libmodbus",
+    "samples_sha256": "d4b817da7badbd4034b1a3f0436b31ff95eef13fe37fdf98ae6edf202b131fc2",
+    "shim_sha256": "b6138f515113c0974e34a667df02e0f868c74712b30033f4e1b7f3b08470cc88",
+    "source_sha256": "f7315cab50e5c43348c83f602ae934e9167e04b5c7dbb042fd7f01ebce1b3531"
+   },
+   "D28": {
+    "absent_symbols": [],
+    "contract_sha256": "20744ed5507d01c9dd85795da300c1892881f7c364cdef9c9ed7449f379d7fab",
+    "elf_bytes": 158912,
+    "elf_sha256": "57c2157d41e06b6316699a81dc008c9c94457509dc69df12596aa372616380d4",
+    "flags": [
+     "-Os",
+     "-fno-builtin",
+     "--target=thumbv6m-none-eabi",
+     "-std=gnu11",
+     "-ffreestanding",
+     "-nostdinc",
+     "-DNDEBUG",
+     "-w"
+    ],
+    "lang": "c",
+    "project": "libcanard",
+    "samples_sha256": "c4b628bbabf88671d8f9f795c1162a1661b4a2e001083e4bfe1bf70f41639cab",
+    "shim_sha256": "389f9fc94971bf598d10b7b452092336e1dd43d26287e5cf5dd07be151fc8257",
+    "source_sha256": "f40027d4cf164bb4d12f37b0db380bb15c7985974f98d142aba4a61444c52f8a"
+   },
+   "D29": {
+    "absent_symbols": [],
+    "contract_sha256": "fe1e16ec4a1e3bfd550008a1a0313be7e1b2170079326357e4b09e461110b0f7",
+    "elf_bytes": 137628,
+    "elf_sha256": "0062d7e8916ed04c617017fabd933636dfeda933b6d9dc032fd7ed87ac259b88",
+    "flags": [
+     "-Os",
+     "-fno-builtin",
+     "--target=thumbv6m-none-eabi",
+     "-std=gnu11",
+     "-ffreestanding",
+     "-nostdinc",
+     "-DNDEBUG",
+     "-w"
+    ],
+    "lang": "c",
+    "project": "libmodbus",
+    "samples_sha256": "d14aac22188182cda9d0bf7ebfb5163742c4c774f5f5b766b5874ea112f2cbb9",
+    "shim_sha256": "8d6af77072f4888f6e527801725332b994d0c68cb1bb59d1f08e07a4e529d043",
+    "source_sha256": "e8be7e8af3a16895d5a96b1404ae6c7873f962abc73580846cf07fe71cba46bc"
+   },
+   "D30": {
+    "absent_symbols": [],
+    "contract_sha256": "89cb7d53814ee075509b697b9315e1514bb737e46f8e3a1d8a5ff0f3db8ae7ba",
+    "elf_bytes": 157916,
+    "elf_sha256": "195ec03f954c24860ba9373958a7fd3a59a5b18b635a96a37256fcad50813e2d",
+    "flags": [
+     "-Os",
+     "-fno-builtin",
+     "--target=thumbv6m-none-eabi",
+     "-std=gnu11",
+     "-ffreestanding",
+     "-nostdinc",
+     "-DNDEBUG",
+     "-w"
+    ],
+    "lang": "c",
+    "project": "libcanard",
+    "samples_sha256": "f92259b05a1398dff30fc32bd62ef20de9f58d5ad598e4d25e35e4f2edf07493",
+    "shim_sha256": "8657ac3fa4ad23e25bd80ab65fe2c361c3eaee0804e0ca8fc1ba6adaccf1ce82",
+    "source_sha256": "729ac093ae36568d3bcd42f0944b3929b805b37390d0a8d07f6493139951f647"
+   },
+   "D31": {
+    "absent_symbols": [],
+    "contract_sha256": "b816e835d1699c2f5ed42f7b8ae9fa0083296680954fcf92e2d54e71feedfa74",
+    "elf_bytes": 466684,
+    "elf_sha256": "a068e9206175c22d34a06734b7829a642fae188b48d24cc7e5f9b3c04b3ecbb1",
+    "flags": [
+     "-Os",
+     "-fno-builtin",
+     "--target=thumbv6m-none-eabi",
+     "-std=gnu11",
+     "-ffreestanding",
+     "-nostdinc",
+     "-DNDEBUG",
+     "-w"
+    ],
+    "lang": "c",
+    "project": "utf8proc",
+    "samples_sha256": "7dba462125695ccb6beab220e0e82ed026da18fa4584b53d610138a9dc313fdc",
+    "shim_sha256": "a9f12382f73a80d7e7464e6e3c797f6b0334ef4ebd9d24305ef5c671b552dbd3",
+    "source_sha256": "c1db0c4c4ff9304e388cd2a3089c6935b7875d53e99237dfc06e38c9d8380bd3"
+   },
+   "D32": {
+    "absent_symbols": [
+     "cfsetispeed",
+     "cfsetospeed",
+     "close",
+     "open",
+     "printf",
+     "read",
+     "select",
+     "strerror",
+     "tcflush",
+     "tcgetattr",
+     "tcsetattr",
+     "write"
+    ],
+    "contract_sha256": "c8e1eb3d6f14c168bc8e48a095d2d4db502339b6ee9bbf92e6391c7c88a5a75e",
+    "elf_bytes": 138928,
+    "elf_sha256": "dd1a1bded7a8a56b3de231c69bb6b87f0afe8d12ded78c85820e767664dbc297",
+    "flags": [
+     "-Os",
+     "-fno-builtin",
+     "--target=thumbv6m-none-eabi",
+     "-std=gnu11",
+     "-ffreestanding",
+     "-nostdinc",
+     "-DNDEBUG",
+     "-w"
+    ],
+    "lang": "c",
+    "project": "libmodbus",
+    "samples_sha256": "e99c684a41e2b88dd4ce2c87534397f7dfd5b15f39a194fe9f484cccb9033071",
+    "shim_sha256": "4f9d4a4e80e657ede03f26bcda5d428b7333b046e761caecfb4b2af408bb8cd2",
+    "source_sha256": "a5c7f771ee951a232fa479facdd2d5cf18c4c6a88b0ef42395b492fa7c8a131a"
+   },
+   "D33": {
+    "absent_symbols": [],
+    "contract_sha256": "b2d60ee28eea8c3e06de2692237de9856714ec0ea05e1374557b25fcb775adde",
+    "elf_bytes": 158120,
+    "elf_sha256": "13530d6d03eb698f875bbb5e68e2613e43301f9b1ff87882987f0d6c7eac3257",
+    "flags": [
+     "-Os",
+     "-fno-builtin",
+     "--target=thumbv6m-none-eabi",
+     "-std=gnu11",
+     "-ffreestanding",
+     "-nostdinc",
+     "-DNDEBUG",
+     "-w"
+    ],
+    "lang": "c",
+    "project": "libcanard",
+    "samples_sha256": "f81304720f251e1a0fcc8a3672bd9d5243a8af38280c7998a2658bd171f62360",
+    "shim_sha256": "9b84e47123b6e32dcef927e44471a0e2ad4269d4092ffb48d0f13fdbd8ff3aa6",
+    "source_sha256": "765dfb371cdaa8592ad2f9d6807a3f791bfd92f8580bf4381e9edc97f3504293"
+   },
+   "D34": {
+    "absent_symbols": [
+     "vsnprintf"
+    ],
+    "contract_sha256": "bdfd6a3fb8e129254c024a7b0ef0ab68d84964379997d9ed9b6e9b284383e751",
+    "elf_bytes": 155892,
+    "elf_sha256": "ad2be1bc07e93ebe4e9ffce35a35f55f738715ea157dadcc79328f6815649212",
+    "flags": [
+     "-Os",
+     "-fno-builtin",
+     "--target=thumbv6m-none-eabi",
+     "-std=gnu11",
+     "-ffreestanding",
+     "-nostdinc",
+     "-DNDEBUG",
+     "-w"
+    ],
+    "lang": "c",
+    "project": "sds",
+    "samples_sha256": "1d7f9b327762bdd7089467a2d705913a0abe5995685c1ac56cb3acf462f211c3",
+    "shim_sha256": "b7a44a4ffc569ee31ae6270c81ed9a1cd2bd7915d003278ea83ff2b0f7610622",
+    "source_sha256": "d144a6f044473a9ca063c6c90da172539ffc170005af551a5a16904211e3943d"
+   },
+   "D35": {
+    "absent_symbols": [
+     "fprintf",
+     "nanosleep",
+     "printf",
+     "stderr",
+     "strerror",
+     "vfprintf"
+    ],
+    "contract_sha256": "2dd3d725db6afa76eff04dff8029374dfd4f2e723a67a67defa5c2c5510f14e0",
+    "elf_bytes": 140972,
+    "elf_sha256": "0a28eee20031d69e1c435fb7e88c349261104dea9c1d9f9b5d01f0bf665be188",
+    "flags": [
+     "-Os",
+     "-fno-builtin",
+     "--target=thumbv6m-none-eabi",
+     "-std=gnu11",
+     "-ffreestanding",
+     "-nostdinc",
+     "-DNDEBUG",
+     "-w"
+    ],
+    "lang": "c",
+    "project": "libmodbus",
+    "samples_sha256": "ba09d8da26cf8316dc76ab2a2bb1dcfd202c5c4ed539cebc28a6d4bd7b11c712",
+    "shim_sha256": "a565ca3924b3002e2044b616d7d29f9364c3fc82ac32675fb2f120544852b586",
+    "source_sha256": "d45c18afb36021bccbef74e468d783fcaf1ef987223f952b6ed187473dbca634"
+   },
+   "D36": {
+    "absent_symbols": [],
+    "contract_sha256": "6d68359ff4da60310f636107380159641ad6187d81e78afe4d4108b66acdfdc6",
+    "elf_bytes": 780416,
+    "elf_sha256": "5935ffa03fe06bc52c68e563cac7e26499ac6256172214efdb25693288cc97ab",
+    "flags": [
+     "--edition=2021",
+     "--crate-type=staticlib",
+     "-Cpanic=abort",
+     "-Copt-level=s",
+     "--target",
+     "thumbv6m-none-eabi",
+     "-Awarnings"
+    ],
+    "lang": "rust",
+    "project": "chrono",
+    "samples_sha256": "bd69507ffd35124cc6f0b24b9b272683c3342164c69d8c463c3ecc419a4770e7",
+    "shim_sha256": "0cd74e2163e42ff19482c7eca633664ed370fc0ff48d92b4c990979ba6b53f0c",
+    "source_sha256": "3417ac0de8a920da6f4512c7c1e7bd5d82f7e55b6f86cc97a417615e7efd6d50"
+   },
+   "D37": {
+    "absent_symbols": [],
+    "contract_sha256": "379eaa6b6eb999fb05035e40477c8fefda167dd4d34eeecdfb50e1f7984d8b60",
+    "elf_bytes": 70336,
+    "elf_sha256": "01558692a1f33e43d84e261143d176f2ce0c3f7e0eaef191b078797355b4138c",
+    "flags": [
+     "--edition=2021",
+     "--crate-type=staticlib",
+     "-Cpanic=abort",
+     "-Copt-level=s",
+     "--target",
+     "thumbv6m-none-eabi",
+     "-Awarnings"
+    ],
+    "lang": "rust",
+    "project": "fastrand",
+    "samples_sha256": "7e3951260f0ce4f1c76a441a9d8c3d661febb000ca76984e70e05d37024e41e2",
+    "shim_sha256": "e5646c2aeb9904d7e7ca275fc82f3c5e9247f588cd4c42189e604fb885e012fd",
+    "source_sha256": "1d8fe6c77098e345fbd8a2d4fad190d7e371606ba40c83935eb4121aa0388738"
+   },
+   "D38": {
+    "absent_symbols": [],
+    "contract_sha256": "515c80eca8d340c91c3a48aa7b9e8f66678fce0f3920d2e631eef2edfa272d9d",
+    "elf_bytes": 86092,
+    "elf_sha256": "65d837016ceceecf825b869ac5933ff2b75ba589018c25f393457a4027f8fd47",
+    "flags": [
+     "--edition=2021",
+     "--crate-type=staticlib",
+     "-Cpanic=abort",
+     "-Copt-level=s",
+     "--target",
+     "thumbv6m-none-eabi",
+     "-Awarnings"
+    ],
+    "lang": "rust",
+    "project": "base64ct",
+    "samples_sha256": "fe56dc9008821c7cdde664a1c3e7e21831a4b3cda4b5313d2020d08f7dfba6d6",
+    "shim_sha256": "9c9854c011d123eae5d64931a50e93e3ef2a01045a6200ebee2818e5f40a8d4a",
+    "source_sha256": "106f2e742e30f0e53844d95002d455b1ddc3e590eb662269ae6bebd39763448b"
+   },
+   "D39": {
+    "absent_symbols": [],
+    "contract_sha256": "4fcf546959d223fc5878fb76b73aadeb816c573707eae72a2e647a2604312023",
+    "elf_bytes": 783244,
+    "elf_sha256": "447b7406b5c69884873ebf1255605c1d51265b0a759e47e6138dbec994bbbe49",
+    "flags": [
+     "--edition=2021",
+     "--crate-type=staticlib",
+     "-Cpanic=abort",
+     "-Copt-level=s",
+     "--target",
+     "thumbv6m-none-eabi",
+     "-Awarnings"
+    ],
+    "lang": "rust",
+    "project": "byteorder",
+    "samples_sha256": "1d027c074fddeabb7c83f7498fb00a06bf0a9a424359167f9efc55bf25e456c6",
+    "shim_sha256": "7973af168651b83180fd5c4ec289ffb4cff94889cd399b602b96d7160424f5a8",
+    "source_sha256": "7ef4e973f6526ac9c229cff53456778c92835a1c85b5434a7459e3940899db28"
+   },
+   "D40": {
+    "absent_symbols": [],
+    "contract_sha256": "bf600ab15fe8768765578f605798b8fa71028a75a14da60db38f53c495d58fef",
+    "elf_bytes": 783440,
+    "elf_sha256": "f4739be041562ab6aae3c5d148065bd6f07b31d812be9928ca1bf47e763026bc",
+    "flags": [
+     "--edition=2021",
+     "--crate-type=staticlib",
+     "-Cpanic=abort",
+     "-Copt-level=s",
+     "--target",
+     "thumbv6m-none-eabi",
+     "-Awarnings"
+    ],
+    "lang": "rust",
+    "project": "base64ct",
+    "samples_sha256": "bbe4d181f59b4a91ff16d6b12598e4451debde90fe711c0d87f3a4e6dd1d7d21",
+    "shim_sha256": "5878868670082b65df0800c3866db6b7fef3b77bcc010869d72e58a4db3bc465",
+    "source_sha256": "08d83800e7d733b78c7dc26649e2d49efb9c55efee9c4b2ba6d76eb3ddfcedf0"
+   },
+   "D41": {
+    "absent_symbols": [],
+    "contract_sha256": "eb60b261f4dc4347edeae6ec25728f2bb5aecc1f11c2d40ddb04f3d7f648b8df",
+    "elf_bytes": 783436,
+    "elf_sha256": "69e6a5964b62c62f65a7f75c3ae400ce96fe2502dd751539e2bfcbff1a5802ce",
+    "flags": [
+     "--edition=2021",
+     "--crate-type=staticlib",
+     "-Cpanic=abort",
+     "-Copt-level=s",
+     "--target",
+     "thumbv6m-none-eabi",
+     "-Awarnings"
+    ],
+    "lang": "rust",
+    "project": "byteorder",
+    "samples_sha256": "adfc6d68e1a3dc0888bf2df42c92a26829ce2e1baa804c8746949745266d9f0c",
+    "shim_sha256": "0991a8ec1592c8381921b9659e7ff39a3a56eef3bfa5f50b3a307f7fd6fdc94e",
+    "source_sha256": "1d51f06aa41b25f3730db9dd644dc93935c7eaa8c9e4d46d3fa4929677f0ab87"
+   },
+   "D42": {
+    "absent_symbols": [],
+    "contract_sha256": "c18f41c0491b4809ca19649b788cc8236520bff322944d842573ac9cc55fda88",
+    "elf_bytes": 783464,
+    "elf_sha256": "564ae77770b613a030a80a15c07b218c08fe4cc917fa02169bcf16103fd325f4",
+    "flags": [
+     "--edition=2021",
+     "--crate-type=staticlib",
+     "-Cpanic=abort",
+     "-Copt-level=s",
+     "--target",
+     "thumbv6m-none-eabi",
+     "-Awarnings"
+    ],
+    "lang": "rust",
+    "project": "byteorder",
+    "samples_sha256": "04dceed0c78c4f8b3f1eadcdcb15955d5203daf3ee5b16753a2b180f83c92971",
+    "shim_sha256": "66488c89e255ec7ce999a96b6535a62a29b5b368ff3b5af95a2d09baf86ad8bd",
+    "source_sha256": "ce66bced96a848fe70c01467b662e07c292d5ac44e5f09ccc1dc8e0f97a2e2b6"
+   },
+   "D43": {
+    "absent_symbols": [],
+    "contract_sha256": "3fc3df0a8804cff261197b19c30dd893d7a395d5ec14236aadfccf6a005dab7b",
+    "elf_bytes": 783276,
+    "elf_sha256": "baad299b9016e5d422b88d3a5f851f27181d07947173b2c58d3a4a88476fc0c3",
+    "flags": [
+     "--edition=2021",
+     "--crate-type=staticlib",
+     "-Cpanic=abort",
+     "-Copt-level=s",
+     "--target",
+     "thumbv6m-none-eabi",
+     "-Awarnings"
+    ],
+    "lang": "rust",
+    "project": "byteorder",
+    "samples_sha256": "91a553a0a8404139fb5b25f9589863d2576ec457746b9a015201421afb33a2d3",
+    "shim_sha256": "0b9098dcf54d14db56ceea6fc143d1a0cd1e5790f6315c681b80af866b92bc6e",
+    "source_sha256": "a21e658cdd26bb242420940dcf9fb938c0beff3e1436261fbebd4757b8cd9cb4"
+   },
+   "D44": {
+    "absent_symbols": [],
+    "contract_sha256": "eafe37795c1a2440486e98d0d1aa78f12722c501cee87922902f9f781bb07048",
+    "elf_bytes": 69504,
+    "elf_sha256": "fb1bc57cb9541063eab3de0aeb8939ce932b0c9f8302e99c4edf620e2b5fbaf3",
+    "flags": [
+     "--edition=2021",
+     "--crate-type=staticlib",
+     "-Cpanic=abort",
+     "-Copt-level=s",
+     "--target",
+     "thumbv6m-none-eabi",
+     "-Awarnings"
+    ],
+    "lang": "rust",
+    "project": "byteorder",
+    "samples_sha256": "8cc312ca3e033c39e87b88a571918ff0b569ea886027a22ea8d299f4406559f8",
+    "shim_sha256": "3f5c58ae427cbad54b5b115ee54e9178b834b69e46eb127cd30f70839a522523",
+    "source_sha256": "9ac133b3565871bfe849c17ba5a912d2064e698b93adbc074c385365434d7008"
+   },
+   "D45": {
+    "absent_symbols": [],
+    "contract_sha256": "1e4719985c830c6858248c9a5135527383282e3ff8c87edcc3b82383d6981b9d",
+    "elf_bytes": 71008,
+    "elf_sha256": "977bf9e18a5ea62e3726aab8432e5f138b6457974dd7d7ae965e3ebe301a74a0",
+    "flags": [
+     "--edition=2021",
+     "--crate-type=staticlib",
+     "-Cpanic=abort",
+     "-Copt-level=s",
+     "--target",
+     "thumbv6m-none-eabi",
+     "-Awarnings"
+    ],
+    "lang": "rust",
+    "project": "fastrand",
+    "samples_sha256": "a6511fc147218f311543d28675c7fd22a0a148b10dc629541daac39fd14985b2",
+    "shim_sha256": "49e621936261329b4b609ddba618b1138468bd50da9a90e9b92849b29e0fae1f",
+    "source_sha256": "3ce17df7246fef7b9e0285e0fdce5c17314877f5748504264745193e391f28e1"
+   },
+   "D46": {
+    "absent_symbols": [],
+    "contract_sha256": "afe7a7b2471daeafaea42263bac565f721f5df92a9b575d69bb027dfa900baeb",
+    "elf_bytes": 783384,
+    "elf_sha256": "7fb674072d2bd6a6949527357b3e6a115cbf404d5408e0500c5b44740b6827ba",
+    "flags": [
+     "--edition=2021",
+     "--crate-type=staticlib",
+     "-Cpanic=abort",
+     "-Copt-level=s",
+     "--target",
+     "thumbv6m-none-eabi",
+     "-Awarnings"
+    ],
+    "lang": "rust",
+    "project": "base64ct",
+    "samples_sha256": "52bb349a654788233dbdca95f066f591d9ff849233ec642ed1f2bc0993882461",
+    "shim_sha256": "efe1fb0a1ad11a655107fbe058c452c60e89177d35263facc5db779ef4636b64",
+    "source_sha256": "ed13006d9c47fa2d07f109f40340e30c8814680391605345a2baad2ef2689b22"
+   },
+   "D47": {
+    "absent_symbols": [],
+    "contract_sha256": "f7aa67696d20625df1d1f7712dd19e1816f520bd1e75d079a30682e1b398f68d",
+    "elf_bytes": 70652,
+    "elf_sha256": "1d01eee40b50af901773ecfc901891eef28fc768a4315bdb038a2ea23da0068a",
+    "flags": [
+     "--edition=2021",
+     "--crate-type=staticlib",
+     "-Cpanic=abort",
+     "-Copt-level=s",
+     "--target",
+     "thumbv6m-none-eabi",
+     "-Awarnings"
+    ],
+    "lang": "rust",
+    "project": "fastrand",
+    "samples_sha256": "d3c7f2b15a055921c68e85c5471fcd3faf73f63bb50fec30fe0e252b13ab057f",
+    "shim_sha256": "4215a0f3646b77b65fbc32abd476a79dcfb2eec87448b2b7d1e2538e9b9d1738",
+    "source_sha256": "6efab77bfb57552c8195997983c50fcc9dfbb6f8413bcdd95715bf6b518afde7"
+   },
+   "D48": {
+    "absent_symbols": [],
+    "contract_sha256": "de849d737b867fc4f8285272fbe06f885751fe6f0fd8f140a588d112dd3296ab",
+    "elf_bytes": 780516,
+    "elf_sha256": "068699d8c0a1b136fb54dc6d84a018ca77f7872bd05fc169f6cdd4f7ca7dd804",
+    "flags": [
+     "--edition=2021",
+     "--crate-type=staticlib",
+     "-Cpanic=abort",
+     "-Copt-level=s",
+     "--target",
+     "thumbv6m-none-eabi",
+     "-Awarnings"
+    ],
+    "lang": "rust",
+    "project": "byteorder",
+    "samples_sha256": "fe48f75afc284d6a48a1b7403c30141d11353072697778d737ad504245489f11",
+    "shim_sha256": "03a4be4a192176652ff44047fc5a7c9858128564c3164356fb6d08a7f7969f3f",
+    "source_sha256": "dc31a25cf9423c68fb3619290b975e798eb00fdc345047af09c64582a75fd4fd"
+   },
+   "D49": {
+    "absent_symbols": [],
+    "contract_sha256": "34d45a42c3090ae65dab4ace9861c3b094ec92c62a7ef8f1bfabccd03f86ef09",
+    "elf_bytes": 780268,
+    "elf_sha256": "a8e5a87aabed937f16716fc06d37cf4f2274ac3781701fcdd80acfb83193068d",
+    "flags": [
+     "--edition=2021",
+     "--crate-type=staticlib",
+     "-Cpanic=abort",
+     "-Copt-level=s",
+     "--target",
+     "thumbv6m-none-eabi",
+     "-Awarnings"
+    ],
+    "lang": "rust",
+    "project": "byteorder",
+    "samples_sha256": "789bcb83d68fdfec2506563fe00b49cd7332d05d4c89d4349834b338276e1023",
+    "shim_sha256": "e37be2369bedb0314146927566ba4cf68e123149b62a394890d1f468f19f0885",
+    "source_sha256": "ad617bd99e094a65bd5a5eb3ca13af68d628b885568e4349736f2de3f4461cb8"
+   },
+   "D50": {
+    "absent_symbols": [],
+    "contract_sha256": "b9f85bc5a1a103cc00c000f65b5ffcfe35916eda28068cebf6b2e930b49794c1",
+    "elf_bytes": 66068,
+    "elf_sha256": "3f993de7497d35a3c6ae766554800788d5677dc36d6681254a804b7d5cf726c1",
+    "flags": [
+     "--edition=2021",
+     "--crate-type=staticlib",
+     "-Cpanic=abort",
+     "-Copt-level=s",
+     "--target",
+     "thumbv6m-none-eabi",
+     "-Awarnings"
+    ],
+    "lang": "rust",
+    "project": "chrono",
+    "samples_sha256": "6dbfcbe0d77a8e20e80790b64a61f3646c70f7bb807914546f6849f6559af313",
+    "shim_sha256": "7de1ca2b05fb3fdc8a2f37048ef9edee473e5957460bbe72aad3f615a0e99a20",
+    "source_sha256": "3ce1cd6d3f620631580c2cd5e0837d03c15b859994a1c86c4f794461aade7a9e"
+   }
+  },
+  "armv7m": {
+   "D01": {
+    "absent_symbols": [],
+    "contract_sha256": "5e2716ca5ce83182730eed89afbc900c659e46a0a77a96c8b25cb9968b538ba7",
+    "elf_bytes": 132424,
+    "elf_sha256": "20b2a3983183cb39188fb53aee4c9e610bf4e504b054bdd6f7b53c67f101211e",
+    "flags": [
+     "-Os",
+     "-fno-builtin",
+     "--target=thumbv7m-none-eabi",
+     "-std=gnu11",
+     "-ffreestanding",
+     "-nostdinc",
+     "-DNDEBUG",
+     "-DHAVE_STDINT_H",
+     "-DUSE_URANDOM",
+     "-DHAVE_OPEN",
+     "-DHAVE_READ",
+     "-DHAVE_CLOSE",
+     "-DHAVE_GETTIMEOFDAY",
+     "-DHAVE_GETPID",
+     "-DHAVE_SCHED_YIELD",
+     "-DHAVE_ATOMIC_BUILTINS",
+     "-w"
+    ],
+    "lang": "c",
+    "project": "jansson",
+    "samples_sha256": "1c0b6b7ee3d1ec341b56085695e4999140876970f03f771039bd4624d93a643d",
+    "shim_sha256": "ba1cedd182ab4628a5ff167bfa6d145cd7015f18ea5bbc8dbaced01658144940",
+    "source_sha256": "d2a12217ca81b0db01aed1cce04a30d99013364445812ac3c3e04b9ccee488a4"
+   },
+   "D02": {
+    "absent_symbols": [],
+    "contract_sha256": "4bf37e44c88583e9d1c606414b556ab20f2d96abadb2c75ae0ef613d17dc50b3",
+    "elf_bytes": 144120,
+    "elf_sha256": "35179b5277952027876efc5fd2bc2a9ba0c0fab1113adb09ed1d37d2231486ce",
+    "flags": [
+     "-Os",
+     "-fno-builtin",
+     "--target=thumbv7m-none-eabi",
+     "-std=gnu11",
+     "-ffreestanding",
+     "-nostdinc",
+     "-DNDEBUG",
+     "-w"
+    ],
+    "lang": "c",
+    "project": "libcanard",
+    "samples_sha256": "eef57506104cd3db519e686fd35b19777722e64409ec4a0d0d8f512cae0ca2b7",
+    "shim_sha256": "e3df575293af7d121f380a7dc92cb3c1f95d1121ab73c2b5f04d50e5fc920fc9",
+    "source_sha256": "ad5ad6236a3db89a72fb8796f8732a32ac9bb6579fbf934df9581f657a943c6b"
+   },
+   "D03": {
+    "absent_symbols": [],
+    "contract_sha256": "aa231be1e3885f9f96ba13672bca42479200019a0534be60bccdc1c938c8b0fc",
+    "elf_bytes": 66020,
+    "elf_sha256": "51775b7c329a3c5a44194ea7014be47433143c4d1e5e8c25bedaf0cefc5f0383",
+    "flags": [
+     "-Os",
+     "-fno-builtin",
+     "--target=thumbv7m-none-eabi",
+     "-std=gnu11",
+     "-ffreestanding",
+     "-nostdinc",
+     "-DNDEBUG",
+     "-w"
+    ],
+    "lang": "c",
+    "project": "qcbor",
+    "samples_sha256": "e3e1bbde61950a4098e77abb396bd882d17ba469157b5e63485728fa4ba0b1bb",
+    "shim_sha256": "a81a2ab51d29bf91aba1656903a9a4a7ecd9ad930276f74af08a8801d17022d2",
+    "source_sha256": "260ee199f26fc89c838025b4cdbe7bdf23928632b5997b9dcdb45a3533b78839"
+   },
+   "D04": {
+    "absent_symbols": [],
+    "contract_sha256": "4d4423f6cfda245fc6d0a13f6265fb07e41a1a67d12b5c5f3217c57d6e0577cd",
+    "elf_bytes": 132408,
+    "elf_sha256": "9e0aa02e02ff51a95634d76b325f51e2b2998f21e73a3ed52af75ae8b23b0e50",
+    "flags": [
+     "-Os",
+     "-fno-builtin",
+     "--target=thumbv7m-none-eabi",
+     "-std=gnu11",
+     "-ffreestanding",
+     "-nostdinc",
+     "-DNDEBUG",
+     "-w"
+    ],
+    "lang": "c",
+    "project": "heatshrink",
+    "samples_sha256": "ee6b15ba7df5c85bb2e748b9a631a4e9a30beff9025d67863651b235fd88a3de",
+    "shim_sha256": "d637d27d58f53a329a6698c61d340249a91260a71770c3e775b05e863588d4a3",
+    "source_sha256": "2a216c1ac555ce65cc2dae68ca427a4e30cf4f2dd4c3c19c185afbb52f635b53"
+   },
+   "D05": {
+    "absent_symbols": [],
+    "contract_sha256": "b3e9127feb04e10e8151adc9506e1a826bbd84fb8953028df7a71c5a9fd6d9d2",
+    "elf_bytes": 158380,
+    "elf_sha256": "af496869428418c037973a33a5c4942922fa51b126fc06c6de6f828e7c4ae5f4",
+    "flags": [
+     "-Os",
+     "-fno-builtin",
+     "--target=thumbv7m-none-eabi",
+     "-std=gnu11",
+     "-ffreestanding",
+     "-nostdinc",
+     "-DNDEBUG",
+     "-DQCBOR_DISABLE_FLOAT_HW_USE",
+     "-w"
+    ],
+    "lang": "c",
+    "project": "qcbor",
+    "samples_sha256": "70076e147b2e648a354ba0260f1813d08e42f862ee8e779c3be60f076031d093",
+    "shim_sha256": "0cdf716c1392b6f5561c295aadf932a0350ba42addcb87230c36ea151429b6b4",
+    "source_sha256": "5b9131f6d26690bd90d425a589d73d8eea1b17c47bf590ea8964900b135b675c"
+   },
+   "D06": {
+    "absent_symbols": [],
+    "contract_sha256": "fc32e223cf88b5e2a6f6a042144c9a63871eb8f7eb12cba357742a32be1f95b2",
+    "elf_bytes": 132576,
+    "elf_sha256": "316035d603fcae0c3a1a5b334f76961532c5edff62715b3788f1906984f57893",
+    "flags": [
+     "-Os",
+     "-fno-builtin",
+     "--target=thumbv7m-none-eabi",
+     "-std=gnu11",
+     "-ffreestanding",
+     "-nostdinc",
+     "-DNDEBUG",
+     "-w"
+    ],
+    "lang": "c",
+    "project": "libmodbus",
+    "samples_sha256": "1e8ca83b287cf8fe4e53ec7c346331b843591f2904c6247551c34e3b6a5bf666",
+    "shim_sha256": "45ceb2c1a48038d4a7ad65359d7b720e509214794b1626357602ec8da27bae47",
+    "source_sha256": "bed879af37bf2b7c04e370ef4c2b0eaff09b1477dc923b1a0d22c4e26f39b96e"
+   },
+   "D07": {
+    "absent_symbols": [],
+    "contract_sha256": "cff551c140d86fc07debae2982a263cbdcea9a88583e2ce1dd10737a77031841",
+    "elf_bytes": 163884,
+    "elf_sha256": "66f43b7c0608d5081c7d5f3ecf4066d6ec83c3ba1b86db3a71c945fc0da331ab",
+    "flags": [
+     "-Os",
+     "-fno-builtin",
+     "--target=thumbv7m-none-eabi",
+     "-std=gnu11",
+     "-ffreestanding",
+     "-nostdinc",
+     "-DNDEBUG",
+     "-DHAVE_STDINT_H",
+     "-w"
+    ],
+    "lang": "c",
+    "project": "jansson",
+    "samples_sha256": "7aa746b22a3b2390a5bccb2c95ad4d0f1b560775d4392167ca27d4627b1b47ef",
+    "shim_sha256": "f7a012d5b8e1d19c08db2272753da607249de089c6ce3c07fd848db1839c960c",
+    "source_sha256": "239ab9708630e789b5d5b0ea5cb0bd77a5ff879d7e567e500725f7edb356707e"
+   },
+   "D08": {
+    "absent_symbols": [],
+    "contract_sha256": "95f066d70801337e06ee1d86067158245e05177b62b8c85bc0f30935a37b5181",
+    "elf_bytes": 158508,
+    "elf_sha256": "7fc0e80c689706cf06f2a5462c9231a9cb562b7c417fd21b5cbd13713756453f",
+    "flags": [
+     "-Os",
+     "-fno-builtin",
+     "--target=thumbv7m-none-eabi",
+     "-std=gnu11",
+     "-ffreestanding",
+     "-nostdinc",
+     "-DNDEBUG",
+     "-DQCBOR_DISABLE_FLOAT_HW_USE",
+     "-w"
+    ],
+    "lang": "c",
+    "project": "qcbor",
+    "samples_sha256": "3d1222ebff8ab55331d8d1f951a65a426f34dd0d41d8e0b25ac23dfd35fda2ff",
+    "shim_sha256": "04a6d714e04fe4028f7085c0054d9e8bb1aa6970ab2d6ce9f2cc04908b354e2d",
+    "source_sha256": "894451892c7a10660f2075d2a380de0aaee0ea361a500571edad29ed88cb06d2"
+   },
+   "D09": {
+    "absent_symbols": [],
+    "contract_sha256": "51713d7991ad166d03cf627849f2e6fb036283bff72988c5afecd9162b3f6b0b",
+    "elf_bytes": 69664,
+    "elf_sha256": "2d3965fdf11e5a268d10f9424a3fe6dd04f3709bc4e8f8d81bb81199e0b6da01",
+    "flags": [
+     "-Os",
+     "-fno-builtin",
+     "--target=thumbv7m-none-eabi",
+     "-std=gnu11",
+     "-ffreestanding",
+     "-nostdinc",
+     "-DNDEBUG",
+     "-w"
+    ],
+    "lang": "c",
+    "project": "uzlib",
+    "samples_sha256": "74baeff2e078a4f26f41a4d68566d6375487ab98a358fbe056edc358bbf63eb5",
+    "shim_sha256": "10a023faaea2888db066e9e222791c19be0143589125e621902247014f576671",
+    "source_sha256": "a4c6c809a952a02edbd313477ab997ef9168b48247308381ffaae16bcdd1a892"
+   },
+   "D10": {
+    "absent_symbols": [],
+    "contract_sha256": "ada76d2780a057365de5c41565e85f75687cc080a25bc2dd3b7a22ca7127ee21",
+    "elf_bytes": 133728,
+    "elf_sha256": "ba80a74249c497e0259edec1a9ede05e4892ab9608240af06bb43fdcc4b9d178",
+    "flags": [
+     "-Os",
+     "-fno-builtin",
+     "--target=thumbv7m-none-eabi",
+     "-std=gnu11",
+     "-ffreestanding",
+     "-nostdinc",
+     "-DNDEBUG",
+     "-w"
+    ],
+    "lang": "c",
+    "project": "qcbor",
+    "samples_sha256": "be2ac7ed7203ec7df6d080c9e3d3c320662318414410263cd6c9ebdb43d13677",
+    "shim_sha256": "f1f5121f47e936d17264d490c9497bc24c973283c21af3510ddeafb23af88162",
+    "source_sha256": "2b052ac27f11b54c737b3a1309125384a5d4d5fa97958f22e5b8b80221661c58"
+   },
+   "D11": {
+    "absent_symbols": [],
+    "contract_sha256": "65e16e945b1351774755f6a093abf75cd4e0f81c62cb08d13f0453681d4dc153",
+    "elf_bytes": 133264,
+    "elf_sha256": "6e961e913d93f509b979376aea8b03fb35c08ac05822187f1c1414c49c934ab1",
+    "flags": [
+     "-Os",
+     "-fno-builtin",
+     "--target=thumbv7m-none-eabi",
+     "-std=gnu11",
+     "-ffreestanding",
+     "-nostdinc",
+     "-DNDEBUG",
+     "-DHAVE_NETINET_IN_H",
+     "-DHAVE_NETINET_IP_H",
+     "-w"
+    ],
+    "lang": "c",
+    "project": "libmodbus",
+    "samples_sha256": "9e1261aa776660243e264dc558ff538f0e6eb941a7f3c51dbddf75b7d02e67f3",
+    "shim_sha256": "7f5876fa562049381b9d571d376ba4903a2aeb62c501a7bc161173aba33da20b",
+    "source_sha256": "afd52500edeba614590552d65dcc84c9148cf907ae4a3cd25fd706a7231be9ff"
+   },
+   "D12": {
+    "absent_symbols": [],
+    "contract_sha256": "5bfddace0ac99d4864d3b98b2ad01ada072798529ac13608b60870cfac3a06e8",
+    "elf_bytes": 158380,
+    "elf_sha256": "92a2a2e214a9169cdd4cf6f6df915185ffcf0e858f89fc50f56966ea9229afac",
+    "flags": [
+     "-Os",
+     "-fno-builtin",
+     "--target=thumbv7m-none-eabi",
+     "-std=gnu11",
+     "-ffreestanding",
+     "-nostdinc",
+     "-DNDEBUG",
+     "-DQCBOR_DISABLE_FLOAT_HW_USE",
+     "-w"
+    ],
+    "lang": "c",
+    "project": "qcbor",
+    "samples_sha256": "8efc9974ae56f8dbb9c22b7fe123831ae0a93c936df43897ff45378ffe6dba7d",
+    "shim_sha256": "9eb16084565e84da5752d45bbc6bdee0c11a581845c4318d4653e08f0b82780f",
+    "source_sha256": "61455764a336a6470f836f49a9555e70fcd156fc6efc1c0caa4954c35f19acd9"
+   },
+   "D13": {
+    "absent_symbols": [],
+    "contract_sha256": "c5d1f8d389dc22dec7471f7a059fc28fbee47c3bfe1ed73528e36bcedb0ac61c",
+    "elf_bytes": 158380,
+    "elf_sha256": "be37ce659c1801c9dfee4bff56ab4ffb4873f6ab7ed670c12370b4b372fd3137",
+    "flags": [
+     "-Os",
+     "-fno-builtin",
+     "--target=thumbv7m-none-eabi",
+     "-std=gnu11",
+     "-ffreestanding",
+     "-nostdinc",
+     "-DNDEBUG",
+     "-DQCBOR_DISABLE_FLOAT_HW_USE",
+     "-w"
+    ],
+    "lang": "c",
+    "project": "qcbor",
+    "samples_sha256": "2bbfea3ed027f1c39c4443e5753a8360383cde1e90ca8efa5fb1c22b54390a3a",
+    "shim_sha256": "cf4146f0cf67004d9a1b626fbe91e027c809d5b86340572a504745a4df4f3958",
+    "source_sha256": "c929736f35bf9ea92569e9f6bd2c1e16c60a1a61ad4fb5b1771378230fd8ad32"
+   },
+   "D14": {
+    "absent_symbols": [],
+    "contract_sha256": "55f29bf5ea3440499391ab2dc3d9346a221a991801d973c4b7195757acd96ded",
+    "elf_bytes": 158380,
+    "elf_sha256": "107d6771049d64e5a4828400fad76473dea3818f067d2f957864a12fc7e81c0e",
+    "flags": [
+     "-Os",
+     "-fno-builtin",
+     "--target=thumbv7m-none-eabi",
+     "-std=gnu11",
+     "-ffreestanding",
+     "-nostdinc",
+     "-DNDEBUG",
+     "-DQCBOR_DISABLE_FLOAT_HW_USE",
+     "-w"
+    ],
+    "lang": "c",
+    "project": "qcbor",
+    "samples_sha256": "a1d7f4037bf80c63cf8e322f20bc59aa0b6bcf1ed820deb58a8b94c79651758d",
+    "shim_sha256": "d75612d6378b0b3691439a47178139bfed366f9e83460a2610b63857eeaac8d6",
+    "source_sha256": "57e0cf58fac1e615fedce83f28de90e33c4759c48ad9e095cfc199e994de98ac"
+   },
+   "D15": {
+    "absent_symbols": [],
+    "contract_sha256": "b12ea3cd335e43a6a3aa24c9f41c045b74211d2229242673b5991480b020381f",
+    "elf_bytes": 135512,
+    "elf_sha256": "4d5aaf5b5d517126bc7f43007a9d2b278be8fd28b03316f897bbbd78f696fc4a",
+    "flags": [
+     "-Os",
+     "-fno-builtin",
+     "--target=thumbv7m-none-eabi",
+     "-std=gnu11",
+     "-ffreestanding",
+     "-nostdinc",
+     "-DNDEBUG",
+     "-DHAVE_NETINET_IN_H",
+     "-DHAVE_NETINET_IP_H",
+     "-w"
+    ],
+    "lang": "c",
+    "project": "libmodbus",
+    "samples_sha256": "6bde5579ad468baada06e1c71ff071f34093aa898cfee3254c6624ae5946ec5d",
+    "shim_sha256": "a23dedcc0f01ceb230cc57f3540d4a0f3bf2fe1d52835c0f8973688d0c10ba44",
+    "source_sha256": "76c296e557cba6090b091959b2befa8b322ddea5958797b16d0e2a0345bc6bff"
+   },
+   "D16": {
+    "absent_symbols": [],
+    "contract_sha256": "5064fa951dd14905d8bc8f5c30bb3bc5cc05dc17c9b0a37e00af98ab95b27a87",
+    "elf_bytes": 142568,
+    "elf_sha256": "78fb621455e321f95101b5843a18a7b20a3990e92945a725463be972069f6552",
+    "flags": [
+     "-Os",
+     "-fno-builtin",
+     "--target=thumbv7m-none-eabi",
+     "-std=gnu11",
+     "-ffreestanding",
+     "-nostdinc",
+     "-DNDEBUG",
+     "-w"
+    ],
+    "lang": "c",
+    "project": "sds",
+    "samples_sha256": "aa6caf4d9ac8a7f59888984e3afc29918ce1f6a2d1344998b852dc0d4d1de078",
+    "shim_sha256": "8f66c697ff9540626b13b74e0e4943c4380f9f16899fc38156bf790d10b6b691",
+    "source_sha256": "088d4127dd1d3ab2fefa9ea72234fad2473288f81d8ba54f50b037399c71acc0"
+   },
+   "D17": {
+    "absent_symbols": [],
+    "contract_sha256": "7cf76132d8ccd1d3b764eea21dd7a9528ab1039c248ad9ae236fddc6d27456d5",
+    "elf_bytes": 461400,
+    "elf_sha256": "c20377bd9db9924b4840313f33cc8800aea16db096536cf264c02b71e810d332",
+    "flags": [
+     "-Os",
+     "-fno-builtin",
+     "--target=thumbv7m-none-eabi",
+     "-std=gnu11",
+     "-ffreestanding",
+     "-nostdinc",
+     "-DNDEBUG",
+     "-w"
+    ],
+    "lang": "c",
+    "project": "utf8proc",
+    "samples_sha256": "fe0cc48718a597795d9bca235841af840d78e3d535de67203305fe13f1877c33",
+    "shim_sha256": "c4fdbbb9e7a312ab00339d429c51a47f6f4c5aefef6abae4e71e2007f3850542",
+    "source_sha256": "be04714b80ae3719678037615a80fb0228d17b0fc1916ff03909c3e4248bf191"
+   },
+   "D18": {
+    "absent_symbols": [],
+    "contract_sha256": "3ab931f888cc236425e88e87a1b5d9c309a0be0ef4348dbff9dd1f26f0c52e3d",
+    "elf_bytes": 163932,
+    "elf_sha256": "8c94c76f54b80737383a5e7ec57cca1ade60eb89150af6da20984838e03b3d00",
+    "flags": [
+     "-Os",
+     "-fno-builtin",
+     "--target=thumbv7m-none-eabi",
+     "-std=gnu11",
+     "-ffreestanding",
+     "-nostdinc",
+     "-DNDEBUG",
+     "-DHAVE_CONFIG_H",
+     "-DHAVE_STDINT_H",
+     "-w"
+    ],
+    "lang": "c",
+    "project": "jansson",
+    "samples_sha256": "bb6547c11e49e1291bd473b369d5bec1edfdd6e866dbd498bdaec57ad62ff0a0",
+    "shim_sha256": "f461a50324c21812da4edf629be77649d8781a2b8113d0be38a77a75dd405b8b",
+    "source_sha256": "735993ff17f4df5db8ba7ac648e60754ad8d04aca705e4e7673a37826bc16ed3"
+   },
+   "D19": {
+    "absent_symbols": [],
+    "contract_sha256": "ab1bf0993a8a8996db7ed5d419bacaa3bca0715c8a0ed4e36be8d94549e1a1a7",
+    "elf_bytes": 132652,
+    "elf_sha256": "6e49be6d1738e956adaed4fc159982bc48484b70951fed3e4680237a9c9bc05d",
+    "flags": [
+     "-Os",
+     "-fno-builtin",
+     "--target=thumbv7m-none-eabi",
+     "-std=gnu11",
+     "-ffreestanding",
+     "-nostdinc",
+     "-DNDEBUG",
+     "-DHAVE_CONFIG_H",
+     "-DHAVE_STDINT_H",
+     "-w"
+    ],
+    "lang": "c",
+    "project": "jansson",
+    "samples_sha256": "0b085ae2427be559fb630e0982745db023418cc0d8bc9362045bab49e061a56f",
+    "shim_sha256": "f2197d73f9a6f8895c8d761616c583c9a3d815e248d123323833c2b1a936d5c3",
+    "source_sha256": "d6a1b4d614220b6a9153cdb428bc1b2988476a3970ca92844473d049ef089fbf"
+   },
+   "D20": {
+    "absent_symbols": [],
+    "contract_sha256": "d3988cc113d200999f3b58e367c0228b77a5406f6e996576d6763e724602f759",
+    "elf_bytes": 132424,
+    "elf_sha256": "fd43a854d3d17de1f4ee7904f69d2f8eb9ad0a8876295834eee6754424f8e700",
+    "flags": [
+     "-Os",
+     "-fno-builtin",
+     "--target=thumbv7m-none-eabi",
+     "-std=gnu11",
+     "-ffreestanding",
+     "-nostdinc",
+     "-DNDEBUG",
+     "-w"
+    ],
+    "lang": "c",
+    "project": "heatshrink",
+    "samples_sha256": "48bea7d7a52b17d712a0ea12041868f26299133c5bbcdf76dfb9a3b668e3ace5",
+    "shim_sha256": "02cd9500f24ad1df8914d247e3b2596e793cf8664290c77557e3e36281ee535c",
+    "source_sha256": "7712b90165a6c5c0b53aa31d3e02c29ec76506a35b8984b670d4cbc4a8f6174f"
+   },
+   "D21": {
+    "absent_symbols": [],
+    "contract_sha256": "931a475d0bb69d6f84d8ae5b0860afe122a8cda815bb1ccf84e844139fd2a40d",
+    "elf_bytes": 164028,
+    "elf_sha256": "a97cbd1d6d965aed60235256a87b622740bd0553e176f387624302f8ec8b9b32",
+    "flags": [
+     "-Os",
+     "-fno-builtin",
+     "--target=thumbv7m-none-eabi",
+     "-std=gnu11",
+     "-ffreestanding",
+     "-nostdinc",
+     "-DNDEBUG",
+     "-DHAVE_STDINT_H",
+     "-w"
+    ],
+    "lang": "c",
+    "project": "jansson",
+    "samples_sha256": "11de8e2d741621e2dfa4d688f35da5a93f244b1d4ecd6af3bcd0ff66234ad206",
+    "shim_sha256": "63d4d91501e413fcd8baebd06f7e8c5dc14a20a8bb37587ea53e6941f40aaa70",
+    "source_sha256": "746d40887afb76b43742ce258305d807be4a9e0837f6883914b289d3520fcbcb"
+   },
+   "D22": {
+    "absent_symbols": [],
+    "contract_sha256": "4c5c9344ac10c13395c690ced49d12cee9cb7b4e3a632f9041c5bf1e2b9f0d6e",
+    "elf_bytes": 132264,
+    "elf_sha256": "5e5c4e764671896b6fd0348e02305e671c07b76aceab615ae9c4e097ba9aa695",
+    "flags": [
+     "-Os",
+     "-fno-builtin",
+     "--target=thumbv7m-none-eabi",
+     "-std=gnu11",
+     "-ffreestanding",
+     "-nostdinc",
+     "-DNDEBUG",
+     "-w"
+    ],
+    "lang": "c",
+    "project": "jansson",
+    "samples_sha256": "7b78cfc1dd8ee1a4e02fe8cb68d3bf26fe5d214ad28276da2bb4529c3054add7",
+    "shim_sha256": "6866039b97374db601ce00b2088b8d9c569037b6d1ee3c0718695cbc1510268e",
+    "source_sha256": "ebcbf2cbde5af1f15930a60aed2373b789a3e19e15fdb740bda5e35a67a5ebb7"
+   },
+   "D23": {
+    "absent_symbols": [],
+    "contract_sha256": "0001c439bdd1f2e6476415607c7cff285c0744871b680749e5d35ab065b95592",
+    "elf_bytes": 461396,
+    "elf_sha256": "7a96e040898f0ea2e1628f8e2d6b3db024b493bda18cabf9067de80a85f05bcc",
+    "flags": [
+     "-Os",
+     "-fno-builtin",
+     "--target=thumbv7m-none-eabi",
+     "-std=gnu11",
+     "-ffreestanding",
+     "-nostdinc",
+     "-DNDEBUG",
+     "-DUTF8PROC_STATIC",
+     "-w"
+    ],
+    "lang": "c",
+    "project": "utf8proc",
+    "samples_sha256": "3fcbadd2d6b8d50413823436591449c3f56aa9a92f80a95d23c6ee4718758e7a",
+    "shim_sha256": "7a896462fe997c2531b9566a2228ea6f9066e4e89635d213c89aade56341c9cb",
+    "source_sha256": "f6133d567b0c1b38511e43ef5787b0c7f0500faf91195166e3cc37a2f36a625c"
+   },
+   "D24": {
+    "absent_symbols": [],
+    "contract_sha256": "ceae9b74929c88d3c90c8a87e49747af39b5a7aa5b7e82f477043b02a565b4f9",
+    "elf_bytes": 171656,
+    "elf_sha256": "ab6fefaf3989a90c38a640a561c541f1df514749c8ca896db59101ce8e3d3431",
+    "flags": [
+     "-Os",
+     "-fno-builtin",
+     "--target=thumbv7m-none-eabi",
+     "-std=gnu11",
+     "-ffreestanding",
+     "-nostdinc",
+     "-DNDEBUG",
+     "-DHAVE_STDINT_H",
+     "-DCC2LEAN_ARENA=16384",
+     "-DMB_LEN_MAX=16",
+     "-w"
+    ],
+    "lang": "c",
+    "project": "jansson",
+    "samples_sha256": "6a1063ea61febb4648e33cd0680a9d7232d8cc0f69463dd42d5fa5090db28da0",
+    "shim_sha256": "aa2dc719ac7730368c5c3d78d8b1ab69ddcbd31270310539aa8a9f13edf2c1d4",
+    "source_sha256": "b7afe900f743b87514fb7f081b2a477e9d3aafbe7b53f6b063e97f770184baf9"
+   },
+   "D25": {
+    "absent_symbols": [],
+    "contract_sha256": "c9b5305dda42f9414a536ce7177eb25be3b5c14d0089e56b66a4241fd371a74c",
+    "elf_bytes": 461400,
+    "elf_sha256": "5eb489732857cc43b4b38afdefb9ee946fa5b5fb36ab132f8aa086fe97ae53df",
+    "flags": [
+     "-Os",
+     "-fno-builtin",
+     "--target=thumbv7m-none-eabi",
+     "-std=gnu11",
+     "-ffreestanding",
+     "-nostdinc",
+     "-DNDEBUG",
+     "-DUTF8PROC_STATIC",
+     "-w"
+    ],
+    "lang": "c",
+    "project": "utf8proc",
+    "samples_sha256": "cbe648328482288beb1f664f36de4046b8846a7fb516664af820088fa59a9be7",
+    "shim_sha256": "ea8e5a79e7c9100488b1b2871f40b5c7e3da97a441160901231fb3107c5a11ae",
+    "source_sha256": "88b7c2b62d220090f4b05d5fad28252a167c38d9286e5fad2923dd9ecda9091c"
+   },
+   "D26": {
+    "absent_symbols": [],
+    "contract_sha256": "22b2494b7f0640213ed978bb2411808937f5b89f044764c2eef40671e6ecc9a2",
+    "elf_bytes": 144220,
+    "elf_sha256": "0f8a104f3c9edfeadd83d92e93f95f9d35aaaa37a9412444bec6d0a87bbad2fc",
+    "flags": [
+     "-Os",
+     "-fno-builtin",
+     "--target=thumbv7m-none-eabi",
+     "-std=gnu11",
+     "-ffreestanding",
+     "-nostdinc",
+     "-DNDEBUG",
+     "-w"
+    ],
+    "lang": "c",
+    "project": "libcanard",
+    "samples_sha256": "e22cd2efda8614ee467f825a37dbae2ba42fad769bf16a0250508f36f4f8a648",
+    "shim_sha256": "2e654f388e6d1abc6e971d5b0b8018f42b809964418bf519a82c50354b8c94a5",
+    "source_sha256": "167c4bb29b338a9446174b19ef819bfd16b1861a84c3f499d25dd674bc510b9d"
+   },
+   "D27": {
+    "absent_symbols": [],
+    "contract_sha256": "7fb50d0e6b4c91a7f5e1316d3d72f7d38aa7903b98fb33cce9e61f90d7199920",
+    "elf_bytes": 133244,
+    "elf_sha256": "10b1f3e4d0cbeb8fbfbb0380f65246b648be4c619025fe1254a35219884ae7e6",
+    "flags": [
+     "-Os",
+     "-fno-builtin",
+     "--target=thumbv7m-none-eabi",
+     "-std=gnu11",
+     "-ffreestanding",
+     "-nostdinc",
+     "-DNDEBUG",
+     "-w"
+    ],
+    "lang": "c",
+    "project": "libmodbus",
+    "samples_sha256": "d4b817da7badbd4034b1a3f0436b31ff95eef13fe37fdf98ae6edf202b131fc2",
+    "shim_sha256": "b6138f515113c0974e34a667df02e0f868c74712b30033f4e1b7f3b08470cc88",
+    "source_sha256": "f7315cab50e5c43348c83f602ae934e9167e04b5c7dbb042fd7f01ebce1b3531"
+   },
+   "D28": {
+    "absent_symbols": [],
+    "contract_sha256": "20744ed5507d01c9dd85795da300c1892881f7c364cdef9c9ed7449f379d7fab",
+    "elf_bytes": 144544,
+    "elf_sha256": "65d3ea7cdc09b5b2034fd231b02c267bfbc9f57a81c192e6e9567040a6566eae",
+    "flags": [
+     "-Os",
+     "-fno-builtin",
+     "--target=thumbv7m-none-eabi",
+     "-std=gnu11",
+     "-ffreestanding",
+     "-nostdinc",
+     "-DNDEBUG",
+     "-w"
+    ],
+    "lang": "c",
+    "project": "libcanard",
+    "samples_sha256": "c4b628bbabf88671d8f9f795c1162a1661b4a2e001083e4bfe1bf70f41639cab",
+    "shim_sha256": "389f9fc94971bf598d10b7b452092336e1dd43d26287e5cf5dd07be151fc8257",
+    "source_sha256": "f40027d4cf164bb4d12f37b0db380bb15c7985974f98d142aba4a61444c52f8a"
+   },
+   "D29": {
+    "absent_symbols": [],
+    "contract_sha256": "fe1e16ec4a1e3bfd550008a1a0313be7e1b2170079326357e4b09e461110b0f7",
+    "elf_bytes": 133124,
+    "elf_sha256": "5316a5d7558d720b21f23795116f913bc038cbbdd2bf4ee736c858baeea3d572",
+    "flags": [
+     "-Os",
+     "-fno-builtin",
+     "--target=thumbv7m-none-eabi",
+     "-std=gnu11",
+     "-ffreestanding",
+     "-nostdinc",
+     "-DNDEBUG",
+     "-w"
+    ],
+    "lang": "c",
+    "project": "libmodbus",
+    "samples_sha256": "d14aac22188182cda9d0bf7ebfb5163742c4c774f5f5b766b5874ea112f2cbb9",
+    "shim_sha256": "8d6af77072f4888f6e527801725332b994d0c68cb1bb59d1f08e07a4e529d043",
+    "source_sha256": "e8be7e8af3a16895d5a96b1404ae6c7873f962abc73580846cf07fe71cba46bc"
+   },
+   "D30": {
+    "absent_symbols": [],
+    "contract_sha256": "89cb7d53814ee075509b697b9315e1514bb737e46f8e3a1d8a5ff0f3db8ae7ba",
+    "elf_bytes": 143948,
+    "elf_sha256": "c143fb91f51facf66ef9246bb4acba198eb7ad5efb6a1b4a363581b469fc1913",
+    "flags": [
+     "-Os",
+     "-fno-builtin",
+     "--target=thumbv7m-none-eabi",
+     "-std=gnu11",
+     "-ffreestanding",
+     "-nostdinc",
+     "-DNDEBUG",
+     "-w"
+    ],
+    "lang": "c",
+    "project": "libcanard",
+    "samples_sha256": "f92259b05a1398dff30fc32bd62ef20de9f58d5ad598e4d25e35e4f2edf07493",
+    "shim_sha256": "8657ac3fa4ad23e25bd80ab65fe2c361c3eaee0804e0ca8fc1ba6adaccf1ce82",
+    "source_sha256": "729ac093ae36568d3bcd42f0944b3929b805b37390d0a8d07f6493139951f647"
+   },
+   "D31": {
+    "absent_symbols": [],
+    "contract_sha256": "b816e835d1699c2f5ed42f7b8ae9fa0083296680954fcf92e2d54e71feedfa74",
+    "elf_bytes": 461400,
+    "elf_sha256": "f543f052d518367b08993efbcba720813bdb97d4d359758315a1f05b417d3ecf",
+    "flags": [
+     "-Os",
+     "-fno-builtin",
+     "--target=thumbv7m-none-eabi",
+     "-std=gnu11",
+     "-ffreestanding",
+     "-nostdinc",
+     "-DNDEBUG",
+     "-w"
+    ],
+    "lang": "c",
+    "project": "utf8proc",
+    "samples_sha256": "7dba462125695ccb6beab220e0e82ed026da18fa4584b53d610138a9dc313fdc",
+    "shim_sha256": "a9f12382f73a80d7e7464e6e3c797f6b0334ef4ebd9d24305ef5c671b552dbd3",
+    "source_sha256": "c1db0c4c4ff9304e388cd2a3089c6935b7875d53e99237dfc06e38c9d8380bd3"
+   },
+   "D32": {
+    "absent_symbols": [
+     "cfsetispeed",
+     "cfsetospeed",
+     "close",
+     "open",
+     "printf",
+     "read",
+     "select",
+     "strerror",
+     "tcflush",
+     "tcgetattr",
+     "tcsetattr",
+     "write"
+    ],
+    "contract_sha256": "c8e1eb3d6f14c168bc8e48a095d2d4db502339b6ee9bbf92e6391c7c88a5a75e",
+    "elf_bytes": 133728,
+    "elf_sha256": "ffb576ea9e6329734c8ba667843fa264f6da6bbdcd5f3113f6f67021e96c431f",
+    "flags": [
+     "-Os",
+     "-fno-builtin",
+     "--target=thumbv7m-none-eabi",
+     "-std=gnu11",
+     "-ffreestanding",
+     "-nostdinc",
+     "-DNDEBUG",
+     "-w"
+    ],
+    "lang": "c",
+    "project": "libmodbus",
+    "samples_sha256": "e99c684a41e2b88dd4ce2c87534397f7dfd5b15f39a194fe9f484cccb9033071",
+    "shim_sha256": "4f9d4a4e80e657ede03f26bcda5d428b7333b046e761caecfb4b2af408bb8cd2",
+    "source_sha256": "a5c7f771ee951a232fa479facdd2d5cf18c4c6a88b0ef42395b492fa7c8a131a"
+   },
+   "D33": {
+    "absent_symbols": [],
+    "contract_sha256": "b2d60ee28eea8c3e06de2692237de9856714ec0ea05e1374557b25fcb775adde",
+    "elf_bytes": 144036,
+    "elf_sha256": "7ceab7529df0b0df016eea08040b3496921a4e29ce6b149b58a170e52eef4b7e",
+    "flags": [
+     "-Os",
+     "-fno-builtin",
+     "--target=thumbv7m-none-eabi",
+     "-std=gnu11",
+     "-ffreestanding",
+     "-nostdinc",
+     "-DNDEBUG",
+     "-w"
+    ],
+    "lang": "c",
+    "project": "libcanard",
+    "samples_sha256": "f81304720f251e1a0fcc8a3672bd9d5243a8af38280c7998a2658bd171f62360",
+    "shim_sha256": "9b84e47123b6e32dcef927e44471a0e2ad4269d4092ffb48d0f13fdbd8ff3aa6",
+    "source_sha256": "765dfb371cdaa8592ad2f9d6807a3f791bfd92f8580bf4381e9edc97f3504293"
+   },
+   "D34": {
+    "absent_symbols": [
+     "vsnprintf"
+    ],
+    "contract_sha256": "bdfd6a3fb8e129254c024a7b0ef0ab68d84964379997d9ed9b6e9b284383e751",
+    "elf_bytes": 142668,
+    "elf_sha256": "8451e44b44d4ad943f690de0950a7e5b8418c9353949defa10675edb41870678",
+    "flags": [
+     "-Os",
+     "-fno-builtin",
+     "--target=thumbv7m-none-eabi",
+     "-std=gnu11",
+     "-ffreestanding",
+     "-nostdinc",
+     "-DNDEBUG",
+     "-w"
+    ],
+    "lang": "c",
+    "project": "sds",
+    "samples_sha256": "1d7f9b327762bdd7089467a2d705913a0abe5995685c1ac56cb3acf462f211c3",
+    "shim_sha256": "b7a44a4ffc569ee31ae6270c81ed9a1cd2bd7915d003278ea83ff2b0f7610622",
+    "source_sha256": "d144a6f044473a9ca063c6c90da172539ffc170005af551a5a16904211e3943d"
+   },
+   "D35": {
+    "absent_symbols": [
+     "fprintf",
+     "nanosleep",
+     "printf",
+     "stderr",
+     "strerror",
+     "vfprintf"
+    ],
+    "contract_sha256": "2dd3d725db6afa76eff04dff8029374dfd4f2e723a67a67defa5c2c5510f14e0",
+    "elf_bytes": 134536,
+    "elf_sha256": "8b3e65b3962b8798ae5b135b35d8f72f5cdf4df07db063bd1a8f7ef8a4669a2e",
+    "flags": [
+     "-Os",
+     "-fno-builtin",
+     "--target=thumbv7m-none-eabi",
+     "-std=gnu11",
+     "-ffreestanding",
+     "-nostdinc",
+     "-DNDEBUG",
+     "-w"
+    ],
+    "lang": "c",
+    "project": "libmodbus",
+    "samples_sha256": "ba09d8da26cf8316dc76ab2a2bb1dcfd202c5c4ed539cebc28a6d4bd7b11c712",
+    "shim_sha256": "a565ca3924b3002e2044b616d7d29f9364c3fc82ac32675fb2f120544852b586",
+    "source_sha256": "d45c18afb36021bccbef74e468d783fcaf1ef987223f952b6ed187473dbca634"
+   },
+   "D36": {
+    "absent_symbols": [],
+    "contract_sha256": "6d68359ff4da60310f636107380159641ad6187d81e78afe4d4108b66acdfdc6",
+    "elf_bytes": 764016,
+    "elf_sha256": "ca7882322d74f6f4ca5281ff693f5d25d96153e27c2c0b8216bcb65fc2936c59",
+    "flags": [
+     "--edition=2021",
+     "--crate-type=staticlib",
+     "-Cpanic=abort",
+     "-Copt-level=s",
+     "--target",
+     "thumbv7m-none-eabi",
+     "-Awarnings"
+    ],
+    "lang": "rust",
+    "project": "chrono",
+    "samples_sha256": "bd69507ffd35124cc6f0b24b9b272683c3342164c69d8c463c3ecc419a4770e7",
+    "shim_sha256": "0cd74e2163e42ff19482c7eca633664ed370fc0ff48d92b4c990979ba6b53f0c",
+    "source_sha256": "3417ac0de8a920da6f4512c7c1e7bd5d82f7e55b6f86cc97a417615e7efd6d50"
+   },
+   "D37": {
+    "absent_symbols": [],
+    "contract_sha256": "379eaa6b6eb999fb05035e40477c8fefda167dd4d34eeecdfb50e1f7984d8b60",
+    "elf_bytes": 66000,
+    "elf_sha256": "253bca8e78c76460dc84e0695783e0daf22f3b7c03303d15965d141ee7bd127d",
+    "flags": [
+     "--edition=2021",
+     "--crate-type=staticlib",
+     "-Cpanic=abort",
+     "-Copt-level=s",
+     "--target",
+     "thumbv7m-none-eabi",
+     "-Awarnings"
+    ],
+    "lang": "rust",
+    "project": "fastrand",
+    "samples_sha256": "7e3951260f0ce4f1c76a441a9d8c3d661febb000ca76984e70e05d37024e41e2",
+    "shim_sha256": "e5646c2aeb9904d7e7ca275fc82f3c5e9247f588cd4c42189e604fb885e012fd",
+    "source_sha256": "1d8fe6c77098e345fbd8a2d4fad190d7e371606ba40c83935eb4121aa0388738"
+   },
+   "D38": {
+    "absent_symbols": [],
+    "contract_sha256": "515c80eca8d340c91c3a48aa7b9e8f66678fce0f3920d2e631eef2edfa272d9d",
+    "elf_bytes": 66092,
+    "elf_sha256": "58008bc2940620f9fcc44f1a73ab12dc25f8ed3bfd2a8f6a6ca3cf1053a077f0",
+    "flags": [
+     "--edition=2021",
+     "--crate-type=staticlib",
+     "-Cpanic=abort",
+     "-Copt-level=s",
+     "--target",
+     "thumbv7m-none-eabi",
+     "-Awarnings"
+    ],
+    "lang": "rust",
+    "project": "base64ct",
+    "samples_sha256": "fe56dc9008821c7cdde664a1c3e7e21831a4b3cda4b5313d2020d08f7dfba6d6",
+    "shim_sha256": "9c9854c011d123eae5d64931a50e93e3ef2a01045a6200ebee2818e5f40a8d4a",
+    "source_sha256": "106f2e742e30f0e53844d95002d455b1ddc3e590eb662269ae6bebd39763448b"
+   },
+   "D39": {
+    "absent_symbols": [],
+    "contract_sha256": "4fcf546959d223fc5878fb76b73aadeb816c573707eae72a2e647a2604312023",
+    "elf_bytes": 766920,
+    "elf_sha256": "92f6294f59d83b62b957220b53ff56f92190e2de2328cd374c67b4f32dd43c69",
+    "flags": [
+     "--edition=2021",
+     "--crate-type=staticlib",
+     "-Cpanic=abort",
+     "-Copt-level=s",
+     "--target",
+     "thumbv7m-none-eabi",
+     "-Awarnings"
+    ],
+    "lang": "rust",
+    "project": "byteorder",
+    "samples_sha256": "1d027c074fddeabb7c83f7498fb00a06bf0a9a424359167f9efc55bf25e456c6",
+    "shim_sha256": "7973af168651b83180fd5c4ec289ffb4cff94889cd399b602b96d7160424f5a8",
+    "source_sha256": "7ef4e973f6526ac9c229cff53456778c92835a1c85b5434a7459e3940899db28"
+   },
+   "D40": {
+    "absent_symbols": [],
+    "contract_sha256": "bf600ab15fe8768765578f605798b8fa71028a75a14da60db38f53c495d58fef",
+    "elf_bytes": 767288,
+    "elf_sha256": "f7c4f0eb2933ac35d50d997f819fd000d187a2331c935c99a13e3d024ecc2460",
+    "flags": [
+     "--edition=2021",
+     "--crate-type=staticlib",
+     "-Cpanic=abort",
+     "-Copt-level=s",
+     "--target",
+     "thumbv7m-none-eabi",
+     "-Awarnings"
+    ],
+    "lang": "rust",
+    "project": "base64ct",
+    "samples_sha256": "bbe4d181f59b4a91ff16d6b12598e4451debde90fe711c0d87f3a4e6dd1d7d21",
+    "shim_sha256": "5878868670082b65df0800c3866db6b7fef3b77bcc010869d72e58a4db3bc465",
+    "source_sha256": "08d83800e7d733b78c7dc26649e2d49efb9c55efee9c4b2ba6d76eb3ddfcedf0"
+   },
+   "D41": {
+    "absent_symbols": [],
+    "contract_sha256": "eb60b261f4dc4347edeae6ec25728f2bb5aecc1f11c2d40ddb04f3d7f648b8df",
+    "elf_bytes": 767336,
+    "elf_sha256": "48f3241071999ed1bc912e9d519c0c8966f556de45003b1ec242f54f2445ea93",
+    "flags": [
+     "--edition=2021",
+     "--crate-type=staticlib",
+     "-Cpanic=abort",
+     "-Copt-level=s",
+     "--target",
+     "thumbv7m-none-eabi",
+     "-Awarnings"
+    ],
+    "lang": "rust",
+    "project": "byteorder",
+    "samples_sha256": "adfc6d68e1a3dc0888bf2df42c92a26829ce2e1baa804c8746949745266d9f0c",
+    "shim_sha256": "0991a8ec1592c8381921b9659e7ff39a3a56eef3bfa5f50b3a307f7fd6fdc94e",
+    "source_sha256": "1d51f06aa41b25f3730db9dd644dc93935c7eaa8c9e4d46d3fa4929677f0ab87"
+   },
+   "D42": {
+    "absent_symbols": [],
+    "contract_sha256": "c18f41c0491b4809ca19649b788cc8236520bff322944d842573ac9cc55fda88",
+    "elf_bytes": 767368,
+    "elf_sha256": "3a05100d1be504cb21ca6b18973daa7af4083e32a5e01d14aa7814c3f341b011",
+    "flags": [
+     "--edition=2021",
+     "--crate-type=staticlib",
+     "-Cpanic=abort",
+     "-Copt-level=s",
+     "--target",
+     "thumbv7m-none-eabi",
+     "-Awarnings"
+    ],
+    "lang": "rust",
+    "project": "byteorder",
+    "samples_sha256": "04dceed0c78c4f8b3f1eadcdcb15955d5203daf3ee5b16753a2b180f83c92971",
+    "shim_sha256": "66488c89e255ec7ce999a96b6535a62a29b5b368ff3b5af95a2d09baf86ad8bd",
+    "source_sha256": "ce66bced96a848fe70c01467b662e07c292d5ac44e5f09ccc1dc8e0f97a2e2b6"
+   },
+   "D43": {
+    "absent_symbols": [],
+    "contract_sha256": "3fc3df0a8804cff261197b19c30dd893d7a395d5ec14236aadfccf6a005dab7b",
+    "elf_bytes": 766924,
+    "elf_sha256": "9396f1b3d113db96c2ba10b78464515305292f634ffdecb8dc13df667b03c6c2",
+    "flags": [
+     "--edition=2021",
+     "--crate-type=staticlib",
+     "-Cpanic=abort",
+     "-Copt-level=s",
+     "--target",
+     "thumbv7m-none-eabi",
+     "-Awarnings"
+    ],
+    "lang": "rust",
+    "project": "byteorder",
+    "samples_sha256": "91a553a0a8404139fb5b25f9589863d2576ec457746b9a015201421afb33a2d3",
+    "shim_sha256": "0b9098dcf54d14db56ceea6fc143d1a0cd1e5790f6315c681b80af866b92bc6e",
+    "source_sha256": "a21e658cdd26bb242420940dcf9fb938c0beff3e1436261fbebd4757b8cd9cb4"
+   },
+   "D44": {
+    "absent_symbols": [],
+    "contract_sha256": "eafe37795c1a2440486e98d0d1aa78f12722c501cee87922902f9f781bb07048",
+    "elf_bytes": 66028,
+    "elf_sha256": "6a5503e9e7f415aa4d7bdf2b93a351c4670840c9a29bf76a376bd4bb82e9a232",
+    "flags": [
+     "--edition=2021",
+     "--crate-type=staticlib",
+     "-Cpanic=abort",
+     "-Copt-level=s",
+     "--target",
+     "thumbv7m-none-eabi",
+     "-Awarnings"
+    ],
+    "lang": "rust",
+    "project": "byteorder",
+    "samples_sha256": "8cc312ca3e033c39e87b88a571918ff0b569ea886027a22ea8d299f4406559f8",
+    "shim_sha256": "3f5c58ae427cbad54b5b115ee54e9178b834b69e46eb127cd30f70839a522523",
+    "source_sha256": "9ac133b3565871bfe849c17ba5a912d2064e698b93adbc074c385365434d7008"
+   },
+   "D45": {
+    "absent_symbols": [],
+    "contract_sha256": "1e4719985c830c6858248c9a5135527383282e3ff8c87edcc3b82383d6981b9d",
+    "elf_bytes": 66396,
+    "elf_sha256": "2d16f062256f4100d4128705898d47748d0982b65cac19533b2d71ddb161cdfe",
+    "flags": [
+     "--edition=2021",
+     "--crate-type=staticlib",
+     "-Cpanic=abort",
+     "-Copt-level=s",
+     "--target",
+     "thumbv7m-none-eabi",
+     "-Awarnings"
+    ],
+    "lang": "rust",
+    "project": "fastrand",
+    "samples_sha256": "a6511fc147218f311543d28675c7fd22a0a148b10dc629541daac39fd14985b2",
+    "shim_sha256": "49e621936261329b4b609ddba618b1138468bd50da9a90e9b92849b29e0fae1f",
+    "source_sha256": "3ce17df7246fef7b9e0285e0fdce5c17314877f5748504264745193e391f28e1"
+   },
+   "D46": {
+    "absent_symbols": [],
+    "contract_sha256": "afe7a7b2471daeafaea42263bac565f721f5df92a9b575d69bb027dfa900baeb",
+    "elf_bytes": 767260,
+    "elf_sha256": "5f3f8582bfc850f7e0727b2289196bce70e9fc7dee2a3452fc635287ee575eac",
+    "flags": [
+     "--edition=2021",
+     "--crate-type=staticlib",
+     "-Cpanic=abort",
+     "-Copt-level=s",
+     "--target",
+     "thumbv7m-none-eabi",
+     "-Awarnings"
+    ],
+    "lang": "rust",
+    "project": "base64ct",
+    "samples_sha256": "52bb349a654788233dbdca95f066f591d9ff849233ec642ed1f2bc0993882461",
+    "shim_sha256": "efe1fb0a1ad11a655107fbe058c452c60e89177d35263facc5db779ef4636b64",
+    "source_sha256": "ed13006d9c47fa2d07f109f40340e30c8814680391605345a2baad2ef2689b22"
+   },
+   "D47": {
+    "absent_symbols": [],
+    "contract_sha256": "f7aa67696d20625df1d1f7712dd19e1816f520bd1e75d079a30682e1b398f68d",
+    "elf_bytes": 66108,
+    "elf_sha256": "65462b27bf3c25265a23e55feff8ed796fdf4c455873e58b6053cc1a6ba8667f",
+    "flags": [
+     "--edition=2021",
+     "--crate-type=staticlib",
+     "-Cpanic=abort",
+     "-Copt-level=s",
+     "--target",
+     "thumbv7m-none-eabi",
+     "-Awarnings"
+    ],
+    "lang": "rust",
+    "project": "fastrand",
+    "samples_sha256": "d3c7f2b15a055921c68e85c5471fcd3faf73f63bb50fec30fe0e252b13ab057f",
+    "shim_sha256": "4215a0f3646b77b65fbc32abd476a79dcfb2eec87448b2b7d1e2538e9b9d1738",
+    "source_sha256": "6efab77bfb57552c8195997983c50fcc9dfbb6f8413bcdd95715bf6b518afde7"
+   },
+   "D48": {
+    "absent_symbols": [],
+    "contract_sha256": "de849d737b867fc4f8285272fbe06f885751fe6f0fd8f140a588d112dd3296ab",
+    "elf_bytes": 764816,
+    "elf_sha256": "2de07bb2825241489d6b586ecbf11a15e84e98f1d220ba41fe61c28b79e09da7",
+    "flags": [
+     "--edition=2021",
+     "--crate-type=staticlib",
+     "-Cpanic=abort",
+     "-Copt-level=s",
+     "--target",
+     "thumbv7m-none-eabi",
+     "-Awarnings"
+    ],
+    "lang": "rust",
+    "project": "byteorder",
+    "samples_sha256": "fe48f75afc284d6a48a1b7403c30141d11353072697778d737ad504245489f11",
+    "shim_sha256": "03a4be4a192176652ff44047fc5a7c9858128564c3164356fb6d08a7f7969f3f",
+    "source_sha256": "dc31a25cf9423c68fb3619290b975e798eb00fdc345047af09c64582a75fd4fd"
+   },
+   "D49": {
+    "absent_symbols": [],
+    "contract_sha256": "34d45a42c3090ae65dab4ace9861c3b094ec92c62a7ef8f1bfabccd03f86ef09",
+    "elf_bytes": 764604,
+    "elf_sha256": "28d26706882b2608841dbce5a505f87b5e1b4d98fc54a3889d001008b68f9f21",
+    "flags": [
+     "--edition=2021",
+     "--crate-type=staticlib",
+     "-Cpanic=abort",
+     "-Copt-level=s",
+     "--target",
+     "thumbv7m-none-eabi",
+     "-Awarnings"
+    ],
+    "lang": "rust",
+    "project": "byteorder",
+    "samples_sha256": "789bcb83d68fdfec2506563fe00b49cd7332d05d4c89d4349834b338276e1023",
+    "shim_sha256": "e37be2369bedb0314146927566ba4cf68e123149b62a394890d1f468f19f0885",
+    "source_sha256": "ad617bd99e094a65bd5a5eb3ca13af68d628b885568e4349736f2de3f4461cb8"
+   },
+   "D50": {
+    "absent_symbols": [],
+    "contract_sha256": "b9f85bc5a1a103cc00c000f65b5ffcfe35916eda28068cebf6b2e930b49794c1",
+    "elf_bytes": 66060,
+    "elf_sha256": "6e16592b73c04827a1eb27725f7f4286c2d728acc9d54578465d432fc13ee6c3",
+    "flags": [
+     "--edition=2021",
+     "--crate-type=staticlib",
+     "-Cpanic=abort",
+     "-Copt-level=s",
+     "--target",
+     "thumbv7m-none-eabi",
+     "-Awarnings"
+    ],
+    "lang": "rust",
+    "project": "chrono",
+    "samples_sha256": "6dbfcbe0d77a8e20e80790b64a61f3646c70f7bb807914546f6849f6559af313",
+    "shim_sha256": "7de1ca2b05fb3fdc8a2f37048ef9edee473e5957460bbe72aad3f615a0e99a20",
+    "source_sha256": "3ce1cd6d3f620631580c2cd5e0837d03c15b859994a1c86c4f794461aade7a9e"
+   }
+  }
+ },
+ "layout_sha256": "636a35fab77a2cfd0cc859462519997c015be25b1e3ec5c336c6db884e2329f7",
+ "projects": {
+  "base64ct": {
+   "commit": "5c1cd0e4565d18f5dec08143a086a9011a97f390",
+   "url": "https://github.com/RustCrypto/formats"
+  },
+  "byteorder": {
+   "commit": "26fab7072f690578170fec7dc1563d8a7b0e15a6",
+   "url": "https://github.com/BurntSushi/byteorder"
+  },
+  "chrono": {
+   "commit": "e7742ad343abc486d11655b2b8e1a6520e6e82ec",
+   "url": "https://github.com/chronotope/chrono"
+  },
+  "fastrand": {
+   "commit": "3ec0158cfee9bba43dccd3132fa07f1388f6b6cd",
+   "url": "https://github.com/smol-rs/fastrand"
+  },
+  "heatshrink": {
+   "commit": "7d419e1fa4830d0b919b9b6a91fe2fb786cf3280",
+   "url": "https://github.com/atomicobject/heatshrink"
+  },
+  "inih": {
+   "commit": "523093ea012a3591550a676f9d811557a1243ee0",
+   "url": "https://github.com/benhoyt/inih"
+  },
+  "ipnet": {
+   "commit": "cbf2cda5d652f2478f7e97b4870faba4a3be0f79",
+   "url": "https://github.com/krisprice/ipnet"
+  },
+  "jansson": {
+   "commit": "f45949628af4dedf148f3d806407f44eb17d8872",
+   "url": "https://github.com/akheron/jansson"
+  },
+  "libcanard": {
+   "commit": "ca285a4426ac51ad96fad2b64e9db52ba36bfee5",
+   "url": "https://github.com/OpenCyphal/libcanard"
+  },
+  "libmodbus": {
+   "commit": "a9b025d12289855490b10d77461c99e001abfc0f",
+   "url": "https://github.com/stephane/libmodbus"
+  },
+  "lwrb": {
+   "commit": "d962f5199329971ee36fbd97a50ec68817ed172c",
+   "url": "https://github.com/MaJerle/lwrb"
+  },
+  "qcbor": {
+   "commit": "d38b27141766c17f1a2e85747277d5c9af578452",
+   "url": "https://github.com/laurencelundblade/QCBOR"
+  },
+  "sds": {
+   "commit": "5347739b1581fcba74fd5cab1fc21d2aef317d71",
+   "url": "https://github.com/antirez/sds"
+  },
+  "siphasher": {
+   "commit": "d03763fe8a45a5e7653df673398376174a2ffe5f",
+   "url": "https://github.com/jedisct1/rust-siphash"
+  },
+  "utf8proc": {
+   "commit": "f72a4023617e2d879f2ca93086fd02bc7e3149fe",
+   "url": "https://github.com/JuliaStrings/utf8proc"
+  },
+  "uzlib": {
+   "commit": "6d60d651a4499a64f2e5b21b4cc08d98cb84b5c1",
+   "url": "https://github.com/pfalcon/uzlib"
+  }
+ },
+ "runtime_sha256": {
+  "armv6m": "38e848c5382c345de876788221b56d599ddacb600c133387288219d3657c1f5c",
+  "armv7m": "43750ac5d2bd7c0ae127f3513a3b90aa527e03140cdb475eca88f52c7d945a24"
+ },
+ "side": "dev",
+ "support_sha256": "25e9a160d98aea185c4595878f77c774d48192d6a047f48c1aa3816c66625df5",
+ "tools": {
+  "clang": "Ubuntu clang version 18.1.3 (1ubuntu1)",
+  "lld": "Ubuntu LLD 18.1.3 (compatible with GNU linkers)",
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)"
+ }
+}
