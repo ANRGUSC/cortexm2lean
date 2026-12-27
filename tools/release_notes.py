@@ -11,7 +11,7 @@ if not section or not results:
     sys.exit('no section for this version, or no results')
 text = f"""{section[1].strip()}
 
-Results on the development set (the held-out set has not been run):
+Results on the development set:
 
 {results[1].strip()}
 

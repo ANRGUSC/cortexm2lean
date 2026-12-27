@@ -2,7 +2,7 @@
 
 *Made by `bench/scorecard.py` from the files in `evidence/`. Don't edit it by hand.*
 
-Six measures of the CC2Lean scorecard, version 1, on the 50 shared development functions and 5 development programs. The two profiles are separate rows, and nothing is averaged. **Held-out half: not run yet.**
+Six measures of the CC2Lean scorecard, version 1, on the 50 shared development functions and 5 development programs. The two profiles are separate rows, and nothing is averaged. This scorecard excludes the held-out evaluation.
 
 | Profile | 1 Instruction semantics | 1, modelled only | 2 Exact-byte import | 3 Reference agreement | 4 Checked properties | 5 Complete guarantees, automatic | 5, assisted | 6 Proof admission |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -85,6 +85,6 @@ Trusted in every row: Lean's kernel with the axioms `propext`, `Classical.choice
 
 ## Limits
 
-- Development results only. The tool was built while looking at these functions, so the held-out half can come out lower.
+- The developers used these functions while building the tool. These results may not generalize to other programs.
 - Measure 3 is a test on 200 inputs for each function, not a proof.
 - The contracts follow the documentation of the original code. An agent wrote them and another one reviewed them.

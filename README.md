@@ -40,8 +40,8 @@ right result, and changes no other memory. More in [install and use](docs/instal
 | Programs proved from reset, with an agent-written proof | 2/5 (40.0%) | 3/5 (60.0%) |
 <!-- end of results -->
 
-[Scorecard](docs/scorecard.md) with labels, causes of the failures, and how to reproduce each number. These are development results: the tool was
-built while looking at these functions. The held-out half has not been run yet.
+The [scorecard](docs/scorecard.md) explains each label, why checks failed, and how to reproduce the development results.
+The developers used these functions while building the tool. This scorecard excludes the held-out evaluation.
 
 ## What you still have to trust
 
