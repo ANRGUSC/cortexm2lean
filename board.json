@@ -120,7 +120,18 @@
       "decision": null,
       "depends_on": [],
       "kind": "development",
-      "lease": null,
+      "lease": {
+        "branch": "agent/thumb-checks/validate-53b025c",
+        "expires": 1798395104,
+        "owner": "thumb-validation-53b025c",
+        "scopes": [
+          "area/isa/control-flow",
+          "path/.github/workflows/thumb-53b025c.yml",
+          "path/CortexM/Machine/Tests.lean",
+          "path/README.md"
+        ],
+        "token": "c729ec229e3b425f9d2a3215de697633"
+      },
       "notes": [
         {
           "at": 1798393033,
@@ -137,6 +148,11 @@
           "author": "thumb-checks-64f3d4",
           "checkpoint": "53b025cba69e4997a276930d47922bd6e002051a",
           "text": "Test and documentation checkpoint ready for independent review. Python fixture and profile checks passed. Lean build pending."
+        },
+        {
+          "at": 1798393304,
+          "author": "thumb-validation-53b025c",
+          "text": "Isolated machine-test validation of review checkpoint 53b025c."
         }
       ],
       "scopes": [
@@ -200,5 +216,5 @@
       "title": "Identify useful focused tasks and review needs"
     }
   },
-  "updated": 1798393101
+  "updated": 1798393304
 }
