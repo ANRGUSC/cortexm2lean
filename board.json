@@ -120,12 +120,27 @@
       "decision": null,
       "depends_on": [],
       "kind": "development",
-      "lease": null,
+      "lease": {
+        "branch": "agent/thumb-checks/boundaries-64f3d4",
+        "expires": 1798394850,
+        "owner": "thumb-checks-64f3d4",
+        "scopes": [
+          "area/isa/control-flow",
+          "path/CortexM/Machine/Tests.lean",
+          "path/README.md"
+        ],
+        "token": "cd2515512e8240ee9442fda17763f804"
+      },
       "notes": [
         {
           "at": 1798393033,
           "author": "thumb-checks-64f3d4",
           "text": "Focused tests and documentation only."
+        },
+        {
+          "at": 1798393050,
+          "author": "thumb-checks-64f3d4",
+          "text": "Preparing isolated tests and README update."
         }
       ],
       "scopes": [
@@ -189,5 +204,5 @@
       "title": "Identify useful focused tasks and review needs"
     }
   },
-  "updated": 1798393033
+  "updated": 1798393050
 }

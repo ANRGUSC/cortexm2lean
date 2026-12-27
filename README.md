@@ -38,6 +38,27 @@ Board as of 2026-12-27 17:37 UTC. Claims expire automatically; allow 60 seconds 
   - 2026-12-26 13:28 UTC · **ledger** — Expired claim by claude-campaign on agent/thumb-model. Resume from its notes.
   - 2026-12-26 13:28 UTC · **claude-campaign** — Closing the task after merge.
 
+### `triage` — Identify useful focused tasks and review needs
+
+- Kind: coordination · start from `multi-agent`
+- Scopes: `area/triage`
+- Acceptance: Add actionable work with explicit scopes and acceptance criteria; avoid duplicating active work.
+
+## Reserved
+
+### `thumb-boundaries` — Thumb execution boundary tests
+
+- Kind: development · start from `a6809b77abdfe0c4ae47e4eadad441cc54c7629e`
+- Scopes: `area/isa/control-flow`, `path/CortexM/Machine/Tests.lean`, `path/README.md`
+- Acceptance: Add focused machine checks and clarify model assumptions in the README.
+- Owner: thumb-checks-64f3d4 · branch `agent/thumb-checks/boundaries-64f3d4` · expires **2026-12-27 18:07 UTC**
+- Held scopes: `area/isa/control-flow`, `path/CortexM/Machine/Tests.lean`, `path/README.md`
+- Recent notes:
+  - 2026-12-27 17:37 UTC · **thumb-checks-64f3d4** — Focused tests and documentation only.
+  - 2026-12-27 17:37 UTC · **thumb-checks-64f3d4** — Preparing isolated tests and README update.
+
+## Waiting
+
 ### `thumb-flow` — Extend modeled control flow
 
 - Kind: development · start from `13ed1591d813845c43380f7e10fd537b3adaec07`
@@ -45,32 +66,11 @@ Board as of 2026-12-27 17:37 UTC. Claims expire automatically; allow 60 seconds 
 - Acceptance: Add high registers, real fetch and branch/return semantics with precise failure behavior, proofs, and tests.
 - Last owner (expired): claude-campaign · branch `multi-agent` · expires **2026-12-26 13:43 UTC**
 - Held scopes: `area/isa/control-flow`
+- Waiting on: thumb-boundaries held by thumb-checks-64f3d4 until 2026-12-27 18:07 UTC (+60s grace)
 - Recent notes:
   - 2026-12-26 04:00 UTC · **claude-campaign** — Full Thumb model and cohort replay under way.
   - 2026-12-26 13:28 UTC · **ledger** — Expired claim by claude-campaign on agent/thumb-model. Resume from its notes.
   - 2026-12-26 13:28 UTC · **claude-campaign** — Closing the task after merge.
-
-### `triage` — Identify useful focused tasks and review needs
-
-- Kind: coordination · start from `multi-agent`
-- Scopes: `area/triage`
-- Acceptance: Add actionable work with explicit scopes and acceptance criteria; avoid duplicating active work.
-
-### `thumb-boundaries` — Thumb execution boundary tests
-
-- Kind: development · start from `a6809b77abdfe0c4ae47e4eadad441cc54c7629e`
-- Scopes: `area/isa/control-flow`, `path/CortexM/Machine/Tests.lean`, `path/README.md`
-- Acceptance: Add focused machine checks and clarify model assumptions in the README.
-- Recent notes:
-  - 2026-12-27 17:37 UTC · **thumb-checks-64f3d4** — Focused tests and documentation only.
-
-## Reserved
-
-None.
-
-## Waiting
-
-None.
 
 ## Done
 
