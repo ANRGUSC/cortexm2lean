@@ -31,6 +31,13 @@ class Scorecard(unittest.TestCase):
         table = readme.split('<!-- results -->', 1)[1].split('<!-- end of results -->', 1)[0].strip()
         self.assertIn(f'\nResults on the development set:\n\n{table}\n', notes)
 
+    def test_development_scope(self):
+        data = json.loads((ROOT / 'evidence/scorecard-dev.json').read_text())
+        self.assertEqual((data['side'], data['held_out']), ('development', 'excluded'))
+        for name in ('README.md', 'docs/scorecard.md'):
+            with self.subTest(name=name):
+                self.assertIn('This scorecard excludes the held-out evaluation.', (ROOT / name).read_text())
+
     def test_one_version(self):
         v = tomllib.loads((ROOT / 'lakefile.toml').read_text())['version']
         self.assertIn(f'\n## {v}', (ROOT / 'CHANGELOG.md').read_text())

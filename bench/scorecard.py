@@ -84,7 +84,7 @@ def programs(profile, evidence):
 def build():
     man, cov, coh, pro, prg = (load(p) for p in ('bench/manifest.json', 'evidence/instruction-coverage.json', 'evidence/cohort-dev.json',
                                                  'evidence/proofs-dev.json', 'evidence/programs-dev.json'))
-    out = {'scorecard': 1, 'tool': 'CortexM2Lean', 'side': 'development', 'made_by': 'bench/scorecard.py', 'profiles': {}, 'held_out': 'not run'}
+    out = {'scorecard': 1, 'tool': 'CortexM2Lean', 'side': 'development', 'made_by': 'bench/scorecard.py', 'profiles': {}, 'held_out': 'excluded'}
     for p, name in PROFILES.items():
         total = load(f'tests/machine/profiles/{p}.json')['count']
         r = {'name': name}
@@ -148,7 +148,7 @@ def page(d):
     t = ['# Scorecard, development half', '',
          '*Made by `bench/scorecard.py` from the files in `evidence/`. Don\'t edit it by hand.*', '',
          'Six measures of the CC2Lean scorecard, version 1, on the 50 shared development functions and 5 development programs. '
-         'The two profiles are separate rows, and nothing is averaged. **Held-out half: not run yet.**', '',
+         'The two profiles are separate rows, and nothing is averaged. This scorecard excludes the held-out evaluation.', '',
          table(['Profile', '1 Instruction semantics', '1, modelled only', '2 Exact-byte import', '3 Reference agreement', '4 Checked properties',
                 '5 Complete guarantees, automatic', '5, assisted', '6 Proof admission'],
                [[f"**{p['name']}**", cell(m['1']), m['1']['modelled_only'] if m['1'] else 'not measured', cell(m['2']), cell(m['3']), cell(m['4']),
@@ -195,7 +195,7 @@ def page(d):
           'Trusted in every row: Lean\'s kernel with the axioms `propext`, `Classical.choice` and `Quot.sound`, the statement of the contract, the instruction model, and the reading of the ELF, '
           'which a second reader without shared code checks byte by byte.', '',
           '## Limits', '',
-          '- Development results only. The tool was built while looking at these functions, so the held-out half can come out lower.',
+          '- The developers used these functions while building the tool. These results may not generalize to other programs.',
           '- Measure 3 is a test on 200 inputs for each function, not a proof.',
           '- The contracts follow the documentation of the original code. An agent wrote them and another one reviewed them.', '']
     return '\n'.join(t)
