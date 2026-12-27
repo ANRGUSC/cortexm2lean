@@ -120,18 +120,7 @@
       "decision": null,
       "depends_on": [],
       "kind": "development",
-      "lease": {
-        "branch": "agent/thumb-checks/validate-53b025c",
-        "expires": 1798395104,
-        "owner": "thumb-validation-53b025c",
-        "scopes": [
-          "area/isa/control-flow",
-          "path/.github/workflows/thumb-53b025c.yml",
-          "path/CortexM/Machine/Tests.lean",
-          "path/README.md"
-        ],
-        "token": "c729ec229e3b425f9d2a3215de697633"
-      },
+      "lease": null,
       "notes": [
         {
           "at": 1798393033,
@@ -153,6 +142,12 @@
           "at": 1798393304,
           "author": "thumb-validation-53b025c",
           "text": "Isolated machine-test validation of review checkpoint 53b025c."
+        },
+        {
+          "at": 1798393365,
+          "author": "thumb-validation-53b025c",
+          "checkpoint": "53b025cba69e4997a276930d47922bd6e002051a",
+          "text": "No isolated machine-only CI run. Lean validation remains pending for independent review."
         }
       ],
       "scopes": [
@@ -216,5 +211,5 @@
       "title": "Identify useful focused tasks and review needs"
     }
   },
-  "updated": 1798393304
+  "updated": 1798393365
 }
