@@ -43,7 +43,19 @@ right result, and changes no other memory. More in [install and use](docs/instal
 [Scorecard](docs/scorecard.md) with labels, causes of the failures, and how to reproduce each number. These are development results: the tool was
 built while looking at these functions. The held-out half has not been run yet.
 
-## What you still have to trust
+## Trust Boundary & Known Limitations
+
+CortexM2Lean models Thumb on ARMv6-M and ARMv7-M. ARM2Lean targets AArch64.
+Its fixed-width instruction layout and PC rules do not carry over here.
+A Thumb instruction starts on a halfword boundary. A wide encoding needs a
+second executable halfword, even when its IT condition fails. On ARMv7-M
+an IT slot covers one instruction of either width. ADR and ordinary literal
+loads use the word-aligned value of PC + 4, while immediate B uses PC + 4
+without rounding. See the [machine checks](CortexM/Machine/Tests.lean).
+
+A proof relates the selected bytes and contract to the model under the
+following assumptions. It does not establish that a compiler preserved the
+source program or that the deployed board matches the model.
 
 - Lean's kernel with its three standard axioms. No `sorry`, no `native_decide`, no `bv_decide` in these proofs.
 - The [instruction model](docs/semantics.md). It agrees with two emulators (Unicorn and qemu) on all test vectors, but was not compared with silicon.

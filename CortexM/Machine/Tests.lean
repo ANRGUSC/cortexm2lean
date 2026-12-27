@@ -31,6 +31,30 @@ def faults (n : Nat) (c : Config) (s : State) (k : Fault) : Bool :=
   | .halted (.fault j) _ => j == k
   | _ => false
 
+-- Restrict executable memory to one halfword. Only a wide prefix needs another fetch.
+private def oneHalf (w : Nat) : Config :=
+  { (cfg [w]) with regions := [⟨0x08000000, 2, .rom⟩] }
+
+example : after 1 (oneHalf 0xBF00) (init 0 0) (fun s => s.pc == 0x08000002) = true := by
+  decide +kernel
+example : faults 1 (oneHalf 0xF042) (init 0 0) (.fetch 0x08000002) = true := by decide +kernel
+example : faults 1 (cfg [0xBF00]) { (init 0 0) with pc := 0x08000001 }
+    (.fetch 0x08000001) = true := by decide +kernel
+
+-- ITE EQ with Z clear skips ORR.W at +2 as one slot, then executes MOVNE r1, #0.
+-- The narrow MOV in IT must preserve Z even though the result is zero.
+example : after 3 (cfg [0xBF0C, 0xF042, 0x0202, 0x2100]) (init 0 7)
+    (fun s => s.pc == 0x08000008 && s.it == 0 && s.r 2 == 0 && s.r 1 == 0 && !s.f.z)
+    = true := by decide +kernel
+
+-- At +2, ADR and LDR literal use aligned PC+4 (+4), while B +0 uses +6.
+example : after 2 (cfg [0xBF00, 0xA000]) (init 0 0)
+    (fun s => s.r 0 == 0x08000004) = true := by decide +kernel
+example : after 2 (cfg [0xBF00, 0x4800, 0x5678, 0x1234]) (init 0 0)
+    (fun s => s.r 0 == 0x12345678) = true := by decide +kernel
+example : after 2 (cfg [0xBF00, 0xE000]) (init 0 0)
+    (fun s => s.pc == 0x08000006) = true := by decide +kernel
+
 -- ldr r2, [r0]; orr r2, r2, #2; str r2, [r0]; strh r2, [r0, #4]
 example : after 4 (cfg [0x6802, 0xF042, 0x0202, 0x6002, 0x8082]) (init 0x40000100 0)
     (fun s => s.trace == [.write 4 0x40000100 0x40000102, .write 2 0x40000104 0x102]
