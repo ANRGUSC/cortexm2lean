@@ -1,0 +1,33 @@
+{
+  "repo": "ANRGUSC/cortexm2lean",
+  "title": "CortexM2Lean 0.2.0",
+  "tag": "v0.2.0",
+  "build": 52146430120,
+  "artifact": 17990937276,
+  "artifact_name": "release",
+  "target": "64f3d4ebd407be4ad9b6e4a5352f2940a77e160b",
+  "oid": "4d644c1ffc7dc7ca4f2a29076e69457636e9133d",
+  "digest": "sha256:3f8e977daad19b9dacd2c4ee487a5211b85e8b8719c6613848198a59c80e3228",
+  "files": {
+    "SHA256SUMS": "a0608ce2e2322b26ad544409bd134069173f79e450569faaa9e515f71114a258",
+    "cortexm2lean-0.2.0-py3-none-any.whl": "321063e83fbd1cbca7479658058e16a6400e00cfda17aa11bf561d18aad74006",
+    "cortexm2lean-0.2.0.tar.gz": "23dbd22732889de7260fa1f129e288c1eafc0e0e656baa2c2bff56b20169f2e1"
+  },
+  "notes": "d5643a40dffa1a199de7a3a0b9e0500dc8af6a4264108886ab11faa019eef114",
+  "runs": [
+    [
+      52146430120,
+      "push",
+      "release/annotate-v0.2.0",
+      "8e85c19173d9129182868019f29bef564cd7ee42",
+      "annotate-release.yml"
+    ],
+    [
+      52080147591,
+      "push",
+      "main",
+      "64f3d4ebd407be4ad9b6e4a5352f2940a77e160b",
+      "ci.yml"
+    ]
+  ]
+}
