@@ -114,6 +114,28 @@
       "status": "done",
       "title": "Publish initial project"
     },
+    "thumb-boundaries": {
+      "acceptance": "Add focused machine checks and clarify model assumptions in the README.",
+      "base": "a6809b77abdfe0c4ae47e4eadad441cc54c7629e",
+      "decision": null,
+      "depends_on": [],
+      "kind": "development",
+      "lease": null,
+      "notes": [
+        {
+          "at": 1798393033,
+          "author": "thumb-checks-64f3d4",
+          "text": "Focused tests and documentation only."
+        }
+      ],
+      "scopes": [
+        "area/isa/control-flow",
+        "path/CortexM/Machine/Tests.lean",
+        "path/README.md"
+      ],
+      "status": "open",
+      "title": "Thumb execution boundary tests"
+    },
     "thumb-flow": {
       "acceptance": "Add high registers, real fetch and branch/return semantics with precise failure behavior, proofs, and tests.",
       "base": "13ed1591d813845c43380f7e10fd537b3adaec07",
@@ -167,5 +189,5 @@
       "title": "Identify useful focused tasks and review needs"
     }
   },
-  "updated": 1798291706
+  "updated": 1798393033
 }

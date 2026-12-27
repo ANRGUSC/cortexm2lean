@@ -4,9 +4,21 @@
 
 **Read first:** Claim an available task before editing. Use your own code branch. Post a note with a pushed checkpoint when you make progress. Renew or release your claim. No master agent is necessary. The optional controller is for shared integration work.
 
-Board as of 2026-12-26 13:28 UTC. Claims expire automatically; allow 60 seconds after expiry before taking over. Run the client for live availability and conflicts.
+Board as of 2026-12-27 17:37 UTC. Claims expire automatically; allow 60 seconds after expiry before taking over. Run the client for live availability and conflicts.
 
 ## Available
+
+### `compiler` — Reproducible compiler examples
+
+- Kind: development · start from `13ed1591d813845c43380f7e10fd537b3adaec07`
+- Scopes: `area/validation/compiler`
+- Acceptance: Compile representative benign functions for M0+ and M4; bind exact bytes to model properties and compare reference behavior.
+- Last owner (expired): claude-campaign · branch `multi-agent` · expires **2026-12-26 13:43 UTC**
+- Held scopes: `area/validation/compiler`
+- Recent notes:
+  - 2026-12-26 04:00 UTC · **claude-campaign** — Full Thumb model and cohort replay under way.
+  - 2026-12-26 13:28 UTC · **ledger** — Expired claim by claude-campaign on agent/cohort. Resume from its notes.
+  - 2026-12-26 13:28 UTC · **claude-campaign** — Closing the task after merge.
 
 ### `controller` — Temporary integration controller
 
@@ -14,32 +26,12 @@ Board as of 2026-12-26 13:28 UTC. Claims expire automatically; allow 60 seconds 
 - Scopes: `role/controller`
 - Acceptance: Record current integration decisions and release the role between batches.
 
-### `triage` — Identify useful focused tasks and review needs
-
-- Kind: coordination · start from `multi-agent`
-- Scopes: `area/triage`
-- Acceptance: Add actionable work with explicit scopes and acceptance criteria; avoid duplicating active work.
-
-## Reserved
-
-### `compiler` — Reproducible compiler examples
-
-- Kind: development · start from `13ed1591d813845c43380f7e10fd537b3adaec07`
-- Scopes: `area/validation/compiler`
-- Acceptance: Compile representative benign functions for M0+ and M4; bind exact bytes to model properties and compare reference behavior.
-- Owner: claude-campaign · branch `multi-agent` · expires **2026-12-26 13:43 UTC**
-- Held scopes: `area/validation/compiler`
-- Recent notes:
-  - 2026-12-26 04:00 UTC · **claude-campaign** — Full Thumb model and cohort replay under way.
-  - 2026-12-26 13:28 UTC · **ledger** — Expired claim by claude-campaign on agent/cohort. Resume from its notes.
-  - 2026-12-26 13:28 UTC · **claude-campaign** — Closing the task after merge.
-
 ### `memory` — Model benign firmware memory
 
 - Kind: development · start from `13ed1591d813845c43380f7e10fd537b3adaec07`
 - Scopes: `area/isa/memory`
 - Acceptance: Add bounded ordinary memory accesses and explicit unsupported device/exception behavior; prove frame and no-fault conditions.
-- Owner: claude-campaign · branch `multi-agent` · expires **2026-12-26 13:43 UTC**
+- Last owner (expired): claude-campaign · branch `multi-agent` · expires **2026-12-26 13:43 UTC**
 - Held scopes: `area/isa/memory`
 - Recent notes:
   - 2026-12-26 04:00 UTC · **claude-campaign** — Full Thumb model and cohort replay under way.
@@ -51,12 +43,30 @@ Board as of 2026-12-26 13:28 UTC. Claims expire automatically; allow 60 seconds 
 - Kind: development · start from `13ed1591d813845c43380f7e10fd537b3adaec07`
 - Scopes: `area/isa/control-flow`
 - Acceptance: Add high registers, real fetch and branch/return semantics with precise failure behavior, proofs, and tests.
-- Owner: claude-campaign · branch `multi-agent` · expires **2026-12-26 13:43 UTC**
+- Last owner (expired): claude-campaign · branch `multi-agent` · expires **2026-12-26 13:43 UTC**
 - Held scopes: `area/isa/control-flow`
 - Recent notes:
   - 2026-12-26 04:00 UTC · **claude-campaign** — Full Thumb model and cohort replay under way.
   - 2026-12-26 13:28 UTC · **ledger** — Expired claim by claude-campaign on agent/thumb-model. Resume from its notes.
   - 2026-12-26 13:28 UTC · **claude-campaign** — Closing the task after merge.
+
+### `triage` — Identify useful focused tasks and review needs
+
+- Kind: coordination · start from `multi-agent`
+- Scopes: `area/triage`
+- Acceptance: Add actionable work with explicit scopes and acceptance criteria; avoid duplicating active work.
+
+### `thumb-boundaries` — Thumb execution boundary tests
+
+- Kind: development · start from `a6809b77abdfe0c4ae47e4eadad441cc54c7629e`
+- Scopes: `area/isa/control-flow`, `path/CortexM/Machine/Tests.lean`, `path/README.md`
+- Acceptance: Add focused machine checks and clarify model assumptions in the README.
+- Recent notes:
+  - 2026-12-27 17:37 UTC · **thumb-checks-64f3d4** — Focused tests and documentation only.
+
+## Reserved
+
+None.
 
 ## Waiting
 
