@@ -25,6 +25,12 @@ class Scorecard(unittest.TestCase):
             self.assertTrue(cells[4].startswith(f'{proved}/50 '))
             self.assertTrue(cells[7].startswith(f'{200 * proved}/10000 '))
 
+    def test_release_notes_label_development_results(self):
+        notes = subprocess.check_output([sys.executable, ROOT / 'tools/release_notes.py'], text=True)
+        readme = (ROOT / 'README.md').read_text()
+        table = readme.split('<!-- results -->', 1)[1].split('<!-- end of results -->', 1)[0].strip()
+        self.assertIn(f'\nResults on the development set:\n\n{table}\n', notes)
+
     def test_one_version(self):
         v = tomllib.loads((ROOT / 'lakefile.toml').read_text())['version']
         self.assertIn(f'\n## {v}', (ROOT / 'CHANGELOG.md').read_text())
