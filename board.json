@@ -120,17 +120,7 @@
       "decision": null,
       "depends_on": [],
       "kind": "development",
-      "lease": {
-        "branch": "agent/thumb-checks/boundaries-64f3d4",
-        "expires": 1798394850,
-        "owner": "thumb-checks-64f3d4",
-        "scopes": [
-          "area/isa/control-flow",
-          "path/CortexM/Machine/Tests.lean",
-          "path/README.md"
-        ],
-        "token": "cd2515512e8240ee9442fda17763f804"
-      },
+      "lease": null,
       "notes": [
         {
           "at": 1798393033,
@@ -141,6 +131,12 @@
           "at": 1798393050,
           "author": "thumb-checks-64f3d4",
           "text": "Preparing isolated tests and README update."
+        },
+        {
+          "at": 1798393101,
+          "author": "thumb-checks-64f3d4",
+          "checkpoint": "53b025cba69e4997a276930d47922bd6e002051a",
+          "text": "Test and documentation checkpoint ready for independent review. Python fixture and profile checks passed. Lean build pending."
         }
       ],
       "scopes": [
@@ -204,5 +200,5 @@
       "title": "Identify useful focused tasks and review needs"
     }
   },
-  "updated": 1798393050
+  "updated": 1798393101
 }
