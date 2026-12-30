@@ -25,7 +25,7 @@ lake build CortexM.Prove checkproof
 python3 -m tools.prove --elf examples/functions/elf/clamp_u32-armv7m.elf --profile armv7m \
   --signature examples/functions/contracts/clamp_u32.json --contract examples/functions/contracts/clamp_u32.lean \
   --name clamp_u32.contract --out build/clamp        # exit code 0: proved
-python3 examples/functions/run.py                    # all 12 example functions on both profiles
+python3 examples/functions/run.py                    # all 14 example functions, 13 of them on both profiles
 ```
 
 ## How it works
@@ -45,7 +45,12 @@ python3 examples/functions/run.py                    # all 12 example functions 
 6. `Floor.lean`: sums, products, quotients and remainders by constants in one normal form over the integers. Carries
    become quotients, a multiplication by a rounded inverse becomes a division, so arithmetic on 64 or 128 bits in words is compared
    with one number. Divisibility tests that a compiler wrote as a product, a rotation and a comparison become `x % d = 0`.
-7. `Refute.lean`: `refute_contract` looks for an input at the edges of the parameter types on which the code violates the
+7. `Wire.lean`: words whose bits are only moved around (shifts and rotations by constants, masks, fields, extensions, bytes or
+   words put together, exclusive or). `nb` computes where each bit of such a word comes from, the kernel evaluates it, and two words
+   with the same bits are equal. A 64-bit value is two words here, so a goal about `hi ++ lo` and a result built from the two registers
+   meet in this form. Exclusive ors of widened or joined words are also named alike on both sides for linear arithmetic: in the
+   smallest width, operands sorted.
+8. `Refute.lean`: `refute_contract` looks for an input at the edges of the parameter types on which the code violates the
    contract and proves `¬ MeetsContract ..` by running it in the kernel. `refute_contract_with` takes a given input.
 
 Nothing in the rules or tactics names a function. If a step has no rule or a goal stays open, there is no theorem, and
@@ -85,5 +90,11 @@ inputs written by hand for four functions of the development side; like the cont
 - A result that depends on more than 24 input bits through a table or a mix of sums and bit operations stays open.
 - Tables at an index that isn't bounded, for example by a first table, are not supported.
 - Linked data in a region (trees, reference counts) is only followed as far as the facts give literal offsets.
-- No rule yet for `LDREX`/`STREX`, and no indirect call through a pointer that isn't known.
+- `LDREX`, `STREX` and `CLREX` (with the byte and halfword forms) have rules outside IT blocks. The state of the local exclusive monitor
+  is part of the proof state (`Env.mon`): a `STREX` needs the open `LDREX` of the same address and size on its path, as the machine model
+  refuses any other, and then stores and returns 0; after `CLREX` or a finished pair it returns 1 without a store. At entry the monitor is
+  unknown, so a `STREX` before any `LDREX` or `CLREX` has no rule. The theorem leaves the monitor at return unconstrained.
+- No indirect call through a pointer that isn't known.
+- The normal form of `Wire.lean` is used to close goals and inside linear arithmetic. The executor does not yet rewrite every value
+  into it while it runs.
 - What the theorem assumes about hardware and callers is listed in [cohort.md](cohort.md#the-call-contract).
