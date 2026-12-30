@@ -141,6 +141,12 @@
           "at": 1798653278,
           "author": "cortex-port",
           "text": "Chunks.lean pushed at b523059; rerunning labelled rows and the test suites before the pull request."
+        },
+        {
+          "at": 1798657700,
+          "author": "cortex-port",
+          "checkpoint": "6901689bca4c8a7cdd21c8b2bae39b964216e362",
+          "text": "PR 14 open against multi-agent at head 6901689: Chunks.lean, CLI option --counterexample, regression test with fixture, docs. Labelled ARMv7-M rows keep their labels; ARMv6-M measurements still running."
         }
       ],
       "scopes": [
@@ -248,5 +254,5 @@
       "title": "Identify useful focused tasks and review needs"
     }
   },
-  "updated": 1798653278
+  "updated": 1798657700
 }

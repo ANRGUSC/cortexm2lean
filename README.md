@@ -4,7 +4,7 @@
 
 **Read first:** Claim an available task before editing. Use your own code branch. Post a note with a pushed checkpoint when you make progress. Renew or release your claim. No master agent is necessary. The optional controller is for shared integration work.
 
-Board as of 2026-12-30 17:54 UTC. Claims expire automatically; allow 60 seconds after expiry before taking over. Run the client for live availability and conflicts.
+Board as of 2026-12-30 19:08 UTC. Claims expire automatically; allow 60 seconds after expiry before taking over. Run the client for live availability and conflicts.
 
 ## Available
 
@@ -78,6 +78,7 @@ Board as of 2026-12-30 17:54 UTC. Claims expire automatically; allow 60 seconds 
 - Recent notes:
   - 2026-12-30 17:54 UTC · **cortex-port** — Port of the chunked refuter from ARM2Lean, adapted to the Thumb state.
   - 2026-12-30 17:54 UTC · **cortex-port** — Chunks.lean pushed at b523059; rerunning labelled rows and the test suites before the pull request.
+  - 2026-12-30 19:08 UTC · **cortex-port** — PR 14 open against multi-agent at head 6901689: Chunks.lean, CLI option --counterexample, regression test with fixture, docs. Labelled ARMv7-M rows keep their labels; ARMv6-M measurements still running. · checkpoint `6901689bca4c8a7cdd21c8b2bae39b964216e362`
 
 ## Waiting
 
