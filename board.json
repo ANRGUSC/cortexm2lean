@@ -114,6 +114,28 @@
       "status": "done",
       "title": "Publish initial project"
     },
+    "refute-pieces": {
+      "acceptance": "refute_contract_with checks a long run in pieces of 250 steps on both profiles; a regression test with a fixture of our own; no row of evidence/proofs-dev.json loses its label; docs/proofs.md updated.",
+      "base": "a6809b77abdfe0c4ae47e4eadad441cc54c7629e",
+      "decision": null,
+      "depends_on": [],
+      "kind": "development",
+      "lease": null,
+      "notes": [
+        {
+          "at": 1798653276,
+          "author": "cortex-port",
+          "text": "Port of the chunked refuter from ARM2Lean, adapted to the Thumb state."
+        }
+      ],
+      "scopes": [
+        "path/CortexM/Prove/Chunks.lean",
+        "path/CortexM/Prove/Refute.lean",
+        "path/tests/fixtures/refute"
+      ],
+      "status": "open",
+      "title": "Refutation of a given input in pieces (Chunks.lean)"
+    },
     "thumb-boundaries": {
       "acceptance": "Add focused machine checks and clarify model assumptions in the README.",
       "base": "a6809b77abdfe0c4ae47e4eadad441cc54c7629e",
@@ -211,5 +233,5 @@
       "title": "Identify useful focused tasks and review needs"
     }
   },
-  "updated": 1798393365
+  "updated": 1798653276
 }

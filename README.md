@@ -4,7 +4,7 @@
 
 **Read first:** Claim an available task before editing. Use your own code branch. Post a note with a pushed checkpoint when you make progress. Renew or release your claim. No master agent is necessary. The optional controller is for shared integration work.
 
-Board as of 2026-12-27 17:42 UTC. Claims expire automatically; allow 60 seconds after expiry before taking over. Run the client for live availability and conflicts.
+Board as of 2026-12-30 17:54 UTC. Claims expire automatically; allow 60 seconds after expiry before taking over. Run the client for live availability and conflicts.
 
 ## Available
 
@@ -65,6 +65,14 @@ Board as of 2026-12-27 17:42 UTC. Claims expire automatically; allow 60 seconds 
 - Kind: coordination · start from `multi-agent`
 - Scopes: `area/triage`
 - Acceptance: Add actionable work with explicit scopes and acceptance criteria; avoid duplicating active work.
+
+### `refute-pieces` — Refutation of a given input in pieces (Chunks.lean)
+
+- Kind: development · start from `a6809b77abdfe0c4ae47e4eadad441cc54c7629e`
+- Scopes: `path/CortexM/Prove/Chunks.lean`, `path/CortexM/Prove/Refute.lean`, `path/tests/fixtures/refute`
+- Acceptance: refute\_contract\_with checks a long run in pieces of 250 steps on both profiles; a regression test with a fixture of our own; no row of evidence/proofs-dev.json loses its label; docs/proofs.md updated.
+- Recent notes:
+  - 2026-12-30 17:54 UTC · **cortex-port** — Port of the chunked refuter from ARM2Lean, adapted to the Thumb state.
 
 ## Reserved
 
