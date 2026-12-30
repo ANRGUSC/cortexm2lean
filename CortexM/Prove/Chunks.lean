@@ -617,18 +617,18 @@ elab "refute_contract_with " vs:term:max rs:term:max : tactic => do
     | throwError "the input does not lead to a return within 100000 steps of plain instructions"
   let lemma (p pf : Expr) : MetaM Expr := return mkConst (← mkAuxLemma [] p pf)
   let isTrue (b : Expr) : MetaM Expr := do lemma (← mkEq b (mkConst ``true)) (← mkEqRefl (mkConst ``true))
-  let tbl ← mkAuxDeclName `code
-  addDecl (.defnDecl { name := tbl, levelParams := [], type := mkConst ``Code, value := toExpr T, hints := .abbrev, safety := .safe })
+  -- the table as one term whose tails are shared, so the proof that it is decoded grows with its length only
+  let entryTy := toTypeExpr (α := Nat × Instr × Word)
   let mut hT := mkConst ``True.intro
-  let mut tl := toExpr ([] : Code)
-  let mut done : Code := []
+  let mut tl := mkApp (mkConst ``List.nil [0]) entryTy
   for (p, il) in T.reverse do
     let x ← mkAppM ``instrAt #[cfg, ← mkAppM ``BitVec.ofNat #[mkNatLit 32, mkNatLit p]]
     let r := toExpr (some il)
     let h ← lemma (← mkEq x r) (← mkEqRefl r)
-    hT := mkApp4 (mkConst ``And.intro) (← mkEq x r) (← mkAppM ``Decoded #[cfg, tl]) h hT
-    done := (p, il) :: done
-    tl := toExpr done
+    hT := mkApp4 (mkConst ``And.intro) (← mkEq x r) (mkApp2 (mkConst ``Decoded) cfg tl) h hT
+    tl := mkApp3 (mkConst ``List.cons [0]) entryTy (toExpr (p, il)) tl
+  let tbl ← mkAuxDeclName `code
+  addDecl (.defnDecl { name := tbl, levelParams := [], type := mkConst ``Code, value := tl, hints := .abbrev, safety := .safe })
   let hT' ← lemma (← mkAppM ``Decoded #[cfg, mkConst tbl]) hT
   let hd ← isTrue (← mkAppM ``noDev #[← mkAppM ``Config.regions #[cfg]])
   let h0 ← isTrue (← mkAppM ``Nat.beq #[← mkAppM ``Sys.ipsr #[← mkAppM ``State.sys #[entry]], mkNatLit 0])
