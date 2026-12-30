@@ -597,7 +597,7 @@ simproc_decl msbLit (BitVec.msb _) := fun e => do
 /-- The mask of a bit field with literal bounds. -/
 simproc_decl maskLit (fieldMask _ _) := fun e => do
   if e.hasFVar || e.hasMVar then return .continue
-  match Kernel.whnf (← getEnv) {} (mkApp2 (mkConst ``BitVec.toNat) (mkNatLit 32) e) with
+  match ← quickWhnf (mkApp2 (mkConst ``BitVec.toNat) (mkNatLit 32) e) with
   | .ok r =>
     let some n := r.rawNatLit? <|> r.nat? | return .continue
     let v := wordLit n

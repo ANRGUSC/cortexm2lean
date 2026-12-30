@@ -54,7 +54,7 @@ def natLitT (n : Nat) : Expr := mkRawNatLit n
 def closedNat? (e : Expr) : MetaM (Option Nat) := do
   if let some n := e.nat? <|> e.rawNatLit? then return some n
   if e.hasFVar || e.hasMVar then return none
-  match Kernel.whnf (← getEnv) {} e with
+  match ← quickWhnf e with
   | .ok r => return r.rawNatLit? <|> r.nat?
   | .error _ => return none
 def log2? (n : Nat) : Option Nat := if n != 0 && 2 ^ n.log2 == n then some n.log2 else none

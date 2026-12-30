@@ -14,3 +14,5 @@ uint32_t xor_low(uint64_t a, uint32_t b, uint32_t c) { return (uint32_t)(a ^ b ^
 #if defined(__ARM_ARCH) && __ARM_ARCH >= 7
 uint32_t flag_swap(uint8_t *p) { return __atomic_exchange_n(p, 1, __ATOMIC_SEQ_CST); }
 #endif
+/* An exclusive or of three words, at least 2. The contract names the operands in another order than the code. */
+uint32_t xor3_floor(uint32_t a, uint32_t b, uint32_t c) { uint32_t x = a ^ b ^ c; return x < 2 ? 2 : x; }

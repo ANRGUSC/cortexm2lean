@@ -453,7 +453,7 @@ where
   lit? (e : Expr) : MetaM (Option Nat) := do
     if let some n := litN? e then return some n
     if e.hasFVar || e.hasMVar then return none
-    match Kernel.whnf (← getEnv) {} e with
+    match ← quickWhnf e with
     | .ok r => return litN? r
     | .error _ => return none
   atom (e : Expr) : FM (Poly × Expr) := do

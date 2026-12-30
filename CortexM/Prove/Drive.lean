@@ -123,14 +123,15 @@ partial def xorPart (l : Expr) (w : Nat) (j? : Option Nat) : Expr × Nat :=
     | some j, some m => if j ≤ m then xorPart x m j? else (l, w)
     | _, _ => (l, w)
   | _ => (l, w)
-/-- An exclusive or with sorted operands in the smallest width that holds them, the lowest `j` bits of it if given. -/
-def xorSorted (t : Expr) (w : Nat) (j? : Option Nat) : MetaM (Option (Nat × Expr)) := do
+/-- An exclusive or with sorted operands in the smallest width that holds them, the lowest `j` bits of it if given. With `full`,
+three or more whole words are sorted, too: code and contract seldom name them in the same order. Two words, and words with a
+literal, stay as they are, since other rules know them like that. -/
+def xorSorted (t : Expr) (w : Nat) (j? : Option Nat) (full : Bool := false) : MetaM (Option (Nat × Expr)) := do
   let ls := xorLeaves t
   if ls.size < 2 || ls.size > 8 then return none
-  -- words of one width need no change, and other rules know them as they are
   if ls.any fun l => (wordLit? l).isSome then return none
   let xs := ls.map fun l => xorPart l w j?
-  unless (xs.zip ls).any fun ((x, _), l) => x != l do return none
+  unless (xs.zip ls).any (fun ((x, _), l) => x != l) || (full && ls.size ≥ 3) do return none
   let mut m := xs.foldl (fun m (_, n) => max m n) 1
   if let some j := j? then m := min m j
   let ys := xs.map fun (x, n) => if n == m then x else match x.getAppFnArgs with
@@ -144,7 +145,7 @@ simproc_decl xorNat (BitVec.toNat _) := fun e => do
   let_expr BitVec.toNat _ t := e | return .continue
   unless t.isAppOfArity ``HXor.hXor 6 do return .continue
   let some w ← widthOf? t | return .continue
-  let some (m, n) ← xorSorted t w none | return .continue
+  let some (m, n) ← xorSorted t w none true | return .continue
   if n == t || m > w then return .continue
   let some h ← wireEq? t (bvSet w m n) | return .continue
   let new := mkApp2 (mkConst ``BitVec.toNat) (mkNatLit m) n
