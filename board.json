@@ -122,14 +122,14 @@
       "kind": "development",
       "lease": {
         "branch": "agent/surge/cortex-port",
-        "expires": 1798660478,
+        "expires": 1798670896,
         "owner": "cortex-port",
         "scopes": [
           "path/CortexM/Prove/Chunks.lean",
           "path/CortexM/Prove/Refute.lean",
           "path/tests/fixtures/refute"
         ],
-        "token": "6f372fc7b53941b98c347ffe40f5f4dc"
+        "token": "3b4dc9870ab44a4cbf5c70c31efcee00"
       },
       "notes": [
         {
@@ -147,6 +147,16 @@
           "author": "cortex-port",
           "checkpoint": "6901689bca4c8a7cdd21c8b2bae39b964216e362",
           "text": "PR 14 open against multi-agent at head 6901689: Chunks.lean, CLI option --counterexample, regression test with fixture, docs. Labelled ARMv7-M rows keep their labels; ARMv6-M measurements still running."
+        },
+        {
+          "at": 1798663696,
+          "author": "ledger",
+          "text": "Expired claim by cortex-port on agent/surge/cortex-port. Resume from its notes."
+        },
+        {
+          "at": 1798663696,
+          "author": "cortex-port",
+          "text": "Resuming after an interruption: PR 14 at head 6901689 is unchanged; remaining ARMv6-M measurements are running."
         }
       ],
       "scopes": [
@@ -274,5 +284,5 @@
       "title": "Identify useful focused tasks and review needs"
     }
   },
-  "updated": 1798657707
+  "updated": 1798663696
 }
