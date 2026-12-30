@@ -910,6 +910,9 @@ macro "cm_lengths" : tactic => `(tactic| try simp only [mout_length, splice_len,
 partial def solveValue (g : MVarId) (depth : Nat := 0) : X Unit := do
   cmLog fun _ => return s!"{← IO.monoMsNow} value {depth} {((toString (← ppExpr (← instantiateMVars (← g.getType)))).replace "\n" " ").take 160}"
   let g ← (do let (_, g) ← g.intros; return g : MetaM MVarId)
+  -- facts about several inputs at once, one fact for each
+  let some g ← g.withContext (do
+    if depth > 0 && (← getLCtx).any fun d => !d.isImplementationDetail && d.type.isAppOfArity ``And 2 then splitFacts g else return some g) | return
   let ty0 ← instantiateMVars (← g.getType)
   let some g ← (if ty0.isAppOf ``And || (ty0.find? fun e => e.isAppOf ``mout).isSome then pure (some g) else prepare g) | return
   g.withContext do
@@ -990,6 +993,14 @@ partial def solveValue (g : MVarId) (depth : Nat := 0) : X Unit := do
         g.assign (← mkFalseElim (← g.getType) h)
         return
     -- a bitwise or of parts that depend on different inputs is 0 when each part is
+    if depth < 6 then
+      if let some (_, a, b) := ty.eq? then
+        if wordLit? b == some 0 then
+          -- under shifts and masks: the field of the or that is shown
+          if let some (claim, pf) ← wireField? a then
+            let m ← mkFreshExprSyntheticOpaqueMVar claim
+            g.assign (← mkExpectedTypeHint (← pf m) ty)
+            return ← solveValue m.mvarId! (depth + 1)
     if depth < 6 && (ty.find? fun t => t.isAppOfArity ``HOr.hOr 6).isSome then
       let gs ← script g (← `(tactic| try simp only [or_zero, or_zero', ext_or_zero, ext_or_zero', ext_or_one, ext_or_one', and_imp, not_and]))
       match gs with
