@@ -1,4 +1,4 @@
-import CortexM.Prove.Values
+import CortexM.Prove.Wire
 import CortexM.Prove.Start
 import Std.Data.HashMap
 /-!
@@ -138,10 +138,6 @@ where
     | some ``Size.b => some 1 | some ``Size.h => some 2 | some ``Size.w => some 4 | _ => none
 
 def bvApp (n w : Nat) (a : Expr) : Expr := mkApp3 (mkConst ``BitVec.setWidth) (mkNatLit w) (mkNatLit n) a
-def bvAppend (n k : Nat) (a b : Expr) : Expr :=
-  mkApp6 (mkConst ``HAppend.hAppend [0, 0, 0]) (mkApp (mkConst ``BitVec) (mkNatLit n)) (mkApp (mkConst ``BitVec) (mkNatLit k))
-    (mkApp (mkConst ``BitVec) (mkNatLit (n + k)))
-    (mkApp2 (mkConst ``BitVec.instHAppendHAddNat) (mkNatLit n) (mkNatLit k)) a b
 
 /-- Value of a load at a literal offset, equal by evaluation. -/
 partial def loadAt (sz : Expr) (off : Nat) (m : Expr) : MetaM (Option Expr) := do
