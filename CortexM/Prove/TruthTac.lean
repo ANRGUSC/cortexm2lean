@@ -192,6 +192,8 @@ where
     | (``HDiv.hDiv, #[_, _, _, _, a, b]) =>
       match ← closedNat? b with
       | some n =>
+        if let (``HDiv.hDiv, #[_, _, _, _, x, c]) := a.getAppFnArgs then
+          if (← closedNat? c).isSome then return ← viaEq e (mkApp3 (mkConst ``Nat.div_div_eq_div_mul) x c b)
         let some k := log2? n | throwError "div {e}"
         if let some (u, c, j, r, h, hl) ← asSum (← get).prove a then
           if j ≤ k then
@@ -419,7 +421,15 @@ where
       let saved ← get
       try hs := hs.push (← rProp (← instantiateMVars (← inferType h)), h) catch _ => set saved
     return (g, hs)
-  let r ← try some <$> act.run { narrow, limit := maxBits, prove := fun p => if maxBits ≤ 16 then return none else truthProve p #[] narrow 16 } catch ex => do
+  let r ← try some <$> act.run { narrow, limit := maxBits, prove := fun p => do
+    if maxBits ≤ 16 then return none
+    if let some h ← truthProve p #[] narrow 16 then return some h
+    -- with the facts about the same inputs
+    let vs := (collectFVars {} (← instantiateMVars p)).fvarSet
+    let near ← hyps.filterM fun h => do
+      let ws := (collectFVars {} (← instantiateMVars (← inferType h))).fvarIds
+      return ws.size > 0 && ws.all vs.contains
+    if near.isEmpty then return none else truthProve p near narrow 16 } catch ex => do
     cmLog fun _ => return s!"tt: {← ex.toMessageData.toString}"
     pure none
   let some ((g, hs), st) := r | return none

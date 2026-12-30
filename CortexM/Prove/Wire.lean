@@ -406,7 +406,17 @@ def wireEq? (a b : Expr) : MetaM (Option Expr) := do
   let sa := subterms a {}
   let common := (subterms b {}).fold (init := ({} : Std.HashSet Expr)) fun s e => if sa.contains e then s.insert e else s
   if common.isEmpty then return none
-  attempt common.contains
+  -- not a part that itself only moves bits: one side may be such a part of the other
+  let moves (e : Expr) : Bool :=
+    let lit (x : Expr) := (x.nat? <|> x.rawNatLit?).isSome
+    match e.getAppFnArgs with
+    | (``HShiftLeft.hShiftLeft, #[_, _, _, _, _, k]) | (``HShiftRight.hShiftRight, #[_, _, _, _, _, k]) => lit k
+    | (``BitVec.sshiftRight, #[_, _, k]) | (``BitVec.rotateRight, #[_, _, k]) => lit k
+    | (``HAnd.hAnd, #[_, _, _, _, x, y]) => (wordLit? x).isSome || (wordLit? y).isSome
+    | (``BitVec.setWidth, _) | (``BitVec.extractLsb', _) | (``BitVec.signExtend, _) | (``BitVec.reverse, _)
+    | (``Complement.complement, _) | (``HAppend.hAppend, _) => true
+    | _ => false
+  attempt fun e => common.contains e && !moves e
 
 /-- Fields from the lowest bit on: input, first bit, length. Zeros are `none`. -/
 def fieldsOf (bs : Array Bits) : Option (Array (Option (Nat × Nat) × Nat)) := do
@@ -518,6 +528,13 @@ example (x : BitVec 32) : (x <<< 24) ||| ((x &&& 0xff00#32) <<< 8) ||| ((x >>> 8
   simp only [wireOr, wireAnd, wireExt, wireSet, wireShl, wireShr, wireApp]
 -- the same sum on both sides is an input, and only its bits are moved
 example (x y : BitVec 32) : ((x + y ||| x * 3#32) >>> 8) &&& 1#32 = BitVec.signExtend 32 (BitVec.setWidth 16 ((x + y ||| x * 3#32) >>> 8)) &&& 1#32 := by
+  run_tac do
+    let g ← Lean.Elab.Tactic.getMainGoal
+    let some (_, a, b) := (← g.getType).eq? | throwError "eq"
+    let some h ← wireEq? a b | throwError "not equal bit by bit"
+    g.assign h
+-- one side is a part of the other
+example (x y : BitVec 32) : (x + y ||| x * 3#32) <<< 23 >>> 31 = BitVec.signExtend 32 (BitVec.setWidth 16 ((x + y ||| x * 3#32) <<< 23 >>> 31)) := by
   run_tac do
     let g ← Lean.Elab.Tactic.getMainGoal
     let some (_, a, b) := (← g.getType).eq? | throwError "eq"
