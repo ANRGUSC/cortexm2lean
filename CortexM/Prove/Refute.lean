@@ -105,10 +105,4 @@ elab "callable_contract" : tactic => do
   evalTactic (← `(tactic| exact ⟨(⟨List.map ofNat64 $(quote vs), List.map ofBytes $(quote rs)⟩ : In),
     plainLayout $sg ⟨List.map ofNat64 $(quote vs), List.map ofBytes $(quote rs)⟩, by decide +kernel, by decide +kernel⟩))
 
-/-- Proof of `¬ MeetsContract ..` by a given input: scalars, then the bytes of each region. -/
-elab "refute_contract_with " vs:term:max rs:term:max : tactic => do
-  let e ← Term.elabTermEnsuringType (← `(some (($vs : List Nat), ($rs : List (List Nat))))) (← mkAppM ``Option #[← mkAppM ``Prod #[← mkAppM ``List #[mkConst ``Nat], ← mkAppM ``List #[← mkAppM ``List #[mkConst ``Nat]]]])
-  Term.synthesizeSyntheticMVarsNoPostponing
-  let some (vs, rs) ← evalFindI (← instantiateMVars e) | throwError "input"
-  refuteBy vs rs 100000
 end CortexM.Prove
