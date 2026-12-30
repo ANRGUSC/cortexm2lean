@@ -120,17 +120,7 @@
       "decision": null,
       "depends_on": [],
       "kind": "development",
-      "lease": {
-        "branch": "agent/surge/cortex-port",
-        "expires": 1798670896,
-        "owner": "cortex-port",
-        "scopes": [
-          "path/CortexM/Prove/Chunks.lean",
-          "path/CortexM/Prove/Refute.lean",
-          "path/tests/fixtures/refute"
-        ],
-        "token": "3b4dc9870ab44a4cbf5c70c31efcee00"
-      },
+      "lease": null,
       "notes": [
         {
           "at": 1798653276,
@@ -157,6 +147,12 @@
           "at": 1798663696,
           "author": "cortex-port",
           "text": "Resuming after an interruption: PR 14 at head 6901689 is unchanged; remaining ARMv6-M measurements are running."
+        },
+        {
+          "at": 1798669217,
+          "author": "cortex-port",
+          "checkpoint": "6901689bca4c8a7cdd21c8b2bae39b964216e362",
+          "text": "PR 14 at head 6901689 is complete and waits for independent review (task review-pr-14): the five contract conflicts of the development side are contradicted on both profiles, 27 of 27 tests pass, hosted CI is green. Task stays open until the PR is integrated."
         }
       ],
       "scopes": [
@@ -284,5 +280,5 @@
       "title": "Identify useful focused tasks and review needs"
     }
   },
-  "updated": 1798663696
+  "updated": 1798669217
 }
