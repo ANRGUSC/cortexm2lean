@@ -995,17 +995,30 @@ partial def solveValue (g : MVarId) (depth : Nat := 0) : X Unit := do
     -- a bitwise or of parts that depend on different inputs is 0 when each part is
     if depth < 6 then
       if let some (_, a, b) := ty.eq? then
-        if wordLit? b == some 0 then
+        if let some c := wordLit? b then
           -- under shifts and masks: the field of the or that is shown
-          if let some (claim, pf) ← wireField? a then
+          if let some (claim, pf) ← wireField? a c then
             let m ← mkFreshExprSyntheticOpaqueMVar claim
             g.assign (← mkExpectedTypeHint (← pf m) ty)
             return ← solveValue m.mvarId! (depth + 1)
-    if depth < 6 && (ty.find? fun t => t.isAppOfArity ``HOr.hOr 6).isSome then
+    -- a negation against a fact that denies a conjunction: assume the opposite and prove the conjunction
+    if ty.isAppOfArity ``Not 1 && depth < 6 then
+      if (← getLCtx).any fun d => !d.isImplementationDetail && (d.type.not?.map (·.isAppOfArity ``And 2)).getD false then
+        let (_, g') ← g.intro `h
+        return ← solveValue g' (depth + 1)
+    if depth < 6 && (ty.find? fun t => t.isAppOfArity ``HOr.hOr 6 || t.isConstOf ``False).isSome then
       let gs ← script g (← `(tactic| try simp only [or_zero, or_zero', ext_or_zero, ext_or_zero', ext_or_one, ext_or_one', and_imp, not_and]))
       match gs with
       | [g'] =>
         if (← instantiateMVars (← g'.getType)) != ty then return ← solveValue g' (depth + 1)
+        if ty.isConstOf ``False then
+          for d in (← getLCtx).decls.toList.reduceOption.reverse do
+            if d.isImplementationDetail then continue
+            let some q := (← instantiateMVars d.type).not? | continue
+            unless q.isAppOfArity ``And 2 do continue
+            let m ← mkFreshExprSyntheticOpaqueMVar q
+            g'.assign (mkApp d.toExpr m)
+            return ← solveValue (← m.mvarId!.tryClear d.fvarId) (depth + 1)
       | _ =>
         for g in gs do solveValue g (depth + 1)
         return

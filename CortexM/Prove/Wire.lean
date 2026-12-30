@@ -448,10 +448,10 @@ def fieldsOf (bs : Array Bits) : Option (Array (Option (Nat × Nat) × Nat)) := 
     | _ => none
   return out
 
-/-- For a word `e` that shows one field of an or `X` and is 0 elsewhere (`X` under shifts, masks and extensions): the claim
-`X.extractLsb' s l = 0`, and from a proof of it the proof of `e = 0`. An or of overlapping parts is 0 where each part is, so the
-claim can be split by its parts. -/
-def wireField? (e : Expr) : MetaM (Option (Expr × (Expr → MetaM Expr))) := do
+/-- For a word `e` that shows one field of an or `X` and is 0 elsewhere (`X` under shifts, masks and extensions), and a literal `c`:
+the claim `X.extractLsb' s l = v` for the `v` that gives `c` (0, or 1 for a field of one bit), and from a proof of it the proof of
+`e = c`. An or of overlapping parts is 0 where each part is, so the claim can be split by its parts. -/
+def wireField? (e : Expr) (c : Nat) : MetaM (Option (Expr × (Expr → MetaM Expr))) := do
   let some w ← widthOf? e | return none
   let mut X := e
   let mut fuel := 16
@@ -477,9 +477,11 @@ def wireField? (e : Expr) : MetaM (Option (Expr × (Expr → MetaM Expr))) := do
       let t := if l == w then y else bvSet w l y
       if z == 0 then pure t else mkAppM ``HShiftLeft.hShiftLeft #[t, mkNatLit z]
     let Y := mkApp4 (mkConst ``BitVec.extractLsb') (mkNatLit wX) (mkNatLit s) (mkNatLit l) X
-    let claim ← mkEq Y (litW l 0)
+    let v := if c == 0 then 0 else 1
+    unless c == 0 || l == 1 do return none
+    let claim ← mkEq Y (litW l v)
     let some h1 ← wireEq? e (← field Y) | return none
-    let some h2 ← wireEq? (← field (litW l 0)) (litW w 0) | return none
+    let some h2 ← wireEq? (← field (litW l v)) (litW w c) | return none
     let F ← withLocalDeclD `y (bvTy l) fun y => do mkLambdaFVars #[y] (← field y)
     return some (claim, fun h => do mkEqTrans h1 (← mkEqTrans (← mkCongrArg F h) h2))
   catch _ => return none
@@ -594,7 +596,7 @@ example (x y : BitVec 32) (h : (x + y ||| x * 3#32).extractLsb' 8 1 = 0#1) :
     let g ← Lean.Elab.Tactic.getMainGoal
     g.withContext do
       let some (_, a, _) := (← g.getType).eq? | throwError "eq"
-      let some (claim, pf) ← wireField? a | throwError "no field"
+      let some (claim, pf) ← wireField? a 0 | throwError "no field"
       let some d := (← Lean.getLCtx).findFromUserName? `h | throwError "h"
       unless ← Lean.Meta.isDefEq claim d.type do throwError "claim {claim}"
       g.assign (← pf d.toExpr)
@@ -604,7 +606,17 @@ example (x y : BitVec 32) (h : (x + y ||| x * 3#32).extractLsb' 8 1 = 0#1) :
     let g ← Lean.Elab.Tactic.getMainGoal
     g.withContext do
       let some (_, a, _) := (← g.getType).eq? | throwError "eq"
-      let some (claim, pf) ← wireField? a | throwError "no field"
+      let some (claim, pf) ← wireField? a 0 | throwError "no field"
+      let some d := (← Lean.getLCtx).findFromUserName? `h | throwError "h"
+      unless ← Lean.Meta.isDefEq claim d.type do throwError "claim {claim}"
+      g.assign (← pf d.toExpr)
+example (x y : BitVec 32) (h : (x + y ||| x * 3#32).extractLsb' 8 1 = 1#1) :
+    BitVec.setWidth 64 (BitVec.setWidth 16 ((x + y ||| x * 3#32) >>> 8)) &&& 1#64 = 1#64 := by
+  run_tac do
+    let g ← Lean.Elab.Tactic.getMainGoal
+    g.withContext do
+      let some (_, a, _) := (← g.getType).eq? | throwError "eq"
+      let some (claim, pf) ← wireField? a 1 | throwError "no field"
       let some d := (← Lean.getLCtx).findFromUserName? `h | throwError "h"
       unless ← Lean.Meta.isDefEq claim d.type do throwError "claim {claim}"
       g.assign (← pf d.toExpr)
