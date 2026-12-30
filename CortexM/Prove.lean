@@ -1,3 +1,3 @@
 import CortexM.Prove.Main
-import CortexM.Prove.Refute
+import CortexM.Prove.Chunks
 /-! Automatic proofs that compiled functions meet their contracts. See docs/proofs.md. -/
