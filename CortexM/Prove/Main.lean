@@ -903,6 +903,9 @@ where
     | (``HMod.hMod, #[_, _, _, _, a, _]) => return a
     | _ => return i
 
+/-- Lengths of lists that contracts build. -/
+macro "cm_lengths" : tactic => `(tactic| try simp only [mout_length, splice_len, slice, flat_len, bytes_length, List.length_take, List.length_drop, List.length_map, List.length_range, List.length_reverse, List.length_append, List.length_cons, List.length_nil, List.length_replicate, List.length_zipWith, List.length_zip, List.length_mapIdx, List.length_zipIdx, List.length_set, List.length_modify, List.length_ofFn])
+
 /-- Close a goal about values. -/
 partial def solveValue (g : MVarId) (depth : Nat := 0) : X Unit := do
   cmLog fun _ => return s!"{← IO.monoMsNow} value {depth} {((toString (← ppExpr (← instantiateMVars (← g.getType)))).replace "\n" " ").take 160}"
@@ -985,6 +988,15 @@ partial def solveValue (g : MVarId) (depth : Nat := 0) : X Unit := do
     if depth > 0 then
       if let some h := (← refuteFacts.run #[]).1 then
         g.assign (← mkFalseElim (← g.getType) h)
+        return
+    -- a bitwise or of parts that depend on different inputs is 0 when each part is
+    if depth < 6 && (ty.find? fun t => t.isAppOfArity ``HOr.hOr 6).isSome then
+      let gs ← script g (← `(tactic| try simp only [or_zero, or_zero', ext_or_zero, ext_or_zero', ext_or_one, ext_or_one', and_imp, not_and]))
+      match gs with
+      | [g'] =>
+        if (← instantiateMVars (← g'.getType)) != ty then return ← solveValue g' (depth + 1)
+      | _ =>
+        for g in gs do solveValue g (depth + 1)
         return
     -- enumeration
     let mut xs ← smallVars ty
@@ -1177,7 +1189,7 @@ where
     let #[l, off, new] := t.getAppArgs[1]!.getAppArgs | return g
     let p ← mkAppM ``LE.le #[← mkAppM ``HAdd.hAdd #[off, ← mkAppM ``List.length #[new]], ← mkAppM ``List.length #[l]]
     let m ← mkFreshExprMVar p
-    let gs ← script m.mvarId! (← `(tactic| (try simp only [mout_length, splice_len, slice, flat_len, bytes_length, List.length_take, List.length_drop, List.length_map, List.length_range, List.length_reverse, List.length_append, List.length_cons, List.length_nil, List.length_replicate])))
+    let gs ← script m.mvarId! (← `(tactic| cm_lengths))
     for g in gs do
       let (r, _) ← (omegaProve (← g.getType)).run #[]
       let some h := r | throwError "bytes do not fit {p}"
@@ -1211,7 +1223,7 @@ where
     let m := a.appArg!
     let gs ← g.apply (mkConst ``mout_eq)
     let [g1, g2] := gs | throwError "mout_eq"
-    for g in ← script g1 (← `(tactic| (try simp only [mout_length, splice_len, slice, flat_len, bytes_length, List.length_take, List.length_drop, List.length_map, List.length_range, List.length_reverse, List.length_append, List.length_cons, List.length_nil, List.length_replicate]))) do
+    for g in ← script g1 (← `(tactic| cm_lengths)) do
       g.withContext do
         let (r, _) ← (omegaProve (← g.getType)).run #[]
         let some h := r | throwError "length {← ppGoal g}"

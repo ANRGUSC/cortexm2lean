@@ -116,6 +116,11 @@ partial def asSum (prove : Expr → MetaM (Option Expr)) (x : Expr) (fuel : Nat 
     let some x' ← tStep? x | return none
     asSum prove x' (fuel - 1)
 
+theorem ite_eq_left_side {α : Type} {c : Prop} [Decidable c] (a b d : α) : ((if c then a else b) = d) = if c then a = d else b = d := by split <;> rfl
+theorem eq_comm' {α : Type} (a b : α) : (a = b) = (b = a) := propext ⟨Eq.symm, Eq.symm⟩
+theorem some_none {α : Type} (x : α) : (some x = none) = False := by simp
+theorem none_some {α : Type} (x : α) : (none = some x) = False := by simp
+
 mutual
 partial def rNat (e : Expr) : TM Nat := do
   let e := e.consumeMData
@@ -340,6 +345,16 @@ where
       if t.isProp then return ← binP .piff a b e
       if t.isConstOf ``Int then
         if a.isAppOf ``BitVec.toInt && b.isAppOf ``BitVec.toInt then return ← viaEq e (← mkAppM ``tint_eq #[a.appArg!, b.appArg!])
+      if t.isAppOfArity ``Option 1 then
+        -- a value that may be missing
+        match a.getAppFnArgs, b.getAppFnArgs with
+        | (``ite, #[_, p, inst, x, y]), _ => return ← viaEq e (← mkAppOptM ``ite_eq_left_side #[none, some p, some inst, some x, some y, some b])
+        | _, (``ite, _) => return ← viaEq e (← mkAppOptM ``eq_comm' #[none, some a, some b])
+        | (``Option.none, _), (``Option.none, _) => return ← viaEq e (← mkAppM ``eq_self #[a])
+        | (``Option.some, #[_, x]), (``Option.none, _) => return ← viaEq e (← mkAppM ``some_none #[x])
+        | (``Option.none, _), (``Option.some, #[_, x]) => return ← viaEq e (← mkAppM ``none_some #[x])
+        | (``Option.some, #[_, x]), (``Option.some, #[_, y]) => return ← viaEq e (← mkAppM ``Option.some.injEq #[x, y])
+        | _, _ => throwError "equation {e}"
       unless t.isConstOf ``Bool do throwError "equation {e}"
       if b.isConstOf ``false then return ← viaEq e (← mkAppM ``eq_ff #[a])
       unless b.isConstOf ``true do return ← viaEq e (← mkAppM ``bool_eq #[a, b])

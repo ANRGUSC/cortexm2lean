@@ -482,6 +482,21 @@ simproc_decl linNeg ((-_ : BitVec 32)) := fun e => do
   let some (e', h) ← linNorm e | return .continue
   return .done { expr := e', proof? := h }
 
+/-! A bitwise or is 0 when all parts are. -/
+section
+variable {w s n : Nat} (x y : BitVec w)
+theorem or_zero : (x ||| y = 0#w) = (x = 0#w ∧ y = 0#w) := by simp
+theorem or_zero' : (0#w = x ||| y) = (x = 0#w ∧ y = 0#w) := (propext eq_comm).trans (or_zero x y)
+theorem ext_or_zero : ((x ||| y).extractLsb' s n = 0#n) = (x.extractLsb' s n = 0#n ∧ y.extractLsb' s n = 0#n) := by
+  rw [show (x ||| y).extractLsb' s n = x.extractLsb' s n ||| y.extractLsb' s n by
+    apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [hi], or_zero]
+theorem ext_or_zero' : (0#n = (x ||| y).extractLsb' s n) = (x.extractLsb' s n = 0#n ∧ y.extractLsb' s n = 0#n) := (propext eq_comm).trans (ext_or_zero x y)
+theorem bit_one (z : BitVec 1) : (z = 1#1) = ¬ z = 0#1 := by
+  rcases BitVec.eq_zero_or_eq_one z with h | h <;> subst h <;> simp
+theorem ext_or_one : ((x ||| y).extractLsb' s 1 = 1#1) = ¬ (x.extractLsb' s 1 = 0#1 ∧ y.extractLsb' s 1 = 0#1) := by rw [bit_one, ext_or_zero]
+theorem ext_or_one' : (1#1 = (x ||| y).extractLsb' s 1) = ¬ (x.extractLsb' s 1 = 0#1 ∧ y.extractLsb' s 1 = 0#1) := (propext eq_comm).trans (ext_or_one x y)
+end
+
 /-- `y ++ x` with its widths (of `y`, of `x`). -/
 def appParts? (e : Expr) : Option (Nat × Nat × Expr × Expr) := do
   let #[a, b, _, _, y, x] := e.getAppArgs | none
