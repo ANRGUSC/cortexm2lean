@@ -16,3 +16,5 @@ uint32_t flag_swap(uint8_t *p) { return __atomic_exchange_n(p, 1, __ATOMIC_SEQ_C
 #endif
 /* An exclusive or of three words, at least 2. The contract names the operands in another order than the code. */
 uint32_t xor3_floor(uint32_t a, uint32_t b, uint32_t c) { uint32_t x = a ^ b ^ c; return x < 2 ? 2 : x; }
+/* Bit 8 of an or of two sums, returned as a 16-bit value. The code does not extend it: it is 0 or 1. */
+int16_t high_flag(uint32_t x, uint32_t y) { return (int16_t)(((x + 0xFFC6u) | (y + 0xFFD3u)) >> 8) & 1; }

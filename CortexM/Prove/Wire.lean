@@ -319,14 +319,15 @@ abbrev WM := StateRefT (Array Expr) MetaM
 /-- A description, and its proof once the list of all inputs is known. -/
 abbrev Read := WE × (Expr → MetaM Expr)
 
-/-- Read a word. With `all`, exclusive or, complement and copies of a sign bit are looked into, too. -/
-partial def readW (all : Bool) (e : Expr) : WM Read := do
+/-- Read a word. With `all`, exclusive or, complement and copies of a sign bit are looked into, too. A word that `stop` names is an
+input, whatever it is made of. -/
+partial def readW (all : Bool) (stop : Expr → Bool) (e : Expr) : WM Read := do
   let some w ← widthOf? e | throwError "width"
   let one (a : Expr) (n : Name) (f : WE → WE) (args : Array (Option Expr)) : WM Read := do
-    let (x, h) ← readW all a
+    let (x, h) ← readW all stop a
     return (f x, fun ρ => do mkAppOptM n (#[none, none, none, none] ++ args ++ #[some (← h ρ)]))
   let two (n : Name) (f : WE → WE → WE) (a b : Expr) : WM Read := do
-    let (x, h) ← readW all a; let (y, h') ← readW all b
+    let (x, h) ← readW all stop a; let (y, h') ← readW all stop b
     return (f x y, fun ρ => do mkAppM n #[← h ρ, ← h' ρ])
   let atom : WM Read := do
     if w > 256 then throwError "width"
@@ -339,6 +340,7 @@ partial def readW (all : Bool) (e : Expr) : WM Read := do
       let d ← withLocalDeclD `j (mkConst ``Nat) fun j => mkLambdaFVars #[j] (mkConst ``false)
       let hy ← mkExpectedTypeHint (← mkEqRefl f) (← mkEq (← mkAppM ``List.getD #[ρ, mkNatLit i, d]) f)
       mkAppOptM ``Wd.atom #[some ρ, some (mkNatLit w), some e, some (mkNatLit i), some hy])
+  if stop e then return ← atom
   if let some n := wordLit? e then
     return (.lit n w, fun ρ => do
       mkExpectedTypeHint (← mkAppOptM ``Wd.lit #[some ρ, some (mkNatLit w), some (mkNatLit n)]) (mkApp4 (mkConst ``Wd) ρ (mkNatLit w) e (toExpr (WE.lit n w))))
@@ -370,7 +372,7 @@ partial def readW (all : Bool) (e : Expr) : WM Read := do
   | (``BitVec.rotateRight, #[_, a, k]) => match num k with
     | some k' =>
       if k' ≥ w then return ← atom
-      let (x, h) ← readW all a
+      let (x, h) ← readW all stop a
       return (.ror w k' x, fun ρ => do mkAppM ``Wd.ror #[k, ← mkExpectedTypeHint (← mkEqRefl (mkConst ``true)) (← mkEq (mkApp2 (mkConst ``Nat.blt) k (mkNatLit w)) (mkConst ``true)), ← h ρ])
     | none => atom
   | (``BitVec.reverse, #[_, a]) => one a ``Wd.rbit (.rbit w) #[]
@@ -383,14 +385,28 @@ def wireProof (w : Nat) (ra rb : Read) (atoms : Array Expr) : MetaM Expr := do
   let hs ← mkExpectedTypeHint (← mkEqRefl (mkConst ``true)) (← mkEq (mkApp3 (mkConst ``sameB) (toExpr ra.1) (toExpr rb.1) (mkNatLit w)) (mkConst ``true))
   mkAppM ``Wd.eq #[← ra.2 ρ, ← rb.2 ρ, hs]
 
-/-- Proof of an equation of words with the same bits. -/
+/-- The applications inside a term, literals left out. -/
+partial def subterms (e : Expr) (s : Std.HashSet Expr) : Std.HashSet Expr :=
+  if !e.isApp || s.contains e || (wordLit? e).isSome || e.nat?.isSome then s
+  else e.getAppArgs.foldl (fun s a => subterms a s) (s.insert e)
+
+/-- Proof of an equation of words with the same bits. If the bits of the two sides can't be followed down to the variables, the
+largest parts that both sides have in common are taken as inputs: sums, products or overlapping ors, of which both sides only move
+the bits. -/
 def wireEq? (a b : Expr) : MetaM (Option Expr) := do
   let some w ← widthOf? a | return none
-  try
-    let ((ra, rb), atoms) ← (do let x ← readW true a; let y ← readW true b; return (x, y) : WM (Read × Read)).run #[]
-    unless sameB ra.1 rb.1 w do return none
-    return some (← wireProof w ra rb atoms)
-  catch _ => return none
+  let attempt (stop : Expr → Bool) : MetaM (Option Expr) := do
+    try
+      let ((ra, rb), atoms) ← (do let x ← readW true stop a; let y ← readW true stop b; return (x, y) : WM (Read × Read)).run #[]
+      unless sameB ra.1 rb.1 w do return none
+      return some (← wireProof w ra rb atoms)
+    catch _ => return none
+  if let some h ← attempt fun _ => false then return some h
+  if a == b then return none
+  let sa := subterms a {}
+  let common := (subterms b {}).fold (init := ({} : Std.HashSet Expr)) fun s e => if sa.contains e then s.insert e else s
+  if common.isEmpty then return none
+  attempt common.contains
 
 /-- Fields from the lowest bit on: input, first bit, length. Zeros are `none`. -/
 def fieldsOf (bs : Array Bits) : Option (Array (Option (Nat × Nat) × Nat)) := do
@@ -415,7 +431,7 @@ def fieldsOf (bs : Array Bits) : Option (Array (Option (Nat × Nat) × Nat)) := 
 def wireNorm (e : Expr) : MetaM (Option (Expr × Expr)) := do
   let some w ← widthOf? e | return none
   try
-    let (ra, atoms) ← (readW false e).run #[]
+    let (ra, atoms) ← (readW false (fun _ => false) e).run #[]
     let mut bs := #[]
     for j in [0:w] do
       let some b := nb ra.1 j | return none
@@ -452,7 +468,7 @@ def wireNorm (e : Expr) : MetaM (Option (Expr × Expr)) := do
           cur := bvAppend l f.2 cur (one f); l := l + f.2
         shl (if l == w then cur else bvSet w l cur) z
     if new == e then return none
-    let (rb, atoms') ← (readW false new).run atoms
+    let (rb, atoms') ← (readW false (fun _ => false) new).run atoms
     if atoms'.size != atoms.size then return none
     return some (new, mkExpectedPropHint (← wireProof w ra rb atoms) (← mkEq e new))
   catch _ => return none
@@ -500,4 +516,11 @@ example (hi lo : BitVec 32) : ((hi ++ lo) >>> 24).setWidth 16 = (hi.setWidth 8 +
 example (x : BitVec 32) : (x <<< 24) ||| ((x &&& 0xff00#32) <<< 8) ||| ((x >>> 8) &&& 0xff00#32) ||| (x >>> 24) =
     (x.setWidth 8 ++ x.extractLsb' 8 8 ++ x.extractLsb' 16 8 ++ x.extractLsb' 24 8 : BitVec 32) := by
   simp only [wireOr, wireAnd, wireExt, wireSet, wireShl, wireShr, wireApp]
+-- the same sum on both sides is an input, and only its bits are moved
+example (x y : BitVec 32) : ((x + y ||| x * 3#32) >>> 8) &&& 1#32 = BitVec.signExtend 32 (BitVec.setWidth 16 ((x + y ||| x * 3#32) >>> 8)) &&& 1#32 := by
+  run_tac do
+    let g ← Lean.Elab.Tactic.getMainGoal
+    let some (_, a, b) := (← g.getType).eq? | throwError "eq"
+    let some h ← wireEq? a b | throwError "not equal bit by bit"
+    g.assign h
 end CortexM.Prove

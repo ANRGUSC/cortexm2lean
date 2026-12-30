@@ -1160,6 +1160,12 @@ def evAbs (vals : Array Expr) (raw : Expr) (evf : Expr → X Expr) : X (Expr × 
 def changed (C : Expr) : Option Nat :=
   if C.isAppOfArity ``List.set 4 then natLit? C.appFn!.appArg! else none
 
+partial def listElems (e : Expr) : Array Expr := Id.run do
+  let mut e := e; let mut r := #[]
+  while e.isAppOfArity ``List.cons 3 do
+    r := r.push e.appFn!.appArg!; e := e.appArg!
+  return r
+
 /-- Proof of a raw `WP` from a new goal in normal form. -/
 def next (w0 : WPv) (ty : Expr) : Y Expr := do
   let some w := wp? ty | throwError "WP expected, got {ty}"
@@ -1167,7 +1173,8 @@ def next (w0 : WPv) (ty : Expr) : Y Expr := do
   let (r1, hr1) ← evAbs vals w.r evRegs
   let (f1, hf1) ← evAbs vals w.f evFlags
   let k? := changed w.C
-  let (C1, hC1) ← evAbs vals w.C evC
+  -- the contents before this step stay closed: only the new stores are evaluated
+  let (C1, hC1) ← evAbs (listElems w0.C ++ vals) w.C evC
   let (r', pr) ← normRegs r1
   let (f', pf) ← normFlags f1
   let (C', pC) ← normC C1 k?
@@ -1229,12 +1236,6 @@ structure SegAt where
   off : Expr
   offN : Option Nat
   hea : Expr
-
-partial def listElems (e : Expr) : Array Expr := Id.run do
-  let mut e := e; let mut r := #[]
-  while e.isAppOfArity ``List.cons 3 do
-    r := r.push e.appFn!.appArg!; e := e.appArg!
-  return r
 
 /-- Resolve an address: literal, or segment and offset. `raw` is the address as the rule states it. -/
 def resolve (w : WPv) (raw : Expr) : Y (Sum Expr SegAt × Expr) := do
