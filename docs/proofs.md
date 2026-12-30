@@ -46,7 +46,12 @@ python3 examples/functions/run.py                    # all 12 example functions 
    become quotients, a multiplication by a rounded inverse becomes a division, so arithmetic on 64 or 128 bits in words is compared
    with one number. Divisibility tests that a compiler wrote as a product, a rotation and a comparison become `x % d = 0`.
 7. `Refute.lean`: `refute_contract` looks for an input at the edges of the parameter types on which the code violates the
-   contract and proves `¬ MeetsContract ..` by running it in the kernel. `refute_contract_with` takes a given input.
+   contract and proves `¬ MeetsContract ..` by running it in the kernel, up to 2000 steps in one piece.
+8. `Chunks.lean`: `refute_contract_with` takes a given input, and its run may be long (up to 100000 steps). Every 250 steps the state is
+   written out as numbers: the registers, PC, flags, Q, ITSTATE, and the bytes stored so far, one entry per address. Each piece is a lemma
+   of its own that the kernel evaluates from one written-out state to the next, so neither its memory nor its time depends on the steps
+   before it. The instructions of the run are decoded once. What is not written out (mode, masks, exclusive monitor, device reads and
+   trace) is proved to stay as at entry, once for all instructions, for a call without device regions in Thread mode.
 
 Nothing in the rules or tactics names a function. If a step has no rule or a goal stays open, there is no theorem, and
 the tool reports the cause.
@@ -76,7 +81,9 @@ macros, no messages of compilers, no contract text. All of that stays in `CORTEX
 the cause of its row, and the run goes on.
 
 **Counterexamples.** For a function without a proof the tool tries inputs at the edges of the types. `CC2LEAN_COUNTEREXAMPLES` names a file with
-inputs written by hand for four functions of the development side; like the contracts it is not in this repository.
+inputs written by hand for functions of the development side, as JSON `{id: {"scalars": [..], "regions": [[bytes], ..]}}`; like the contracts it
+is not in this repository. For a function in that file no proof is tried: the run on the given input is checked in pieces (`Chunks.lean`).
+`python3 -m tools.prove ... --counterexample '{"scalars": [300], "regions": ["ff.."]}'` does the same for one function of your own.
 
 ## Limits
 
@@ -86,4 +93,6 @@ inputs written by hand for four functions of the development side; like the cont
 - Tables at an index that isn't bounded, for example by a first table, are not supported.
 - Linked data in a region (trees, reference counts) is only followed as far as the facts give literal offsets.
 - No rule yet for `LDREX`/`STREX`, and no indirect call through a pointer that isn't known.
+- A refutation needs an input on which the function returns and `post` is false. A fault, a run without end, or a run through `LDREX`,
+  `STREX`, `CLREX`, `CPS` or `MSR` on the given input is not turned into a theorem.
 - What the theorem assumes about hardware and callers is listed in [cohort.md](cohort.md#the-call-contract).
