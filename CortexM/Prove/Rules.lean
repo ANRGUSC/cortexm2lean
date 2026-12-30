@@ -533,4 +533,71 @@ theorem EX.ldrTab (hE : E.Ok img G) {sz sg rt a} {k i : Word} {n : Nat} (hea : a
   simp only [BitVec.ofNat_toNat, BitVec.setWidth_eq] at h2
   exact EX.ldrCode hE hea h2.1 (by rw [h2.2]; rfl) rfl hrt h
 
+/-! ### Exclusive accesses
+
+The local monitor is part of the environment: `E.mon x` is `E` with the monitor in state `x`. A rule that changes it leaves the
+goal for the new environment. -/
+
+/-- `EX` for an instruction that changes the exclusive monitor. -/
+def EXmon (E : Env) (G : List Seg) (i : Instr) (len : Word) (r : Reg → Word) (pc : Word) (f : Flags) (it : BitVec 8)
+    (C : List Mm) (Q : (Reg → Word) → List Mm → Prop) : Prop :=
+  ∀ m, Rep E G C m → ∃ x r' pc' f' it' C' m', exec E.cfg i len (St E.σ r pc f it m) = .next (St (E.mon x).σ r' pc' f' it' m') ∧
+    Rep E G C' m' ∧ WP (E.mon x) G r' pc' f' it' C' Q
+
+theorem WP.exMon (hE : E.Ok img G) {i} (hi : instr img pc = some (i, len)) (h : EXmon E G i len r pc f 0 C Q) :
+    WP E G r pc f 0 C Q :=
+  WP.stepMon hE hi fun m hm => by
+    obtain ⟨x, r', pc', f', it', C', m', h1, h2⟩ := h m hm
+    exact ⟨x, r', pc', f', it', C', m', by rw [← h1]; simp [issue, St], h2⟩
+
+/-- Exclusive accesses need natural alignment on every profile. -/
+theorem seg_al {g : Seg} {off : Nat} {sz : Size} (hb : g.1.toNat + g.2 < 2 ^ 32) (hn : off + sz.bytes ≤ g.2)
+    (ha : (g.1.toNat + off) % sz.bytes = 0) : (g.at off).toNat % sz.bytes = 0 := by
+  have : 0 < sz.bytes := by cases sz <;> decide
+  rw [Seg.at_toNat hb (by omega)]; exact ha
+
+/-- LDREX, LDREXB, LDREXH: the load, and the monitor remembers address and size. -/
+theorem EXmon.ldrex (hE : E.Ok img G) {sz rt rn d} {k off : Nat} {g : Seg} {c : Mm} {v : Word} (hG : G[k]? = some g) (hC : C[k]? = some c)
+    (hea : r rn + d = g.at off) (hn : off + sz.bytes ≤ g.2) (ha : (g.1.toNat + off) % sz.bytes = 0) (hv : c.load sz off = v)
+    (h : WP (E.mon (some (g.at off, sz))) G (upd r rt v) (pc + len) f it C Q) :
+    EXmon E G (.ldrex sz rt rn d) len r pc f it C Q := by
+  intro m hm
+  have hb := hE.bound g (List.mem_of_getElem? hG)
+  refine ⟨_, _, _, _, _, _, m, ?_, hm, h⟩
+  simp only [exec]
+  rw [show (St E.σ r pc f it m).r rn + d = g.at off from hea, load_seg hE hm hG hC hn (fun _ => seg_al hb hn ha), hv]; rfl
+
+/-- STREX, STREXB, STREXH to the address and with the size of the open LDREX: the store happens and the result is 0. -/
+theorem EXmon.strex (hE : E.Ok img G) {sz rd rt rn d} {k off : Nat} {g : Seg} {c : Mm} (hG : G[k]? = some g) (hC : C[k]? = some c)
+    (hea : r rn + d = g.at off) (hn : off + sz.bytes ≤ g.2) (ha : (g.1.toNat + off) % sz.bytes = 0)
+    (hx : E.σ.excl = some (g.at off, sz))
+    (h : WP (E.mon none) G (upd r rd 0) (pc + len) f it (C.set k (.wr off sz (r rt) c)) Q) :
+    EXmon E G (.strex sz rd rt rn d) len r pc f it C Q := by
+  intro m hm
+  have hb := hE.bound g (List.mem_of_getElem? hG)
+  have hal := seg_al hb hn ha
+  obtain ⟨m', h1, h2⟩ := store_seg (r := r) (pc := pc) (f := f) (it := it) hE hm (r rt) hG hC hn (fun _ => hal)
+  refine ⟨_, _, _, _, _, _, m', ?_, h2, h⟩
+  simp only [exec]
+  rw [show (St E.σ r pc f it m).r rn + d = g.at off from hea, show (St E.σ r pc f it m).excl = _ from hx,
+    show (St E.σ r pc f it m).r rt = r rt from rfl, h1]
+  simp only [hal, ne_eq, not_true_eq_false, ↓reduceIte]; rfl
+
+/-- STREX with the monitor closed: no store, the result is 1. The address is checked for alignment first. -/
+theorem EX.strexNone (hE : E.Ok img G) {sz rd rt rn d} {k off : Nat} {g : Seg} (hG : G[k]? = some g)
+    (hea : r rn + d = g.at off) (hn : off + sz.bytes ≤ g.2) (ha : (g.1.toNat + off) % sz.bytes = 0)
+    (hx : E.σ.excl = none)
+    (h : WP E G (upd r rd 1) (pc + len) f it C Q) :
+    EX E G (.strex sz rd rt rn d) len r pc f it C Q := by
+  intro m hm
+  have hb := hE.bound g (List.mem_of_getElem? hG)
+  have hal := seg_al hb hn ha
+  refine ⟨_, _, _, _, _, m, ?_, hm, h⟩
+  simp only [exec]
+  rw [show (St E.σ r pc f it m).r rn + d = g.at off from hea, show (St E.σ r pc f it m).excl = _ from hx]
+  simp only [hal, ne_eq, not_true_eq_false, ↓reduceIte]; rfl
+
+theorem EXmon.clrex (h : WP (E.mon none) G r (pc + len) f it C Q) : EXmon E G .clrex len r pc f it C Q :=
+  fun m hm => ⟨_, _, _, _, _, _, m, rfl, hm, h⟩
+
 end CortexM.Prove

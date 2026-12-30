@@ -1153,7 +1153,8 @@ def evS (w : WPv) (raw : Expr) : Y (Expr × Expr) := do
 
 def lenE (n : Nat) : Expr := wordLit n
 
-def findOk (E : Expr) : MetaM Expr := do
+partial def findOk (E : Expr) : MetaM Expr := do
+  if E.isAppOfArity ``Env.mon 2 then return ← mkAppM ``Env.Ok.mon #[← findOk E.appFn!.appArg!, E.appArg!]
   for d in ← getLCtx do
     if d.isImplementationDetail then continue
     match d.type.getAppFnArgs with
@@ -1299,13 +1300,15 @@ def alignProof (s : SegAt) (sz : Size) : Y Expr := do
   let h ← modProof s sz.bytes
   mkExpectedTypeHint (mkApp3 (mkConst ``Or.inr) e1 e23 (mkApp3 (mkConst ``Or.inr) e2 e3 h)) ty
 
-def isStop (e E : Expr) : Bool := e == mkApp (mkConst ``Env.stop) E
+/-- The environment without the state of the exclusive monitor. -/
+partial def bareEnv (E : Expr) : Expr := if E.isAppOfArity ``Env.mon 2 then bareEnv E.appFn!.appArg! else E
+def isStop (e E : Expr) : Bool := e == mkApp (mkConst ``Env.stop) (bareEnv E)
 
 /-- Target of an indirect jump: value, proof of the T bit, target, proof. -/
 def jump (hE : Expr) (w : WPv) (raw : Expr) : Y (Expr × Expr × Expr × Expr × Expr) := do
   let (v, he) ← evS w raw
-  if v == wAdd (mkApp (mkConst ``Env.stop) w.E) (wordLit 1) then
-    let stop := mkApp (mkConst ``Env.stop) w.E
+  if v == wAdd (mkApp (mkConst ``Env.stop) (bareEnv w.E)) (wordLit 1) then
+    let stop := mkApp (mkConst ``Env.stop) (bareEnv w.E)
     return (v, he, ← mkAppM ``stop_odd #[hE], stop, ← mkAppM ``stop_even #[hE])
   if let some p := findIte v then want (.cond p) m!"jump to {v}"
   let some n := wordLit? v | want (.vars (← smallVars v)) m!"indirect jump to {v}"
@@ -1402,19 +1405,7 @@ def exProof (hE : Expr) (w : WPv) (i : Instr) (len : Nat) : Y Expr := do
         return ← rule ``EX.ldrPc w (nm ++ args ++ [(`ha, ← modProof s 4), (`v, v), (`he, he), (`hv, hv), (`t, t), (`ht, ht)])
       let hrt ← decideK (← mkAppM ``Ne #[toExpr rt, toExpr (15 : Reg)])
       let ha ← alignProof s sz
-      let (v, hv) ← match s.offN with
-        | some o =>
-          let (v, h) ← absEq (m := X) (valuesOf w.r w.f w.C) (mkApp3 (mkConst ``Mm.load) (toExpr sz) s.off s.c) fun sub _ => do
-            let some v ← loadAt (toExpr sz) o (sub s.c) | do
-              -- a store at an offset that is not known
-              let mut c := s.c
-              while c.isAppOfArity ``Mm.wr 4 do
-                if (natLit? c.getAppArgs[0]!).isNone then want (.vars (← smallVars c.getAppArgs[0]!)) m!"load over a store at {c.getAppArgs[0]!}"
-                c := c.appArg!
-              throwError "load"
-            return (v, ← mkEqRefl v)
-          pure (v, h)
-        | none => symLoad s.c (toExpr sz) s.off
+      let (v, hv) ← loadVal s sz
       rule ``EX.ldrV w (nm ++ args ++ [(`ha, ha), (`hrt, hrt), (`v, v), (`hv, hv)])
   | .str sz rt a =>
     let nm := [ln, ok, (`sz, toExpr sz), (`rt, toExpr rt), (`a, toExpr a)]
@@ -1466,8 +1457,45 @@ def exProof (hE : Expr) (w : WPv) (i : Instr) (len : Nat) : Y Expr := do
       (`ha, ← ty (← mkEq (← mkAppM ``Nat.beq #[← mkAppM ``HMod.hMod #[← mkAppM ``BitVec.toNat #[rexpr], bytesE], mkNatLit 0]) (mkConst ``true)) boolRfl),
       (`hv, ← ty (← mkEq (mkApp3 (mkConst ``Mem.read) (mkApp (mkConst ``Image.rom) (← read).imgE) szE rexpr) (wordLit v)) (← mkEqRefl (wordLit v))),
       (`ht, ← ty (← mkEq (wAdd (wAdd w.pc (wordLit 4)) (← mkAppM ``HShiftLeft.hShiftLeft #[wordLit v, mkNatLit 1])) t) (← mkEqRefl t))]
+  | .ldrex sz rt rn d =>
+    let s ← exclAt rn d
+    let (v, hv) ← loadVal s sz
+    rule ``EXmon.ldrex w ([ln, ok, (`sz, toExpr sz), (`rt, toExpr rt), (`rn, toExpr rn), (`d, toExpr d)] ++ (← memArgs w s sz.bytes)
+      ++ [(`ha, ← modProof s sz.bytes), (`v, v), (`hv, hv)])
+  | .strex sz rd rt rn d =>
+    let s ← exclAt rn d
+    let nm := [ln, ok, (`sz, toExpr sz), (`rd, toExpr rd), (`rt, toExpr rt), (`rn, toExpr rn), (`d, toExpr d), (`ha, ← modProof s sz.bytes)]
+    unless w.E.isAppOfArity ``Env.mon 2 do throwError "STREX with an unknown state of the exclusive monitor"
+    let x := w.E.appArg!
+    let excl ← mkAppM ``State.excl #[← mkAppM ``Env.σ #[w.E]]
+    if x.isAppOfArity ``Option.none 1 then
+      let args := (← memArgs w s sz.bytes).filter fun (n, _) => n != `c && n != `hC
+      return ← rule ``EX.strexNone w (nm ++ args ++ [(`hx, ← mkExpectedTypeHint (← mkEqRefl x) (← mkEq excl x))])
+    let open_ ← mkAppM ``Option.some #[← mkAppM ``Prod.mk #[mkApp2 (mkConst ``Seg.at) s.g s.off, toExpr sz]]
+    unless ← isDefEq x open_ do throwError "STREX to another address or size than the open LDREX"
+    rule ``EXmon.strex w (nm ++ (← memArgs w s sz.bytes) ++ [(`hx, ← mkExpectedTypeHint (← mkEqRefl open_) (← mkEq excl open_))])
+  | .clrex => rule ``EXmon.clrex w [ln]
   | _ => throwError "no rule for {repr i}"
 where
+  /-- Place of an exclusive access. -/
+  exclAt (rn : Reg) (d : Word) : Y SegAt := do
+    let (x, _) ← resolve w (wAdd (mkApp w.r (toExpr rn)) (toExpr d))
+    let .inr s := x | throwError "exclusive access outside the segments"
+    return s
+  /-- Value of a load in a segment, with the proof. -/
+  loadVal (s : SegAt) (sz : Size) : Y (Expr × Expr) := do
+    match s.offN with
+    | some o =>
+      absEq (m := X) (valuesOf w.r w.f w.C) (mkApp3 (mkConst ``Mm.load) (toExpr sz) s.off s.c) fun sub _ => do
+        let some v ← loadAt (toExpr sz) o (sub s.c) | do
+          -- a store at an offset that is not known
+          let mut c := s.c
+          while c.isAppOfArity ``Mm.wr 4 do
+            if (natLit? c.getAppArgs[0]!).isNone then want (.vars (← smallVars c.getAppArgs[0]!)) m!"load over a store at {c.getAppArgs[0]!}"
+            c := c.appArg!
+          throwError "load"
+        return (v, ← mkEqRefl v)
+    | none => symLoad s.c (toExpr sz) s.off
   cond (nT nF nS : Name) (nm : List (Name × Expr)) (P h : Expr) : Y Expr := do
     match ← decideP P with
     | .yes hp => rule nT w (nm ++ [(`hc, ← mkOfEqTrue (← mkEqTrans h hp))])
@@ -1543,10 +1571,12 @@ def stepWP (g : MVarId) (w : WPv) : X (Option (Array MVarId)) := g.withContext d
   let some itv ← getBitVecValue? w.it | throwError "ITSTATE"
   let itN := itv.2.toNat
   let act : Y Expr := do
+    let mon := s.i matches .ldrex .. | .clrex || (s.i matches .strex .. && !(w.E.isAppOfArity ``Env.mon 2 && w.E.appArg!.isAppOfArity ``Option.none 1))
     if itN == 0 then
       let h ← exProof hE w s.i s.len
-      return ← mkNamed ``WP.ex [(`E, w.E), (`img, (← read).imgE), (`G, w.G), (`r, w.r), (`pc, w.pc), (`f, w.f), (`C, w.C), (`Q, w.Q), (`len, lenE s.len),
+      return ← mkNamed (if mon then ``WP.exMon else ``WP.ex) [(`E, w.E), (`img, (← read).imgE), (`G, w.G), (`r, w.r), (`pc, w.pc), (`f, w.f), (`C, w.C), (`Q, w.Q), (`len, lenE s.len),
         (`hE, hE), (`i, toExpr s.i), (`hi, s.pf), (`h, h)]
+    if s.i matches .ldrex .. | .strex .. | .clrex then throwError "exclusive access in an IT block"
     let itb : BitVec 8 := BitVec.ofNat 8 itN
     let c := condOf (itb >>> 4).toNat
     let it' := toExpr (itAdvance itb)
