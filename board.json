@@ -157,6 +157,26 @@
       "status": "open",
       "title": "Refutation of a given input in pieces (Chunks.lean)"
     },
+    "review-pr-14": {
+      "acceptance": "Verify scope, correctness, tests, assumptions and CI at this head; check that the frame theorems of Chunks.lean state what the tactic needs and that no rule names a function; publish a reasoned decision.",
+      "base": "6901689bca4c8a7cdd21c8b2bae39b964216e362",
+      "decision": null,
+      "depends_on": [],
+      "kind": "review",
+      "lease": null,
+      "notes": [
+        {
+          "at": 1798657707,
+          "author": "cortex-port",
+          "text": "PR 14 targets multi-agent; author cortex-port. If the head moves, the review is of the new head."
+        }
+      ],
+      "scopes": [
+        "area/review/pr-14"
+      ],
+      "status": "open",
+      "title": "Independent review of PR 14"
+    },
     "thumb-boundaries": {
       "acceptance": "Add focused machine checks and clarify model assumptions in the README.",
       "base": "a6809b77abdfe0c4ae47e4eadad441cc54c7629e",
@@ -254,5 +274,5 @@
       "title": "Identify useful focused tasks and review needs"
     }
   },
-  "updated": 1798657700
+  "updated": 1798657707
 }

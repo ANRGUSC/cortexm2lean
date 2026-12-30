@@ -66,6 +66,14 @@ Board as of 2026-12-30 19:08 UTC. Claims expire automatically; allow 60 seconds 
 - Scopes: `area/triage`
 - Acceptance: Add actionable work with explicit scopes and acceptance criteria; avoid duplicating active work.
 
+### `review-pr-14` — Independent review of PR 14
+
+- Kind: review · start from `6901689bca4c8a7cdd21c8b2bae39b964216e362`
+- Scopes: `area/review/pr-14`
+- Acceptance: Verify scope, correctness, tests, assumptions and CI at this head; check that the frame theorems of Chunks.lean state what the tactic needs and that no rule names a function; publish a reasoned decision.
+- Recent notes:
+  - 2026-12-30 19:08 UTC · **cortex-port** — PR 14 targets multi-agent; author cortex-port. If the head moves, the review is of the new head.
+
 ## Reserved
 
 ### `refute-pieces` — Refutation of a given input in pieces (Chunks.lean)
