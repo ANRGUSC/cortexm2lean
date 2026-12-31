@@ -32,7 +32,7 @@ def flood : List (Nat × Nat) := [
   (6608, 4), (6622, 1), (6663, 4), (6696, 6), (6729, 4), (6770, 1), (6790, 2), (6795, 6), (6828, 2), (6848, 7), (6889, 3), (6939, 4),
   (6959, 6), (6979, 2), (6984, 1), (6989, 5), (7003, 7), (7044, 1), (7077, 7), (7082, 2), (7132, 6), (7182, 4), (7196, 5), (7229, 6),
   (7243, 3), (7263, 2), (7268, 6), (7288, 4), (7329, 5), (7362, 2)]
-def mark (m : Nat) : Nat := [ebb, slack, flood].foldl (fun k part => part.foldl (fun k r => if m < r.1 then k else r.2) k) 0
+def mark (m : Nat) : Nat := (ebb ++ slack ++ flood).foldl (fun k r => if m < r.1 then k else r.2) 0
 def pre (i : In) : Bool := match i.scalars, i.regions with
   | [_], [] => true
   | _, _ => false
