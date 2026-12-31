@@ -425,10 +425,25 @@ def isolated (g : MVarId) (act : MVarId → X Unit) : X Unit := do
   let st ← get
   act g
   let ty ← instantiateMVars (← g.getType)
+  cmLog fun _ => return s!"{← IO.monoMsNow} dbg isolated: acted"
   let h ← instantiateMVars (mkMVar g)
+  cmLog fun _ => return s!"{← IO.monoMsNow} dbg isolated: instantiated {(Rounds.subterms h fun _ => true).size} nodes"
   if h.hasMVar || h.hasSorry then throwError "open goals"
   -- equal parts are one object from here on: comparing them again and again took most of the time for long memories
   let (ty, h) := ShareCommon.shareCommon' (ty, h)
+  cmLog fun _ => return s!"{← IO.monoMsNow} dbg isolated: shared {(Rounds.subterms h fun _ => true).size} nodes"
+  if (← get).rounds && (← IO.getEnv "CMONE").isSome then g.withContext do
+    let lctx ← getLCtx
+    let rec go (e : Expr) (lctx : LocalContext) (fuel : Nat) : MetaM Unit := do
+      match fuel, e with
+      | fuel + 1, .lam .. => lambdaTelescope e fun _ b => do go b (← getLCtx) fuel
+      | fuel + 1, .app .. =>
+        for a in e.getAppArgs do if ← isProof a then go a lctx fuel
+        cmLog fun _ => return s!"{← IO.monoMsNow} dbgtry {e.getAppFn.constName?}"
+        let r := Kernel.check (← getEnv) lctx e
+        cmLog fun _ => return s!"{← IO.monoMsNow} dbgtry done {match r with | .ok _ => "ok" | .error _ => "bad"}"
+      | _, _ => pure ()
+    go h lctx 60
   let h ← g.withContext <| auxThm "path" ty h
   let env ← getEnv
   let tasks := (← getThe Core.State).snapshotTasks
