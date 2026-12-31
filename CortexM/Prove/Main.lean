@@ -1054,7 +1054,10 @@ def asItStands (g : MVarId) (long : Bool) : MetaM Bool := g.withContext do
   if let some h ← withDeep (decidedCases ty hyps (boundsProve · hyps)) then
     g.assign h
     return true
-  let some h ← withDeep (decidedCases ty hyps (cutProve · hyps narrow)) | return false
+  if let some h ← withDeep (decidedCases ty hyps (cutProve · hyps narrow)) then
+    g.assign h
+    return true
+  let some h ← withDeep (decidedCases ty hyps (cutProve · hyps narrow) (nats := true)) | return false
   g.assign h
   return true
 

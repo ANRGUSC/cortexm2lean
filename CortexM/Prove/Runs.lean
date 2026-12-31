@@ -34,6 +34,17 @@ theorem foldl_flat {α β : Type} (g : β → α → β) : ∀ (Ls : List (List 
   | r :: rs, k => by
     rw [List.flatten_cons, List.foldl_append, List.foldl_cons]; exact foldl_flat g rs _
 
+/-- The same number, looked for from the end of the list: the last run that fits. -/
+theorem find_last {α : Type} {P : α → Prop} [DecidablePred P] (v : α → Nat) : ∀ (L : List α) (d : Nat),
+    ((L.reverse.find? (fun p => decide (P p))).map v).getD d = L.foldl (fun k p => if P p then v p else k) d
+  | [], _ => rfl
+  | p :: ps, d => by
+    have ih := find_last (P := P) v ps
+    rw [List.reverse_cons, List.find?_append, List.foldl_cons, ← ih]
+    cases h : ps.reverse.find? (fun p => decide (P p)) with
+    | some q => simp
+    | none => by_cases hp : P p <;> simp [hp]
+
 theorem foldl_step {α : Type} {f : Nat → α → Nat} {lo v : α → Nat} {c : Nat} (h : ∀ k p, f k p = runStep lo v c k p) (L : List α) (k : Nat) :
     L.foldl f k = L.foldl (runStep lo v c) k := by
   rw [show f = runStep lo v c from funext fun k => funext fun p => h k p]

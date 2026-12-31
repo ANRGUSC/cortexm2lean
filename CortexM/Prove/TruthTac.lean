@@ -261,6 +261,23 @@ where
       if total < least then return none
       return some (c, { α, lo, v, k0, L, prf, parts })
 
+/-- A number that a contract gives by sorted runs: a fold over the runs, or the last run that fits, looked for from the end of the list
+(`((L.reverse.find? fun p => decide (lo p ≤ c)).map v).getD d`). -/
+def runsTerm? (e : Expr) (least : Nat) : MetaM (Option (Expr × RunsFold)) := do
+  if e.isAppOf ``List.foldl then return ← runsFold? e least
+  let_expr Option.getD ty o d := e | return none
+  unless ty.isConstOf ``Nat do return none
+  let_expr Option.map α _ v o := o | return none
+  let_expr List.find? _ q R := o | return none
+  let_expr List.reverse _ L := R | return none
+  let some (P, inst) ← withLocalDeclD `p α fun p => do
+      let_expr Decidable.decide c inst := (← whnfCore (mkApp q p)) | return none
+      return some (← mkLambdaFVars #[p] c, ← mkLambdaFVars #[p] inst) | return none
+  let h := mkAppN (mkConst ``find_last) #[α, P, inst, v, L, d]
+  let e' := (← eqRhs h)
+  let some (c, r) ← runsFold? e' least | return none
+  return some (c, { r with prf := ← mkEqTrans (mkExpectedPropHint h (← mkEq e e')) r.prf })
+
 mutual
 partial def rNat (e : Expr) : TM Nat := do
   let e := e.consumeMData
@@ -355,9 +372,9 @@ where
         let x ← rNat a; let y ← rNat b
         TM.push { k := .ite, args := #[c, x, y], e, prop := false }
     | (``cond, #[_, b, x, y]) => viaEq e (← mkAppM ``cond_ite #[b, x, y])
-    | (``List.foldl, _) =>
+    | (``List.foldl, _) | (``Option.getD, _) =>
       if (← get).runs then
-        if let some (c, r) ← runsFold? e 256 then
+        if let some (c, r) ← runsTerm? e 256 then
           let x ← rNat c
           return ← TM.push { k := .runs r, args := #[x], e, prop := false }
       unfold e
@@ -642,6 +659,14 @@ def affOf (st : TSt) (N o : Nat) : Array (Option Aff) := Id.run do
         match arg 0, arg 1 with
         | some x, some y => if isConst y then (log2? (y.c + 1)).bind fun k => modk k x else none
         | _, _ => none
+      | .or =>
+        -- parts that share no bit: a sum
+        match arg 0, arg 1 with
+        | some x, some y =>
+          let apart (x y : Aff) : Bool := let m := 2 ^ ((ub y).log2 + 1); x.c % m == 0 && x.ch % m == 0 && x.cl % m == 0 && x.cr % m == 0
+          if (x.cr == 0 || y.cr == 0) && (apart x y || apart y x) then
+            some { c := x.c + y.c, ch := x.ch + y.ch, cl := x.cl + y.cl, cr := x.cr + y.cr, r := x.r <|> y.r, rm := max x.rm y.rm } else none
+        | _, _ => none
       | .cast _ => arg 0
       | .same => arg 0
       | .tab f _ _ _ _ =>
@@ -748,9 +773,15 @@ def packedTable (imgE k : Expr) (len : Nat) : MetaM (Expr × Expr) := do
   let h ← auxThm "packed" stmt prf
   return (TE, h)
 
+/-- The number of bytes from `k` on, at most `len`, that lie in one piece of the image: what is read past them is read through the image. -/
+def lenIn (imgE k : Expr) (len : Nat) : MetaM Nat := do
+  let r ← kernelNat (mkApp3 (mkConst ``roomAt) (mkApp (mkConst ``Image.code) imgE) (mkApp2 (mkConst ``BitVec.toNat) (mkNatLit 32) k) (mkRawNatLit len))
+  -- a few entries of the last block only
+  return if r < len && r + 4096 ≥ len && r > 0 then r else len
+
 /-- The equations of the nodes below `root` that linear arithmetic can use: what a node equals in terms of its
 arguments where that is not visible in the term, and the bound of a value read from a table. Tables are not entered. -/
-partial def nodeFacts (st : TSt) (root : Nat) (written : Bool := false) : MetaM (Array Expr) := do
+partial def nodeFacts (st : TSt) (root : Nat) : MetaM (Array Expr) := do
   let mut out := #[]
   let mut seen : Std.HashSet Nat := {}
   let mut todo := #[root]
@@ -804,6 +835,34 @@ partial def nodeFacts (st : TSt) (root : Nat) (written : Bool := false) : MetaM 
             let e' := mkAppN n.e.getAppFn (((args.extract 0 4).push a').push b')
             out := out.push (mkExpectedPropHint (← mkEqRefl n.e) (← mkEq n.e e'))
       todo := todo ++ n.args
+  return out
+
+/-- For linear arithmetic: each `a ||| b` below `root` whose parts share no bit, as the sum, with what the facts prove about the parts. -/
+def orSums (st : TSt) (root : Nat) (facts : Array Expr) : MetaM (Array Expr) := do
+  let mut out := #[]
+  let mut below : Std.HashSet Nat := {root}
+  for i in (List.range (root + 1)).reverse do
+    if below.contains i then
+      if st.nodes[i]!.k matches .tab .. then continue
+      for j in st.nodes[i]!.args do below := below.insert j
+  for i in [0:root + 1] do
+    unless below.contains i do continue
+    let n := st.nodes[i]!
+    unless n.k matches .or do continue
+    let a := st.nodes[n.args[0]!]!.e; let b := st.nodes[n.args[1]!]!.e
+    let multiple (x y : Nat) : MetaM (Option (Nat × Expr × Expr)) := do
+      let xe := st.nodes[x]!.e; let ye := st.nodes[y]!.e
+      -- the number of low bits that are free in `x`: from the least width that holds `y`
+      for i in [1:17] do
+        let p ← mkAppM ``HPow.hPow #[mkNatLit 2, mkNatLit i]
+        let some hy ← omegaFacts (facts ++ out) (← mkAppM ``LT.lt #[ye, p]) | continue
+        let some hx ← omegaFacts (facts ++ out) (← mkEq (← mkAppM ``HMod.hMod #[xe, p]) (mkNatLit 0)) | return none
+        return some (i, hx, hy)
+      return none
+    if let some (i, ha, hb) ← multiple n.args[0]! n.args[1]! then
+      out := out.push (mkExpectedPropHint (mkAppN (mkConst ``or_eq_sum) #[a, b, mkNatLit i, ha, hb]) (← mkEq n.e (← mkAdd a b)))
+    else if let some (i, hb, ha) ← multiple n.args[1]! n.args[0]! then
+      out := out.push (mkExpectedPropHint (mkAppN (mkConst ``or_eq_sum') #[a, b, mkNatLit i, ha, hb]) (← mkEq n.e (← mkAdd a b)))
   return out
 
 /-- Bit planes of the values: plane `b` has bit `j` set when bit `b` of `vs[j]` is set. -/
@@ -918,6 +977,10 @@ def blockVals (st : TSt) (N : Nat) (a hN hat : Expr) (hyps : Array Expr) (roots 
         let xh ← mkAppM ``HDiv.hDiv #[t, ← two o]
         let xl ← mkAppM ``HMod.hMod #[t, ← two o]
         let cond ← mkAppM ``LT.lt #[xh, mkNatLit H]
+        let facts' := facts
+        let withSums (root : Nat) : MetaM (Array Expr) := do
+          let fs := facts' ++ (← modFree facts' (← nodeFacts st root))
+          return fs ++ (← orSums st root fs)
         let some hH ← omegaFacts facts cond | throwError "block: bound of the high part"
         let idxE := st.nodes[idxN]!.e
         -- `A' * R + B' * h + d'`, the first entry of the block
@@ -941,17 +1004,17 @@ def blockVals (st : TSt) (N : Nat) (a hN hat : Expr) (hyps : Array Expr) (roots 
           let i1 := st.nodes[ri]!.args[0]!
           let some a1 := aff[i1]! | throwError "block: first index"
           p1 := a1.ch; q1 := a1.c
-          let len1 := a1.ch * (H - 1) + a1.c + (sizeBytes? sz1).getD 4
+          let len1 ← lenIn imgE k1 (a1.ch * (H - 1) + a1.c + (sizeBytes? sz1).getD 4)
           let (T1, hP1) ← packedTable imgE k1 len1
           let len1E := mkRawNatLit len1
           rd1 := fun i => mkAppN (mkConst ``rdT) #[imgE, k1, len1E, T1, sz1, i]
           i1v ← mkAdd (← mkMul (mkNatLit a1.ch) xh) (mkNatLit a1.c)
-          let some h1 ← omegaFacts (facts ++ (← modFree facts (← nodeFacts st i1))) (← mkEq st.nodes[i1]!.e i1v) | throwError "block: first index"
+          let some h1 ← omegaFacts (← withSums i1) (← mkEq st.nodes[i1]!.e i1v) | throwError "block: first index"
           rE := st.nodes[ri]!.e
           let e3a ← mkCongrArg f1 h1
           let e3b := mkExpectedPropHint (mkAppN (mkConst ``rdT_eq) #[imgE, k1, len1E, T1, hP1, sz1, i1v]) (← mkEq (mkApp f1 i1v) (rd1 i1v))
           e3 := some (mkExpectedPropHint (← mkEqTrans (mkExpectedPropHint e3a (← mkEq rE (mkApp f1 i1v))) e3b) (← mkEq rE (rd1 i1v)))
-        let some e2 ← omegaFacts (facts ++ (← modFree facts (← nodeFacts st idxN))) (← mkEq idxE (← full rE)) | throwError "block: index"
+        let some e2 ← omegaFacts (← withSums idxN) (← mkEq idxE (← full rE)) | throwError "block: index"
         let rd1' := rd1; let i1v' := i1v
         let e3' := e3
         let e2 ← match e3' with
@@ -967,7 +1030,7 @@ def blockVals (st : TSt) (N : Nat) (a hN hat : Expr) (hyps : Array Expr) (roots 
         let bases ← evalVals baseE H
         cmLog fun _ => return s!"{← IO.monoMsNow} tt: block: first entries of {H} blocks"
         let n := bases.foldl max 0 + 2 ^ o
-        let len2 := q0 + S * (n - 1) + bytes
+        let len2 ← lenIn imgE kE (q0 + S * (n - 1) + bytes)
         let (T2, hP2) ← packedTable imgE kE len2
         let len2E := mkRawNatLit len2
         let rd2 (i : Expr) : Expr := mkAppN (mkConst ``rdT) #[imgE, kE, len2E, T2, szE, i]
@@ -1182,6 +1245,9 @@ def numberUpper (t : Expr) : MetaM (Option (Nat × Expr)) := do
           | some (u, ha), none => le u (mkAppN (mkConst ``ub_and_l) #[n.e.appFn!.appArg!, n.e.appArg!, mkNatLit u, ha])
           | none, some (v, hb) => le v (mkAppN (mkConst ``ub_and_r) #[n.e.appFn!.appArg!, n.e.appArg!, mkNatLit v, hb])
           | none, none => pure none
+        | .or => match arg 0, arg 1 with
+          | some (u, ha), some (v, hb) => do le (u + v) (← mkAppM ``ub_or #[ha, hb])
+          | _, _ => pure none
         | .sub => match arg 0 with
           | some (u, ha) => le u (mkAppN (mkConst ``ub_sub) #[n.e.appFn!.appArg!, n.e.appArg!, mkNatLit u, ha])
           | none => pure none
@@ -1538,13 +1604,13 @@ partial def bNat (cx : BCx) (e : Expr) : MetaM (Option (Nat × Expr)) := do
       let some (v, hb) ← bNat cx b | return none
       return some (v, mkAppN (mkConst ``cond_val_ff) #[α, c, a, b, mkNatLit v, hc, hb])
     | none => return none
-  | (``List.foldl, _) =>
+  | (``List.foldl, _) | (``Option.getD, _) =>
     let one (e : Expr) : MetaM (Option (Nat × Expr)) := do
       let some e' ← tStep? e | return none
       let some (v, h) ← bNat cx e' | return none
       return some (v, mkExpectedPropHint h (← mkEq e (mkNatLit v)))
     -- a fold over many runs: its value at the lower bound of the argument, if no run starts between the bounds
-    let some (c, f) ← runsFold? e 256 | one e
+    let some (c, f) ← runsTerm? e 256 | one e
     let (lo, hi) ← termBounds c cx.hyps
     let some (B, hB) := hi | return none
     let (A, hA) := lo.getD (0, mkApp (mkConst ``Nat.zero_le) c)
@@ -1893,8 +1959,13 @@ partial def romReads (e : Expr) (acc : Array Expr := #[]) : Array Expr :=
   | .mdata _ b => romReads b acc
   | _ => acc
 
-/-- For terms with a list of thousands of elements written out, one inside the other. -/
-def withDeep {α : Type} (x : MetaM α) : MetaM α := withTheReader Core.Context (fun c => { c with maxRecDepth := max c.maxRecDepth 100000 }) x
+/-- For terms with a list of thousands of elements written out, one inside the other. Too deep a recursion all the same is no proof, not an error. -/
+def withDeep {α : Type} (x : MetaM (Option α)) : MetaM (Option α) := do
+  let saved ← saveState
+  tryCatchRuntimeEx (withTheReader Core.Context (fun c => { c with maxRecDepth := max c.maxRecDepth 100000 }) x) fun ex => do
+    saved.restore
+    cmLog fun _ => return s!"cut: {← ex.toMessageData.toString}"
+    return none
 
 /-- The Boolean term of a goal `b = true`. -/
 def boolGoal? (P : Expr) : Option Expr :=
@@ -1954,15 +2025,19 @@ def valuesAt (e : Expr) (inputs : Array Nat) (packs : IO.Ref (Std.HashMap Expr N
   return out[root]!
 
 /-- A goal `b = true` in which a result has cases, as a list for one range of inputs and another list for the rest: where the facts
-decide the condition, the case that holds takes the place of the conditional value. Then `k` proves the goal. -/
-partial def decidedCases (P : Expr) (hyps : Array Expr) (k : Expr → MetaM (Option Expr)) (fuel : Nat := 8) : MetaM (Option Expr) := do
+decide the condition, the case that holds takes the place of the conditional value. Then `k` proves the goal. With `nats` also for
+numbers with cases, as a computed value for one range and a literal for the rest. -/
+partial def decidedCases (P : Expr) (hyps : Array Expr) (k : Expr → MetaM (Option Expr)) (nats : Bool := false) (fuel : Nat := 8) : MetaM (Option Expr) := do
   let some b := boolGoal? P | return none
   let saved ← saveState
   try
     let found ← IO.mkRef (none : Option (Expr × Expr × Expr × Expr))
     let cx : BCx := { hyps, cache := ← IO.mkRef {}, fuel := ← IO.mkRef 2000 }
     let stop (e : Expr) : MetaM Bool := do
-      if (← whnfR (← inferType e)).isConstOf ``Nat then return true
+      -- a number, but not the input itself: a function of the input is unfolded to see its cases
+      if (← whnfR (← inferType e)).isConstOf ``Nat then
+        if !nats then return !(e.isAppOf ``BitVec.toNat || e.isAppOf ``Int.toNat)
+        if e.isAppOf ``List.foldl || e.isAppOf ``Option.getD then return true
       let_expr ite α c inst x y := e | return false
       if (← found.get).isSome then return true
       match ← bProp cx c with
@@ -1974,7 +2049,7 @@ partial def decidedCases (P : Expr) (hyps : Array Expr) (k : Expr → MetaM (Opt
     | some b', some (α, x, y, h) =>
       let Q ← withLocalDeclD `z α fun z => do mkLambdaFVars #[z] (b'.replace fun e => if e == x then some z else none)
       cmLog fun _ => return s!"cases: the facts decide one"
-      let some hQ ← decidedCases (← mkEq (mkApp Q y).headBeta (mkConst ``true)) hyps k (fuel - 1) | saved.restore; return none
+      let some hQ ← decidedCases (← mkEq (mkApp Q y).headBeta (mkConst ``true)) hyps k nats (fuel - 1) | saved.restore; return none
       return some (← auxThm "cases: goal" P (mkAppN (mkConst ``cut_term) #[α, Q, x, y, h, hQ]))
     | _, _ => k P
   catch ex =>
@@ -2073,7 +2148,7 @@ def boundsProve (P : Expr) (hyps : Array Expr) : MetaM (Option Expr) := do
   try
     let nums ← IO.mkRef (#[] : Array (Expr × Nat × Expr))
     let stop (e : Expr) : MetaM Bool := do
-      unless e.isAppOf ``ite || e.isAppOf ``cond || e.isAppOf ``List.foldl do return false
+      unless e.isAppOf ``ite || e.isAppOf ``cond || e.isAppOf ``List.foldl || e.isAppOf ``Option.getD do return false
       unless (← whnfR (← inferType e)).isConstOf ``Nat do return false
       if (← nums.get).any (·.1 == e) then return true
       let some (n, h) ← bNat { hyps, cache := ← IO.mkRef {}, fuel := ← IO.mkRef 2000 } e | return false

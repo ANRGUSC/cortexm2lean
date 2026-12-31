@@ -491,6 +491,26 @@ theorem no_and_r {p q : Prop} (h : ¬ q) : ¬ (p ∧ q) := fun x => h x.2
 
 theorem word_ofNat_toNat (w : Nat) (x : BitVec w) : BitVec.ofNat w x.toNat = x := by simp
 
+/-! An `or` of parts that share no bit is their sum: compilers write an index `piece * 64 + low` so. -/
+theorem or_eq_sum {a b i : Nat} (ha : a % 2 ^ i = 0) (hb : b < 2 ^ i) : a ||| b = a + b := by
+  have e : a = 2 ^ i * (a / 2 ^ i) := by have := Nat.div_add_mod a (2 ^ i); omega
+  rw [e]; exact (Nat.two_pow_add_eq_or_of_lt hb _).symm
+theorem or_eq_sum' {a b i : Nat} (ha : a < 2 ^ i) (hb : b % 2 ^ i = 0) : a ||| b = a + b := by
+  rw [Nat.or_comm, Nat.add_comm]; exact or_eq_sum hb ha
+theorem or_le_add (a : Nat) : ∀ b, a ||| b ≤ a + b := by
+  induction a using Nat.strongRecOn with
+  | _ a ih =>
+    intro b
+    by_cases h0 : a = 0
+    · subst h0; simp
+    · have h1 := ih (a / 2) (by omega) (b / 2)
+      have h2 : (a ||| b) / 2 = a / 2 ||| b / 2 := Nat.or_div_two
+      have h3 : (a ||| b) % 2 ≤ a % 2 + b % 2 := by
+        have := @Nat.or_mod_two_eq_one a b
+        omega
+      omega
+theorem ub_or {a b n m : Nat} (ha : a ≤ n) (hb : b ≤ m) : a ||| b ≤ n + m := Nat.le_trans (or_le_add a b) (Nat.add_le_add ha hb)
+
 /-! Values of conditional terms, for the evaluation of a contract by bounds. -/
 theorem ite_val_pos {α : Type} {c : Prop} [Decidable c] {a b v : α} (hc : c) (ha : a = v) : (if c then a else b) = v := by simp [hc, ha]
 theorem ite_val_neg {α : Type} {c : Prop} [Decidable c] {a b v : α} (hc : ¬ c) (hb : b = v) : (if c then a else b) = v := by simp [hc, hb]
