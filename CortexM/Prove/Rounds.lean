@@ -1,17 +1,25 @@
 import CortexM.Prove.LoopCell
 import CortexM.Prove.RoundWords
-import CortexM.Prove.RoundWords
 /-! The run by rounds, for a loop that repeats a computation on its own results until a test on the data lets it go.
 
 Unrolled, a round holds the terms of all rounds before it, so every question to the arithmetic gets longer, and the contract, which says the
 same in its own words, can't be compared at that depth. This run does three things about it.
 1. At the head of a loop, and before the test that ends a round, each computed value gets a name: a new word that is equal to it (`nameState`). The equation is kept out of sight of
    the other tactics. What the round computes is then written with the names of the round before.
-2. The words of the contract are replaced by names and pairs of names, one round at a time, from the inside (`matchWords`).
-3. The premises of the contract are brought forward the same way at each head, and what the tests of the path decide is dropped (`advance`). When a
-   premise says that one of the next `n` rounds is the last, nothing is left of it after `n` failed tests, and the path is closed. -/
+2. The words of the contract are replaced by names and pairs of names, one round at a time, from the inside (`proveMatch`).
+3. The contract is not unfolded as a whole but evaluated from the outside in, as far as the tests of the path decide it (`evaluate`). The premise
+   is evaluated further at each head (`advance`). When it says that one of the next `n` rounds is the last, it is false after `n` failed tests, and
+   the path is closed.
+The evaluation from the outside in is that of `Rounds.lean` in ARM2Lean; here the numbers of the contract are pairs of words as well. -/
 namespace CortexM.Prove
 open Lean Meta Elab Tactic CortexM.Machine
+
+/-- The premise as the contract states it, before it is out of sight: a definition of its own, so that no tactic takes it for a fact. -/
+def Held (p : Prop) : Prop := p
+theorem Held.mk {p : Prop} (h : p) : Held p := h
+
+/-- The simp set for the contract of this proof. -/
+initialize roundSet : IO.Ref (Option (Simp.Context × Simp.SimprocsArray)) ← IO.mkRef none
 
 /-- Targets of jumps back, read off the code, for the image of this proof. -/
 initialize backTargets : IO.Ref (Option (Std.HashSet Nat)) ← IO.mkRef none
@@ -62,6 +70,11 @@ def visibleFacts : MetaM (Array LocalDecl) := do
     if ← isProp t then out := out.push d
   return out
 
+/-- An upper bound that the operations of a word give, if it leaves out the upper half. -/
+def smallBound (v : Expr) : X (Option (Nat × Expr)) := do
+  let some (k, h) ← (try numberUpper (wordNat v) catch _ => pure none) | return none
+  if k < 65536 then return some (k, mkExpectedPropHint h (leE (wordNat v) (mkNatLit k))) else return none
+
 /-- Give the smallest computed value of the state a name, then the next, until none is left. -/
 partial def nameState (g : MVarId) (atEnd : Bool) (fuel : Nat := 64) : X MVarId := do
   let next? ← g.withContext do
@@ -88,6 +101,8 @@ partial def nameState (g : MVarId) (atEnd : Bool) (fuel : Nat := 64) : X MVarId 
       | none => some v
   let some v := next? | return g
   if fuel == 0 then return g
+  -- a small bound stays known: the word can be the index of a table
+  let bound ← g.withContext <| smallBound v
   -- the facts that speak of the value get the name, too
   let facts ← g.withContext do
     return (← visibleFacts).filterMap fun d => if (d.type.find? (· == v)).isSome then some d.fvarId else none
@@ -106,7 +121,13 @@ partial def nameState (g : MVarId) (atEnd : Bool) (fuel : Nat := 64) : X MVarId 
   let (h, g) ← g.intro1P
   hide g h
   let (_, g) ← g.introN facts.size ns.toList
-  cmLog fun _ => g.withContext do return s!"named {← ppExpr (mkFVar x)}"
+  let g ← match bound with
+    | none => pure g
+    | some (k, hk) => g.withContext do
+      let f ← mkLambdaFVars #[mkFVar x] (leE (wordNat (mkFVar x)) (mkNatLit k))
+      let hk ← mkAppM ``Eq.mpr #[← mkCongrArg f (mkFVar h), hk]
+      return (← (← g.assert `hbnd (leE (wordNat (mkFVar x)) (mkNatLit k)) hk).intro1P).2
+  cmLog fun _ => return "named"
   nameState g atEnd (fuel - 1)
 
 /-- Statements about one round that are proved so far, or could not be proved. Leaves share them. -/
@@ -206,169 +227,119 @@ def proveMatch (prove : Expr → Y (Option Expr)) (ns : Array (Expr × Expr × F
 /-- The number with these halves. -/
 def pairE (x y : Expr) : Expr := natAdd (wordNat x) (natMul 4294967296 (wordNat y))
 
-/-- `T` with the words of the contract replaced by names and words of the run, and the proof of the equation. The term of the contract and
-the word are matched by their values on made-up inputs, and each match is proved. -/
-def matchWords (prove : Expr → Y (Option Expr)) (T : Expr) : X (Expr × Option Expr) := do
+/-- A statement of the contract, evaluated from the outside in as far as the facts of the path go. A conditional between cases is replaced by one of
+them if the facts decide its condition; if not, it stays whole and nothing inside it is looked at, so the rounds that the path has not
+seen are not unfolded. A number is replaced by the word or the pair of words of the run that has the same values on made-up inputs, if the
+equation can be proved. -/
+def evaluate (prove : Expr → Y (Option Expr)) (T : Expr) (ctx : Simp.Context) (procs : Simp.SimprocsArray) : X Simp.Result := do
+  let cx ← read
   let ns ← names
-  let mut cache : Std.HashMap Expr (Option (Array Nat)) := {}
+  let mut seeds : Std.HashMap Expr (Option (Array Nat)) := {}
   for (x, v, _) in ns do
-    let (r, c) ← (Rounds.value v).run cache
-    cache := c.insert x r
+    let (r, c) ← (Rounds.value v).run seeds
+    seeds := c.insert x r
   let isWord (e : Expr) : Bool := e.hasFVar && (match e.getAppFn.constName? with
     | some c => [``HAdd.hAdd, ``HMul.hMul, ``HSub.hSub, ``HXor.hXor, ``HAnd.hAnd, ``HOr.hOr, ``HAppend.hAppend, ``HShiftRight.hShiftRight, ``HShiftLeft.hShiftLeft, ``BitVec.setWidth,
         ``BitVec.extractLsb'].contains c
     | none => false)
-  -- the words that the contract may speak of: names, the newest first, then words of the facts and of `T`, the largest first
+  -- the words that the contract may speak of: names, the newest first, then the inputs and the words of the facts and of `T`, the largest first
   let mut words : Array Expr := (ns.map (·.1)).reverse
-  let mut from_ : Array Expr := #[T]
-  for d in ← visibleFacts do from_ := from_.push (← instantiateMVars d.type)
-  for e in from_ do
+  for d in ← getLCtx do
+    if !d.isImplementationDetail && !words.contains d.toExpr then if Rounds.width? (← instantiateMVars d.type) == some 32 then words := words.push d.toExpr
+  for e in #[T] ++ (← (← visibleFacts).mapM fun d => instantiateMVars d.type) do
     for t in (Rounds.subterms e isWord).reverse do
       if (← (do try widthOf? t catch _ => return none : MetaM (Option Nat))) == some 32 then unless words.contains t do words := words.push t
-    -- the halves of numbers of eight bytes
-    for t in Rounds.subterms e fun t => t.isAppOfArity ``CC2Lean.le 1 do
-      let bs := listElems t.appArg!
-      if bs.size % 4 == 0 then
-        for i in [0:bs.size / 4] do
-          let w := bvAppend 24 8 (bvAppend 16 8 (bvAppend 8 8 bs[4 * i + 3]! bs[4 * i + 2]!) bs[4 * i + 1]!) bs[4 * i]!
-          unless words.contains w do words := words.push w
   let mut table : Std.HashMap (Array Nat) (Array Expr) := {}
   for x in words do
-    let (r, c) ← (Rounds.value x).run cache
-    cache := c
+    let (r, c) ← (Rounds.value x).run seeds
+    seeds := c
     let some vs := r | continue
     let old := table.getD vs #[]
     if old.size < 3 then table := table.insert vs (old.push x)
-  let mut T := T
-  cmLog fun _ => return s!"dbg {ns.size} names, {words.size} words, {table.size} with values, {(Rounds.subterms T Rounds.isNumber).size} numbers, not understood {(← Rounds.notUnderstood.get).toList}"
-  let mut pf : Option Expr := none
-  let mut failed : Std.HashSet Expr := {}
-  for _ in [0:400] do
-    let mut found : Option (Expr × Array Expr) := none
-    let terms := Rounds.subterms T Rounds.isNumber
-    -- a number that the contract cuts is matched as it is cut
-    let cut := terms.foldl (init := ({} : Std.HashMap Expr Expr)) fun s t => if t.isAppOfArity ``HMod.hMod 6 then s.insert (t.getArg! 4) t else s
-    for t in terms do
-      if failed.contains t then continue
-      let (r, c) ← (Rounds.value t).run cache
-      cache := c
-      let some vs := r | continue
-      -- a small number could be equal to another by chance
-      unless vs.all (· ≥ 65536) do continue
-      if let some u := cut[t]? then
-        let (r', c) ← (Rounds.value u).run cache
-        cache := c
-        if r' == some vs then continue
-      let low := vs.map (· % 4294967296); let high := vs.map (· / 4294967296)
-      let some xs := table[low]? | continue
-      if high.all (· == 0) then
-        found := some (t, xs.map wordNat); break
-      let some ys := table[high]? | continue
-      let ms := (ys.flatMap fun y => xs.map fun x => pairE x y).extract 0 4
-      if ms.contains t then continue
-      found := some (t, ms); break
-    let some (t, ms) := found | break
-    let mut new := none
+  let table' := table
+  let cache ← IO.mkRef seeds
+  let failed ← IO.mkRef ({} : Std.HashSet Expr)
+  -- the words with the value of a number, and the proof
+  let word? (t : Expr) : MetaM (Option (Expr × Expr)) := do
+    if (← failed.get).contains t then return none
+    let (r, c) ← (Rounds.value t).run (← cache.get)
+    cache.set c
+    let some vs := r | return none
+    -- a number with few values could be equal to another by chance
+    if vs.toList.eraseDups.length < 4 then return none
+    let some top := Rounds.bound? t | return none
+    let low := vs.map (· % 4294967296); let high := vs.map (· / 4294967296)
+    let some xs := table'[low]? | return none
+    let ms ← if top < 4294967296 then pure (xs.map wordNat) else do
+      if top ≥ 18446744073709551616 then return none
+      let some ys := table'[high]? | return none
+      pure ((ys.flatMap fun y => xs.map fun x => pairE x y).extract 0 4)
+    if ms.contains t then return none
     for m in ms do
-      if let some h ← proveMatch prove ns t m then new := some (m, h); break
-    match new with
-    | none =>
-      failed := failed.insert t
-      -- a few wrong guesses are cheap, many mean that this is no computation of this kind
-      if failed.size > 8 then break
-    | some (m, h) =>
-      let f ← withLocalDeclD `y (mkConst ``Nat) fun y => mkLambdaFVars #[y] (T.replace fun e => if e == t then some y else none)
-      let T' := (f.beta #[m])
-      let h := mkExpectedPropHint (← mkCongrArg f h) (← mkEq T T')
-      pf := some (← match pf with | none => pure h | some p => mkEqTrans p h)
-      T := T'
-  return (T, pf)
-
-/-- Bring the premises of the contract forward to this round: write them with the names, and drop the parts that the tests of the path decide.
-`none` if nothing is left of one, so that the path is closed. Before the test of this round (`tested` is false) they are only written with names. -/
-def advance (prove : Expr → Y (Option Expr)) (g : MVarId) (tested : Bool) : X (Option MVarId) := do
-  let held ← g.withContext do
-    return (← getLCtx).decls.toList.reduceOption.toArray.filterMap fun d => if d.isImplementationDetail && d.userName.eraseMacroScopes == `__held then some d.fvarId else none
-  let mut g := g
-  for h in held do
-    let r ← g.withContext do
-      let T0 ← instantiateMVars (← h.getType)
-      let (T, pf?) ← matchWords prove T0
-      let mut T := T
-      let mut p := match pf? with | some e => mkApp4 (mkConst ``Eq.mp [0]) T0 T e (mkFVar h) | none => mkFVar h
-      while tested do
-        if let (``Or, #[a, b]) := T.getAppFnArgs then
-          match ← ask a with
-          | .no k => p := mkApp4 (mkConst ``or_left_no) a b p k; T := b; continue
-          | _ => break
-        break
-      if tested then
-        if let .no k ← ask T then return some (none, ← mkEqMP k p)
-      return if T == T0 then none else some (some T, p)
-    if let some (_, p) := r then g.withContext do
-      let t0 ← IO.monoMsNow
-      let r := Kernel.check (← getEnv) (← getLCtx) (← instantiateMVars p)
-      let ok := match r with | .ok _ => "ok" | .error _ => "bad"
-      cmLog fun _ => return s!"dbg advance {ok} {(← IO.monoMsNow) - t0} ms"
-    match r with
-    | none => pure ()
-    | some (none, p) =>
-      g.withContext do g.assign (← mkFalseElim (← g.getType) p)
-      cmLog fun _ => return "a premise excludes another round"
-      return none
-    | some (some T, p) =>
-      let (h', g') ← (← g.withContext (g.assert `__held T p)).intro1P
-      hide g' h'
-      g ← g'.tryClear h
-  return some g
-where
-  /-- A condition that the facts did not decide is not asked again: later rounds say nothing about it. -/
-  ask (a : Expr) : X Decision := do
-    if (← get).stuck.contains a || a.isAppOfArity ``Or 2 then return .open_
+      if let some h ← ((proveMatch prove ns t m).run cx).run' {} then return some (m, h)
+    failed.modify (·.insert t)
+    return none
+  let decide (c : Expr) : MetaM (Option (Bool × Expr)) := do
     let t0 ← IO.monoMsNow
-    let r ← (← (decideP a).run #[]).1 |> pure
-    cmLog fun _ => return s!"premise: {match r with | .yes _ => "yes" | .no _ => "no" | .open_ => "open"} in {(← IO.monoMsNow) - t0} ms"
-    if r matches .open_ then modify fun s => { s with stuck := s.stuck.insert a }
-    return r
+    let r ← (((decideP c).run #[]).run cx).run' {}
+    cmLog fun _ => return s!"condition: {match r.1 with | .yes _ => "yes" | .no _ => "no" | .open_ => "open"} in {(← IO.monoMsNow) - t0} ms"
+    match r.1 with
+    | .yes h => return some (true, h)
+    | .no h => return some (false, h)
+    | .open_ => return none
+  -- conditionals that stay whole, and what is made of them
+  let stuck ← IO.mkRef ({} : Std.HashSet Expr)
+  let asked ← IO.mkRef ({} : Std.HashMap Expr (Option (Bool × Expr)))
+  let base := Simp.mkDefaultMethodsCore procs
+  let simple (α : Expr) : Bool := α.isConstOf ``Nat || α.isAppOf ``BitVec || α.isConstOf ``Int
+  let pre (e : Expr) : SimpM Simp.Step := do
+    if e.isAppOfArity ``ite 5 && !e.hasLooseBVars then
+      let #[α, c, d, a, b] := e.getAppArgs | return .continue
+      unless simple α do
+        let r ← Simp.simp c
+        let ans? ← if r.expr.isConstOf ``True then pure (some (true, ← r.getProof)) else if r.expr.isConstOf ``False then pure (some (false, ← r.getProof)) else do
+          let h? ← match (← asked.get)[r.expr]? with
+            | some h? => pure h?
+            | none => do
+              let h? ← decide r.expr
+              asked.modify (·.insert r.expr h?)
+              pure h?
+          h?.mapM fun (b, h) => do return (b, ← mkEqTrans (← r.getProof) h)
+        let us := e.getAppFn.constLevels!
+        match ans? with
+        | some (true, h) => return .visit { expr := a, proof? := some (mkAppN (mkConst ``case_yes us) #[α, c, d, a, b, h]) }
+        | some (false, h) => return .visit { expr := b, proof? := some (mkAppN (mkConst ``case_no us) #[α, c, d, a, b, h]) }
+        | none =>
+          stuck.modify (·.insert e)
+          return .done { expr := e }
+    base.pre e
+  let logic : List Name := [``and, ``or, ``not, ``And, ``Or, ``Not, ``Eq]
+  let post (e : Expr) : SimpM Simp.Step := do
+    let st ← stuck.get
+    if !st.isEmpty then
+      if st.contains e then return .done { expr := e }
+      if e.isApp && !(e.getAppFn.constName?.any logic.contains) && e.getAppArgs.any st.contains then
+        stuck.modify (·.insert e)
+        return .done { expr := e }
+    if Rounds.isNumber e && !e.hasLooseBVars then
+      if let some (m, h) ← word? e then return .done { expr := m, proof? := some h }
+    base.post e
+  return (← Simp.main T ctx (methods := { base with pre, post })).1
 
-/-- `take`, `drop` and `slice` of a list with explicit elements, evaluated. The result is equal by evaluation. -/
-partial def listsEvaluated (e : Expr) : Expr := e.replace fun t => do
-  guard (t.isAppOfArity ``List.take 3 || t.isAppOfArity ``List.drop 3 || t.isAppOfArity ``CC2Lean.slice 3)
-  let some r := list? t | none
-  return r
-where
-  list? (e : Expr) : Option Expr := do
-    if e.isAppOf ``List.cons || e.isAppOf ``List.nil then return e
-    let cut (l : Expr) (from_ n : Nat) : Option Expr := do
-      let mut l := l
-      for _ in [0:from_] do if l.isAppOfArity ``List.cons 3 then l := l.appArg!
-      let mut xs := #[]
-      for _ in [0:n] do
-        if l.isAppOfArity ``List.cons 3 then
-          xs := xs.push l.appFn!; l := l.appArg!
-      let ty ← l.getAppArgs[0]?
-      if n < 100000 then
-        guard (l.isAppOf ``List.cons || l.isAppOf ``List.nil)
-        return xs.foldr (fun f l => mkApp f l) (mkApp (mkConst ``List.nil [0]) ty)
-      else return l
-    if e.isAppOfArity ``List.take 3 then cut (← list? e.appArg!) 0 (← natLit? (e.getArg! 1))
-    else if e.isAppOfArity ``List.drop 3 then
-      let mut l ← list? e.appArg!
-      for _ in [0:← natLit? (e.getArg! 1)] do if l.isAppOfArity ``List.cons 3 then l := l.appArg!
-      return l
-    else if e.isAppOfArity ``CC2Lean.slice 3 then cut (← list? (e.getArg! 0)) (← natLit? (e.getArg! 1)) (← natLit? (e.getArg! 2))
-    else none
-
-/-- Before the run by rounds: premises with alternatives are kept out of sight. They are long, and `advance` reads them. -/
-def holdPremises (g : MVarId) : MetaM MVarId := do
-  let hs ← g.withContext do
-    return (← visibleFacts).filterMap fun d =>
-      if (d.type.find? fun e => e.isAppOfArity ``Or 2 || e.isAppOfArity ``ite 5).isSome && (Rounds.subterms d.type Rounds.isNumber).size ≥ 4 then some d.fvarId else none
-  let mut g := g
-  for h in hs do
-    let (h', g') ← (← g.withContext do g.assert `__held (listsEvaluated (← instantiateMVars (← h.getType))) (mkFVar h)).intro1P
-    hide g' h'
-    g ← g'.tryClear h
-  return g
+/-- The premise of the contract, evaluated as far as the path has come. `none` if it is false, so that the path is closed. -/
+def advance (prove : Expr → Y (Option Expr)) (g : MVarId) : X (Option MVarId) := g.withContext do
+  let some d := (← getLCtx).decls.toList.reduceOption.find? fun d => d.isImplementationDetail && d.userName.eraseMacroScopes == `__held | return g
+  let some (ctx, procs) ← roundSet.get | return g
+  let t0 ← IO.monoMsNow
+  let r ← evaluate prove (← instantiateMVars d.type) ctx procs
+  cmLog fun _ => return s!"premise in {(← IO.monoMsNow) - t0} ms{if r.expr.isConstOf ``False then ", excludes another round" else ""}"
+  let some p := r.proof? | return g
+  let h ← mkEqMP p d.toExpr
+  if r.expr.isConstOf ``False then
+    g.assign (← mkFalseElim (← g.getType) h)
+    return none
+  let (h', g') ← (← g.assert `__held r.expr h).intro1P
+  hide g' h'
+  return some (← g'.tryClear d.fvarId)
 
 end CortexM.Prove

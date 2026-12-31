@@ -47,8 +47,8 @@ theorem funnel' {a b : BitVec 32} {j k : Nat} (h : j + k = 32) : b <<< k ||| a >
 theorem of_halves {t a b : Nat} (h : t % 4294967296 = a) (h' : t / 4294967296 = b) : t = a + 4294967296 * b := by omega
 /-- What holds for every value with an equation holds for its value. -/
 theorem name_it {α : Type} (v : α) {P : α → Prop} (h : ∀ x, x = v → P x) : P v := h v rfl
-theorem or_left_no {a b : Prop} (h : a ∨ b) (n : a = False) : b := h.resolve_left (by simp [n])
-theorem imp_yes {a b : Prop} (h : a → b) (n : a = True) : b := h (by simp [n])
+theorem case_yes {α : Sort u} {c : Prop} {d : Decidable c} (a b : α) (h : c = True) : (if c then a else b) = a := by subst h; simp
+theorem case_no {α : Sort u} {c : Prop} {d : Decidable c} (a b : α) (h : c = False) : (if c then a else b) = b := by subst h; simp
 
 namespace Rounds
 
@@ -77,8 +77,6 @@ abbrev Ev := StateRefT (Std.HashMap Expr (Option (Array Nat))) MetaM
 
 def signed (w x : Nat) : Int := if 2 * x < 2 ^ w then (x : Int) else (x : Int) - (2 ^ w : Nat)
 def unsigned (w : Nat) (x : Int) : Nat := (x % (2 ^ w : Nat)).toNat
-
-initialize notUnderstood : IO.Ref (Std.HashSet Name) ← IO.mkRef {}
 
 /-- The values of a term on the made-up inputs, if every part of it is understood: of a number, of a word as a number, and of a truth value or
 a proposition as 0 or 1. What has values already is in the state. -/
@@ -182,7 +180,6 @@ where
           out := out.zipWith (fun o x => o + p * x) x
           p := 256 * p; l := l.appArg!
         if l.isAppOf ``List.nil then return some out
-      notUnderstood.modify (·.insert c)
       return none
 
 /-- All terms inside `e` without bound variables that meet `p`, each once, the smaller ones first. -/
@@ -212,6 +209,27 @@ def isNumber (e : Expr) : Bool :=
       [``HAdd.hAdd, ``HMul.hMul, ``HMod.hMod, ``HDiv.hDiv, ``HXor.hXor, ``HAnd.hAnd, ``HOr.hOr, ``HSub.hSub, ``HShiftRight.hShiftRight, ``HShiftLeft.hShiftLeft].contains c
     else a.size == 1 && c.getString! == "le" && a[0]!.isAppOf ``List.cons
   | none => false
+
+/-- A bound that a number has by its operations alone, as a guess without a proof. -/
+partial def bound? (e : Expr) : Option Nat := do
+  if let some n := e.nat? <|> e.rawNatLit? then return n
+  let a := e.getAppArgs
+  let two (f : Nat → Nat → Nat) : Option Nat := do return f (← bound? a[4]!) (← bound? a[5]!)
+  let ones (n : Nat) : Nat := if n == 0 then 0 else 2 ^ (n.log2 + 1) - 1
+  match e.getAppFn.constName?, a.size with
+  | some ``BitVec.toNat, 2 => return 2 ^ (← width?.num a[0]!) - 1
+  | some ``HAdd.hAdd, 6 => two (· + ·)
+  | some ``HMul.hMul, 6 => two (· * ·)
+  | some ``HSub.hSub, 6 => bound? a[4]!
+  | some ``HDiv.hDiv, 6 => return (← bound? a[4]!) / (← a[5]!.nat?)
+  | some ``HMod.hMod, 6 =>
+    let k ← a[5]!.nat?
+    return match bound? a[4]! with | some n => min n (k - 1) | none => k - 1
+  | some ``HXor.hXor, 6 | some ``HOr.hOr, 6 => two fun x y => ones (max x y)
+  | some ``HAnd.hAnd, 6 => two min
+  | some ``HShiftRight.hShiftRight, 6 => return (← bound? a[4]!) >>> (← a[5]!.nat?)
+  | some ``ite, 5 => return max (← bound? a[3]!) (← bound? a[4]!)
+  | _, _ => none
 
 /-- The operations that a word is made of, counted up to `max`. Joining, cutting and widening count as none. -/
 def ops (e : Expr) (max : Nat := 2) : Nat := Id.run do

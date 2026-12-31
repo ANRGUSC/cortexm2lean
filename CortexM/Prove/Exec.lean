@@ -124,8 +124,8 @@ structure ES where
   rounds : Bool := false
   /-- the values at this head of a loop have their names -/
   named : Bool := false
-  /-- conditions of the premises that the facts did not decide -/
-  stuck : Std.HashSet Expr := {}
+  /-- how often this path came to the head of each loop in the run by rounds -/
+  arrivals : Std.HashMap Nat Nat := {}
 
 abbrev X := ReaderT Cx (StateRefT ES MetaM)
 

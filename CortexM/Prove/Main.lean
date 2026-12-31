@@ -425,31 +425,10 @@ def isolated (g : MVarId) (act : MVarId → X Unit) : X Unit := do
   let st ← get
   act g
   let ty ← instantiateMVars (← g.getType)
-  cmLog fun _ => return s!"{← IO.monoMsNow} dbg isolated: acted"
   let h ← instantiateMVars (mkMVar g)
-  cmLog fun _ => return s!"{← IO.monoMsNow} dbg isolated: instantiated {(Rounds.subterms h fun _ => true).size} nodes"
   if h.hasMVar || h.hasSorry then throwError "open goals"
   -- equal parts are one object from here on: comparing them again and again took most of the time for long memories
   let (ty, h) := ShareCommon.shareCommon' (ty, h)
-  cmLog fun _ => return s!"{← IO.monoMsNow} dbg isolated: shared {(Rounds.subterms h fun _ => true).size} nodes"
-  if (← get).rounds && (← IO.getEnv "CMONE").isSome then g.withContext do
-    let lctx ← getLCtx
-    let rec go (e : Expr) (lctx : LocalContext) (fuel : Nat) : MetaM Unit := do
-      match fuel, e with
-      | fuel + 1, .lam .. => lambdaTelescope e fun _ b => do go b (← getLCtx) fuel
-      | fuel + 1, .app .. =>
-        for a in e.getAppArgs do if ← isProof a then go a lctx fuel
-        cmLog fun _ => return s!"{← IO.monoMsNow} dbgtry {e.getAppFn.constName?}"
-        if e.isAppOfArity ``Eq.trans 6 && (e.getArg! 5).isAppOf ``congrArg || (e.getArg! 4).isAppOf ``congrArg then
-          let o : Options := ({} : Options).setBool `pp.explicit false
-          let sh (e : Expr) : MetaM String := do return ((toString (← withOptions (fun _ => o) (ppExpr e))).replace "\n" " ").take 900 |>.toString
-          cmLog fun _ => return s!"dbgtry T1 {← sh (← inferType (e.getArg! 4))}"
-          cmLog fun _ => return s!"dbgtry T2 {← sh (← inferType (e.getArg! 5))}"
-          cmLog fun _ => return s!"dbgtry TT {← sh (e.getArg! 1)} ==== {← sh (e.getArg! 2)} ==== {← sh (e.getArg! 3)}"
-        let r := Kernel.check (← getEnv) lctx e
-        cmLog fun _ => return s!"{← IO.monoMsNow} dbgtry done {match r with | .ok _ => "ok" | .error _ => "bad"}"
-      | _, _ => pure ()
-    go h lctx 60
   let h ← g.withContext <| auxThm "path" ty h
   let env ← getEnv
   let tasks := (← getThe Core.State).snapshotTasks
@@ -886,7 +865,13 @@ partial def runAll (finish : MVarId → X Unit) (g : MVarId) : X Unit := do
         if let some a := wordLit? w.pc then
           let head ← isHead a
           if head || (← testsBack a) then
-            let some g ← advance omegaWords (← nameState g false) head | return
+            let mut g ← nameState g false
+            if head then
+              let n := (← get).arrivals.getD a 0
+              if n > unrollLimit then throwError "step limit: no end of the rounds in sight"
+              modify fun s => { s with arrivals := s.arrivals.insert a (n + 1) }
+              let some g' ← advance omegaWords g | return
+              g := g'
             modify fun s => { s with named := true }
             return ← runAll finish g
     -- loops with an unknown number of iterations
@@ -1131,17 +1116,9 @@ def asItStands (g : MVarId) : MetaM Bool := g.withContext do
   | some (true, h) => g.assign h; return true
   | _ => return false
 
-/-- What `simp` unfolds a definition with, in steps that the proof names: for one that calls itself, copies of its equations that are not
-known to hold by evaluation. -/
-def unfoldings (n : Name) : MetaM (Array Name) := do
-  let some es ← getEqnsFor? n | return #[n]
-  if es.size < 2 && !(← isRecursiveDefinition n) then return #[n]
-  es.mapM fun e => do mkAuxLemma [] (← getConstInfo e).type (mkConst e)
-
 /-- Goal at the return address: result, contract, unchanged regions. With `table` at least one of its goals has to close by `asItStands`.
-With `steps` the contract is unfolded in steps that the proof names. Otherwise the kernel has to find them, and for a contract that calls itself
-it may evaluate a condition on unknown numbers instead. -/
-def postGoal (table : Bool) (steps : Bool := false) : TacticM Unit := do
+With `rounds` the contract is evaluated from the outside in (`evaluate`), not unfolded as a whole. -/
+def postGoal (table : Bool) (rounds : Bool := false) : TacticM Unit := do
   let g ← getMainGoal
   let some w := wp? (noMData (← instantiateMVars (← g.getType))) | throwError "not a WP goal"
   let qa := w.Q.getAppArgs
@@ -1150,8 +1127,7 @@ def postGoal (table : Bool) (steps : Bool := false) : TacticM Unit := do
   let nd := (listElems imgV.value.getAppArgs[4]!).size
   let v ← getConstInfoDefn cE.constName!
   let defs ← ownDefs v.value.getAppArgs[1]!.constName!
-  let mut ids := (#[cE.constName!] ++ defs).map fun n => mkIdent n
-  if steps then ids := (← (#[cE.constName!] ++ defs).mapM unfoldings).flatten.map mkCIdent
+  let ids := (#[cE.constName!] ++ defs).map fun n => mkIdent n
   -- explicit outputs
   let ((outs, ho), (ret, hr), h0, hs) ← g.withContext do
     let hE ← findOk w.E
@@ -1219,10 +1195,21 @@ def postGoal (table : Bool) (steps : Bool := false) : TacticM Unit := do
     if open_.length == left.length then throwError "no goal about a long table"
     if open_.isEmpty then return
     setGoals open_
-  if steps then
-    evalTactic (← `(tactic| any_goals simp -implicitDefEqProofs [-BitVec.toInt_setWidth, -BitVec.toInt_srem, -BitVec.toInt_add, -BitVec.toInt_sub, -BitVec.toInt_ushiftRight, hi_append, lo_append, -BitVec.setWidth_and, -BitVec.setWidth_or, -BitVec.setWidth_xor, -BitVec.toNat_setWidth, -BitVec.toNat_append, -BitVec.toNat_and, -BitVec.toNat_or, -BitVec.toNat_xor, -BitVec.toNat_not, -BitVec.toNat_shiftLeft, -BitVec.toNat_ushiftRight, -BitVec.toNat_add, -BitVec.toNat_sub, -BitVec.toNat_neg, -BitVec.toNat_mul, -BitVec.extractLsb'_toNat, linAdd, linSub, litFirst, msbLit, extApp, setApp, shrApp, -List.getD_eq_getElem?_getD, -List.headD_eq_head?_getD, List.getD_cons_zero, List.getD_cons_succ, $[$ids:ident],*, cm_val, cm_post, slice, le]))
-  else
-    evalTactic (← `(tactic| any_goals simp [-BitVec.toInt_setWidth, -BitVec.toInt_srem, -BitVec.toInt_add, -BitVec.toInt_sub, -BitVec.toInt_ushiftRight, hi_append, lo_append, -BitVec.setWidth_and, -BitVec.setWidth_or, -BitVec.setWidth_xor, -BitVec.toNat_setWidth, -BitVec.toNat_append, -BitVec.toNat_and, -BitVec.toNat_or, -BitVec.toNat_xor, -BitVec.toNat_not, -BitVec.toNat_shiftLeft, -BitVec.toNat_ushiftRight, -BitVec.toNat_add, -BitVec.toNat_sub, -BitVec.toNat_neg, -BitVec.toNat_mul, -BitVec.extractLsb'_toNat, linAdd, linSub, litFirst, msbLit, extApp, setApp, shrApp, -List.getD_eq_getElem?_getD, -List.headD_eq_head?_getD, List.getD_cons_zero, List.getD_cons_succ, $[$ids:ident],*, cm_val, cm_post, slice, le]))
+  if rounds then
+    let some (ctx, procs) ← roundSet.get | throwError "no simp set for the contract"
+    let mut open_ := []
+    for g in left do
+      let imgE := qa[0]!
+      let r ← g.withContext do
+        ((evaluate omegaWords (← instantiateMVars (← g.getType)) ctx procs).run (← unsafe mkCx imgE)).run' { rounds := true }
+      if r.expr.isConstOf ``True then g.assign (← g.withContext do mkOfEqTrue (← r.getProof))
+      else
+        let g ← g.replaceTargetEq r.expr (← g.withContext r.getProof)
+        cmLog fun _ => return s!"goal by rounds: {← ppGoal g}"
+        open_ := g :: open_
+    setGoals open_.reverse
+    return
+  evalTactic (← `(tactic| any_goals simp [-BitVec.toInt_setWidth, -BitVec.toInt_srem, -BitVec.toInt_add, -BitVec.toInt_sub, -BitVec.toInt_ushiftRight, hi_append, lo_append, -BitVec.setWidth_and, -BitVec.setWidth_or, -BitVec.setWidth_xor, -BitVec.toNat_setWidth, -BitVec.toNat_append, -BitVec.toNat_and, -BitVec.toNat_or, -BitVec.toNat_xor, -BitVec.toNat_not, -BitVec.toNat_shiftLeft, -BitVec.toNat_ushiftRight, -BitVec.toNat_add, -BitVec.toNat_sub, -BitVec.toNat_neg, -BitVec.toNat_mul, -BitVec.extractLsb'_toNat, linAdd, linSub, litFirst, msbLit, extApp, setApp, shrApp, -List.getD_eq_getElem?_getD, -List.headD_eq_head?_getD, List.getD_cons_zero, List.getD_cons_succ, $[$ids:ident],*, cm_val, cm_post, slice, le]))
 
 elab "cm_post" : tactic => postGoal false
 /-- `cm_post` for the run by rounds. -/
@@ -1975,42 +1962,6 @@ elab "cm_solve" : tactic => do
       ((solveValue g).run cx).run' {}
   setGoals []
 
-/-- In the run by rounds: write a goal at the end of a path with names and words of the run, and take the branches that the tests of the path
-decide, from the outside in. -/
-partial def roundGoal (g : MVarId) (fuel : Nat := 40) : X (Option MVarId) := g.withContext do
-  let T0 ← instantiateMVars (← g.getType)
-  let T := listsEvaluated T0
-  let g ← if T == T0 then pure g else g.replaceTargetDefEq T
-  let t0 ← IO.monoMsNow
-  let (T', pf?) ← matchWords omegaWords T
-  let t1 ← IO.monoMsNow
-  cmLog fun _ => return s!"{t1} matched the goal in {t1 - t0} ms"
-  let mut g := g
-  if let some pf := pf? then g ← g.replaceTargetEq T' pf
-  let some c := (T'.find? fun t => t.isAppOfArity ``ite 5 && !t.getAppArgs[1]!.hasLooseBVars).map (·.getAppArgs[1]!) | return some g
-  let d ← (decideP c).run #[]
-  let h ← match d.1 with
-    | .yes h | .no h => pure h
-    | .open_ => return some g
-  let ts ← ({} : SimpTheorems).add (.stx `h .missing) #[] h
-  let cx ← Simp.mkContext (config := { failIfUnchanged := false }) (simpTheorems := #[ts]) (congrTheorems := ← getSimpCongrTheorems)
-  let (some g', _) ← simpTarget g cx #[← Simp.getSimprocs] | return none
-  if fuel == 0 || (← instantiateMVars (← g'.getType)) == T then return some g'
-  roundGoal g' (fuel - 1)
-
-elab "cm_rounds" : tactic => do
-  let mut left := []
-  for g in ← getUnsolvedGoals do
-    let img ← g.withContext do
-      for d in ← getLCtx do if d.type.isAppOf ``Env.Ok then return d.type.getAppArgs[1]!
-      throwError "no image"
-    cmLog fun _ => return s!"at the end: {← ppGoal g}"
-    let cx ← unsafe mkCx img
-    if let some g ← ((roundGoal g).run cx).run' {} then
-      cmLog fun _ => return s!"goal by rounds: {← ppGoal g}"
-      left := g :: left
-  setGoals left.reverse
-
 /-- One step, for debugging. -/
 elab "cm_step" : tactic => do
   let g ← getMainGoal
@@ -2028,7 +1979,9 @@ elab "cm_step" : tactic => do
 loses the message. -/
 elab "cm_strict " t:tactic : tactic => Tactic.withoutRecover (evalTactic t)
 
-elab "cm_run" : tactic => do
+/-- The proof from the facts of the precondition on: every path to the return address, first without loop summaries, then with them. With `rounds`
+the run by rounds (`Rounds.lean`), and nothing else. -/
+def cmRun (rounds : Bool := false) : TacticM Unit := do
   let g ← getMainGoal
   let some w := wp? (noMData (← instantiateMVars (← g.getType))) | throwError "not a WP goal"
   g.withContext do
@@ -2038,20 +1991,7 @@ elab "cm_run" : tactic => do
     let finish (g : MVarId) : X Unit := do
      if (← get).rounds then
        let g ← nameState g true
-       let g0 := g
-       let (gs, _) ← Elab.runTactic g (← `(tactic| cm_strict (cm_post_rounds <;> cm_rounds <;> cm_solve)))
-       if (← IO.getEnv "CMONE").isSome then g0.withContext do
-         let e ← instantiateMVars (mkMVar g0)
-         let lctx ← getLCtx
-         let _ := lctx
-         let h := e.appArg!
-         let a := e.getAppArgs
-         cmLog fun _ => return s!"dbg {e.getAppFn.constName?} {h.getAppFn.constName?}"
-         let want := (mkApp2 a[a.size - 2]! a[2]! a[4]!).headBeta
-         let have_ ← inferType h
-         cmLog fun _ => return s!"dbg diff {firstDiff want have_}"
-         cmLog fun _ => return s!"dbg want {← ppExpr want}"
-         cmLog fun _ => return s!"dbg have {← ppExpr have_}"
+       let (gs, _) ← Elab.runTactic g (← `(tactic| cm_strict (cm_post_rounds <;> cm_solve)))
        unless gs.isEmpty do throwError "open goals"
        return
      let gs ← (do
@@ -2074,14 +2014,8 @@ elab "cm_run" : tactic => do
         try run (!first) catch ex' =>
           cmLog fun _ => return s!"path end, table route {!first}: {((← ex'.toMessageData.toString).replace "\n" " ").take 400}"
           throw ex
-    if (← IO.getEnv "CMROUNDS").isSome then
-      let g ← holdPremises g
-      g.withContext do discard <| ((runAll finish g).run (← unsafe mkCx imgE)).run { rounds := true, inThread := (← IO.getEnv "CMONE").isSome }
-      cmLog fun _ => return s!"{← IO.monoMsNow} dbg run done"
-      let h ← instantiateMVars (mkMVar g)
-      cmLog fun _ => return s!"{← IO.monoMsNow} dbg instantiated"
-      let h' ← auxThm "whole" (← instantiateMVars (← g.getType)) h
-      cmLog fun _ => return s!"{← IO.monoMsNow} dbg whole {h'.isApp}"
+    if rounds then
+      discard <| ((runAll finish g).run (← unsafe mkCx imgE)).run { rounds := true }
       replaceMainGoal []
       return
     let found : IO.Ref (Option Proved) ← IO.mkRef none
@@ -2123,7 +2057,72 @@ elab "cm_run" : tactic => do
       IO.eprintln s!"steps {st.steps} splits {st.paths} omega {st.omegas} ms {t1 - t0}"
     replaceMainGoal []
 
+/-- What `simp` unfolds a definition with, in steps that the proof names: for one that calls itself, copies of its equations that are not
+known to hold by evaluation. Otherwise the kernel has to find the step, and it may evaluate a condition on unknown numbers instead. -/
+def unfoldings (n : Name) : MetaM (Array Name) := do
+  let some es ← getEqnsFor? n | return #[n]
+  if es.size < 2 && !(← isRecursiveDefinition n) then return #[n]
+  es.mapM fun e => do mkAuxLemma [] (← getConstInfo e).type (mkConst e)
+
+/-- Whether a definition of these calls itself. -/
+def recursive (defs : Array Name) : MetaM Bool := defs.anyM isRecursiveDefinition
+
+/-- Whether the run by rounds may help: the precondition of the contract uses a recursive definition, and the image has a loop. Then the bound on
+the rounds of the loop may be known to the contract only, stated round by round. -/
+def roundsMayHelp : TacticM Bool := do
+  let g ← getMainGoal
+  let some w := wp? (noMData (← instantiateMVars (← g.getType))) | return false
+  g.withContext do
+    let v ← getConstInfoDefn w.Q.getAppArgs[2]!.constName!
+    let some pre := v.value.getAppArgs[0]!.constName? | return false
+    unless ← recursive (← ownDefs pre) do return false
+    let cx ← unsafe mkCx (← inferType (← findOk w.E)).getAppArgs[1]!
+    (isHead 0 *> return !((← backTargets.get).getD {}).isEmpty : X Bool).run cx |>.run' {}
+
+/-- The run by rounds (`Rounds.lean`), from the state that `cm_init` leaves. -/
+def roundsRun : TacticM Unit := do
+  let hpre := mkIdent `hpre; let held := mkIdent `held
+  let g ← getMainGoal
+  let some w := wp? (noMData (← instantiateMVars (← g.getType))) | throwError "not a WP goal"
+  let c := w.Q.getAppArgs[2]!.constName!
+  let v ← getConstInfoDefn c
+  let mut defs := #[c]
+  for x in v.value.getUsedConstants do for n in ← ownDefs x do unless defs.contains n do defs := defs.push n
+  let ids := (← defs.mapM fun n => (unfoldings n : MetaM _)).flatten.map mkCIdent
+  -- the simp set for contracts, without rules that open words
+  let t ← `(tactic| simp [-BitVec.setWidth_ushiftRight, -BitVec.toInt_setWidth, -BitVec.toInt_srem, -BitVec.toInt_add, -BitVec.toInt_sub, -BitVec.toInt_ushiftRight, hi_append, lo_append, -BitVec.setWidth_and, -BitVec.setWidth_or, -BitVec.setWidth_xor, -BitVec.toNat_setWidth, -BitVec.toNat_append, -BitVec.toNat_and, -BitVec.toNat_or, -BitVec.toNat_xor, -BitVec.toNat_not, -BitVec.toNat_shiftLeft, -BitVec.toNat_ushiftRight, -BitVec.toNat_add, -BitVec.toNat_sub, -BitVec.toNat_neg, -BitVec.toNat_mul, -BitVec.extractLsb'_toNat, linAdd, linSub, litFirst, msbLit, extApp, setApp, shrApp, -List.getD_eq_getElem?_getD, -List.headD_eq_head?_getD, List.getD_cons_zero, List.getD_cons_succ, $[$ids:ident],*, cm_val, cm_post, CC2Lean.slice, CC2Lean.le])
+  let sim ← IO.mkRef none
+  let m ← mkFreshExprSyntheticOpaqueMVar (mkConst ``True)
+  discard <| Tactic.run m.mvarId! do
+    let c ← mkSimpContext t (eraseLocal := false)
+    sim.set (some (c.ctx, c.simprocs))
+  roundSet.set (← sim.get)
+  evalTactic (← `(tactic| have $held := Held.mk $hpre))
+  evalTactic (← `(tactic| cm_pre))
+  let g ← getMainGoal
+  let g ← g.withContext do
+    let mut g := g
+    -- what is known about the input beside the premise: not the parts of it that go through rounds
+    for d in (← getLCtx).decls.toList.reduceOption.reverse do
+      if d.isImplementationDetail || !(← isProp d.type) then continue
+      let ty ← instantiateMVars d.type
+      if ty.isAppOf ``Env.Ok then continue
+      if ty.isAppOfArity ``Held 1 then
+        let (h, g') ← (← g.withContext <| g.assert `__held ty.appArg! d.toExpr).intro1P
+        hide g' h
+        g ← g'.tryClear d.fvarId
+      else if ty.sizeWithoutSharing > 100 && ty.isAppOf ``Or || (ty.find? fun e => e.isAppOf ``ite || e.isAppOf ``dite || e.isAppOf ``cond).isSome then g ← g.tryClear d.fvarId
+    return g
+  replaceMainGoal [g]
+  cmRun true
+
+elab "cm_run" : tactic => cmRun
+elab "cm_run_rounds" : tactic => roundsRun
+
 /-- Proof of `MeetsContract image signature contract`, or of `MeetsContractAnyData ..`, without any input of its own. -/
 macro "prove_contract" : tactic => `(tactic| (cm_shape; cm_init; cm_pre; cm_run))
+
+/-- `prove_contract` by rounds from the start, for tests: it shows whether the run by rounds proves a function, whatever the other ways do. -/
+macro "prove_contract_rounds" : tactic => `(tactic| (cm_shape; cm_init; cm_run_rounds))
 
 end CortexM.Prove

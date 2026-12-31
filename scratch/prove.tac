@@ -1,1 +1,1 @@
-prove_contract
+prove_contract_rounds
