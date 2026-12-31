@@ -1502,6 +1502,14 @@ where
         let gs ← script g1 (← `(tactic| (simp [getD_append, getD_slice, getD_take, getD_drop, getD_bytes, getD_replicate, cm_val, CC2Lean.bytes, extApp, setApp, shrApp, List.getD_cons_zero, List.getD_cons_succ, -List.getD_eq_getElem?_getD])))
         for g' in gs do byCondition g' depth (fuel - 1)
         g := s2.mvarId
+      -- a bound says as much as the values that are ruled out, and arithmetic would try each of them on both sides
+      for b in [ltE j (mkNatLit lo), leE (mkNatLit hi) j] do
+        if let some h ← g.withContext do return (← (omegaProve b).run #[]).1 then
+          let old ← g.withContext do
+            return (← getLCtx).decls.toList.reduceOption.filter fun d => !d.isImplementationDetail && (collectFVars {} d.type).fvarIds == #[j.fvarId!]
+          let mut g' := (← (← g.assert `hoff b h).intro1P).2
+          for d in old.reverse do g' ← g'.tryClear d.fvarId
+          return ← byCondition g' depth (fuel - 1)
       if let some h ← g.withContext do return (← (omegaProve (mkConst ``False)).run #[]).1 then
         return ← g.withContext do g.assign (← mkFalseElim (← g.getType) h)
       let some h ← g.withContext do return (← (omegaProve (mkNot c)).run #[]).1 | throwError "offsets"
