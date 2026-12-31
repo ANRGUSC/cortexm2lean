@@ -45,3 +45,18 @@ void to_micros(uint8_t *out, const uint8_t *in) {
   uint32_t high = hi * 15 + (mid >> 16) + (low < mid << 16);
   for (int i = 0; i < 4; i++) { out[i] = (uint8_t)(low >> 8 * i); out[4 + i] = (uint8_t)(high >> 8 * i); }
 }
+/* A 64-bit count of seconds, given as eight little-endian bytes, in microseconds as twelve. As in to_micros there is no wide multiply:
+   the count is read in 16-bit digits, each is multiplied by the two digits of 1000000, and three words are put together with their carries. */
+void micros96(uint8_t *out, const uint8_t *in) {
+  uint32_t d[4], c[5];
+  for (int i = 0; i < 4; i++) d[i] = in[2 * i] | (uint32_t)in[2 * i + 1] << 8;
+  c[0] = d[0] * 16960; c[4] = d[3] * 15;
+  for (int j = 1; j < 4; j++) c[j] = d[j] * 16960 + d[j - 1] * 15;
+  uint32_t w0 = c[0] + (c[1] << 16), k = w0 < c[0];
+  uint32_t t = (c[1] >> 16) + k, u = t + c[2];
+  k = u < t;
+  uint32_t w1 = u + (c[3] << 16);
+  k += w1 < u;
+  uint32_t w2 = (c[3] >> 16) + c[4] + k;
+  for (int i = 0; i < 4; i++) { out[i] = (uint8_t)(w0 >> 8 * i); out[4 + i] = (uint8_t)(w1 >> 8 * i); out[8 + i] = (uint8_t)(w2 >> 8 * i); }
+}

@@ -796,8 +796,9 @@ theorem le4_end (b0 b1 b2 b3 : Byte) : b0.toNat + 256 * (b1.toNat + 256 * (b2.to
   have := tn_app (b3 ++ b2 ++ b1) b0; have := tn_app (b3 ++ b2) b1; have := tn_app b3 b2
   simp only [Nat.reducePow] at *; omega
 
-/-- `omegaProve` after groups of four bytes were replaced by words. A group stays as it is when one of its bytes also occurs alone,
-as in code that loads a word byte by byte or multiplies its halves: a word of its own would know nothing about that byte. -/
+/-- `omegaProve` after groups of four bytes were replaced by words. If a byte of such a group also occurs alone, as in code that loads
+a word byte by byte or multiplies its halves, a word of its own would know nothing about that byte: then the claim is first tried as it
+stands, in bytes. -/
 def omegaWords (p : Expr) : Y (Option Expr) := do
   -- `x` as `b.toNat + 256 * r`
   let digit (x : Expr) : Option (Expr × Expr) :=
@@ -855,14 +856,9 @@ def omegaWords (p : Expr) : Y (Option Expr) := do
       if lone q w then return true
       seen := seen.push w
     return false
-  -- a word of its own would know nothing about a byte that also occurs alone: then first the claim as it stands, in bytes
   if anyLone then
-    let tS ← IO.monoMsNow
-    let h? ← omegaProve p
-    cmDiag (if h?.isSome then "claim in bytes proved and" else "claim in bytes failed and") tS 0
-    if h?.isSome then return h?
-  let h? ← go q 20 omegaProve
-  let some h := h? | return none
+    if let some h ← omegaProve p then return some h
+  let some h ← go q 20 omegaProve | return none
   return some (mkApp4 (mkConst ``Eq.mpr [0]) p q pr (mkExpectedPropHint h q))
 
 theorem all_getD {l : List Byte} {P : Byte → Prop} (h : ∀ x ∈ l, P x) (h0 : P 0) (i : Nat) : P (l.getD i 0) := by
@@ -986,7 +982,6 @@ macro "cm_lengths" : tactic => `(tactic| try simp only [mout_length, splice_len,
 
 /-- Close a goal about values. -/
 partial def solveValue (g : MVarId) (depth : Nat := 0) : X Unit := do
-  if depth ≤ 1 then cmDiagLine s!"diag value goal at depth {depth} starts at {← IO.monoMsNow} ms"
   cmLog fun _ => return s!"{← IO.monoMsNow} value {depth} {((toString (← ppExpr (← instantiateMVars (← g.getType)))).replace "\n" " ").take 160}"
   let g ← (do let (_, g) ← g.intros; return g : MetaM MVarId)
   -- facts about several inputs at once, one fact for each
@@ -1227,9 +1222,7 @@ where
     let h? ← match (← get).words[claim]? with
       | some h? => pure h?
       | none =>
-        let tW ← IO.monoMsNow
         let (h?, _) ← (omegaWords claim).run #[]
-        cmDiag (if h?.isSome then "word claim proved and" else "word claim failed and") tW 0
         modify fun s => { s with words := s.words.insert claim h? }
         pure h?
     let some h := h? | return false

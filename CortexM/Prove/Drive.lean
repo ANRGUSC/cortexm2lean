@@ -595,7 +595,6 @@ def omegaProve (p : Expr) : Y (Option Expr) := do
     core fs p : MetaM _)
   let t1 ← IO.monoMsNow
   if t1 - t0 > 300 then cmLog fun _ => return s!"omega {t1 - t0} ms {← ppExpr p}"
-  cmDiag (if r.isSome then "omegaProve proved and" else "omegaProve failed and") t0
   return r
 where
   /-- As `core`, with all numbers in the normal form of `Floor.lean`. For goals with products, quotients and carries. -/
@@ -606,7 +605,6 @@ where
     unless hard q.expr || tys.any hard do return none
     cmLog fun _ => return s!"fnf of: {← ppExpr q.expr}"
     let act : FM (Option Expr) := do
-      let tA ← IO.monoMsNow
       let (p', h) ← fnfTry q.expr
       let mut fs' := []
       for (f, t) in fs.zip tys do
@@ -616,11 +614,7 @@ where
           fs' := mkExpectedPropHint f' t' :: fs'
         else fs' := f :: fs'
       cmLog fun _ => return s!"fnf goal: {← ppExpr p'}"
-      cmDiag "normal form" tA
-      let tB ← IO.monoMsNow
-      let r? ← core fs' p'
-      cmDiag (if r?.isSome then "omega on the normal form proved and" else "omega on the normal form failed and") tB
-      let some r := r? | return none
+      let some r ← core fs' p' | return none
       let r ← mkEqMPR h r
       match q.proof? with
       | some e => return some (mkApp4 (mkConst ``Eq.mpr [0]) p q.expr e r)

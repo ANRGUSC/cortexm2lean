@@ -269,7 +269,6 @@ def linear (mons : Array Mon) (f : (Mon → Expr) → MetaM Expr) (facts : Bool 
     if let some h ← identity? (← f (monE fun i => s.atoms[i]!.e)) then return h
   if let some sides := bound.bind (·.sides s) then
     if let some h ← guided sides then return h
-  let tAll ← IO.monoMsNow
   let mut floors := #[]
   if facts then
     let mut seen : Std.HashSet Mon := {}
@@ -307,7 +306,6 @@ def linear (mons : Array Mon) (f : (Mon → Expr) → MetaM Expr) (facts : Bool 
     unless ok do throwError "linear: {goal'}"
     let r ← mkLambdaFVars xs (← instantiateMVars m)
     return (mkAppN r (mons.map act), hargs)
-  if facts then cmDiag "linear with all facts" tAll
   return mkAppN pf.1 pf.2
 where
   /-- One inequality for each unknown: the picked side of a quotient that is replaced, the range of any other unknown. -/
