@@ -1942,7 +1942,9 @@ elab "cm_solve" : tactic => do
 /-- In the run by rounds: write a goal at the end of a path with names and words of the run, and take the branches that the tests of the path
 decide, from the outside in. -/
 partial def roundGoal (g : MVarId) (fuel : Nat := 40) : X (Option MVarId) := g.withContext do
-  let T ← instantiateMVars (← g.getType)
+  let T0 ← instantiateMVars (← g.getType)
+  let T := listsEvaluated T0
+  let g ← if T == T0 then pure g else g.replaceTargetDefEq T
   let t0 ← IO.monoMsNow
   let (T', pf?) ← matchWords omegaWords T
   let t1 ← IO.monoMsNow
@@ -2004,13 +2006,14 @@ elab "cm_run" : tactic => do
        let (gs, _) ← Elab.runTactic g (← `(tactic| cm_strict (cm_post <;> cm_rounds <;> cm_solve)))
        if (← IO.getEnv "CMONE").isSome then g0.withContext do
          let e ← instantiateMVars (mkMVar g0)
-         let mut todo := #[(e, ← getLCtx, 0)]
-         while !todo.isEmpty do
-           let (e, lctx, d) := todo.back!; todo := todo.pop
+         let lctx ← getLCtx
+         for e in Rounds.subterms e fun e => e.isApp do
+           if e.hasMVar then continue
+           cmLog fun _ => return s!"dbgtry {e.getAppFn.constName?} {e.approxDepth}"
            let t0 ← IO.monoMsNow
-           let r ← tryCatchRuntimeEx (do return match Kernel.check (← getEnv) lctx e with | .ok _ => "ok" | .error _ => "bad") fun _ => return "too long"
+           let _ := Kernel.check (← getEnv) lctx e
            let t1 ← IO.monoMsNow
-           cmLog fun _ => return s!"dbg {d} leaf {r} {t1 - t0} ms {e.getAppFn.constName?}"
+           if t1 - t0 > 50 then cmLog fun _ => return s!"dbg leaf {t1 - t0} ms {e.getAppFn.constName?} {e.approxDepth} {(toString (← ppExpr (← inferType e))).take 700}"
        unless gs.isEmpty do throwError "open goals"
        return
      let gs ← (do

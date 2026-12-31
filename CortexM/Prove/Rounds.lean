@@ -331,6 +331,34 @@ where
     if r matches .open_ then modify fun s => { s with stuck := s.stuck.insert a }
     return r
 
+/-- `take`, `drop` and `slice` of a list with explicit elements, evaluated. The result is equal by evaluation. -/
+partial def listsEvaluated (e : Expr) : Expr := e.replace fun t => do
+  guard (t.isAppOfArity ``List.take 3 || t.isAppOfArity ``List.drop 3 || t.isAppOfArity ``CC2Lean.slice 3)
+  let some r := list? t | none
+  return r
+where
+  list? (e : Expr) : Option Expr := do
+    if e.isAppOf ``List.cons || e.isAppOf ``List.nil then return e
+    let cut (l : Expr) (from_ n : Nat) : Option Expr := do
+      let mut l := l
+      for _ in [0:from_] do if l.isAppOfArity ``List.cons 3 then l := l.appArg!
+      let mut xs := #[]
+      for _ in [0:n] do
+        if l.isAppOfArity ``List.cons 3 then
+          xs := xs.push l.appFn!; l := l.appArg!
+      let ty ← l.getAppArgs[0]?
+      if n < 100000 then
+        guard (l.isAppOf ``List.cons || l.isAppOf ``List.nil)
+        return xs.foldr (fun f l => mkApp f l) (mkApp (mkConst ``List.nil [0]) ty)
+      else return l
+    if e.isAppOfArity ``List.take 3 then cut (← list? e.appArg!) 0 (← natLit? (e.getArg! 1))
+    else if e.isAppOfArity ``List.drop 3 then
+      let mut l ← list? e.appArg!
+      for _ in [0:← natLit? (e.getArg! 1)] do if l.isAppOfArity ``List.cons 3 then l := l.appArg!
+      return l
+    else if e.isAppOfArity ``CC2Lean.slice 3 then cut (← list? (e.getArg! 0)) (← natLit? (e.getArg! 1)) (← natLit? (e.getArg! 2))
+    else none
+
 /-- Before the run by rounds: premises with alternatives are kept out of sight. They are long, and `advance` reads them. -/
 def holdPremises (g : MVarId) : MetaM MVarId := do
   let hs ← g.withContext do
@@ -338,7 +366,7 @@ def holdPremises (g : MVarId) : MetaM MVarId := do
       if (d.type.find? fun e => e.isAppOfArity ``Or 2 || e.isAppOfArity ``ite 5).isSome && (Rounds.subterms d.type Rounds.isNumber).size ≥ 4 then some d.fvarId else none
   let mut g := g
   for h in hs do
-    let (h', g') ← (← g.withContext do g.assert `__held (← instantiateMVars (← h.getType)) (mkFVar h)).intro1P
+    let (h', g') ← (← g.withContext do g.assert `__held (listsEvaluated (← instantiateMVars (← h.getType))) (mkFVar h)).intro1P
     hide g' h'
     g ← g'.tryClear h
   return g
