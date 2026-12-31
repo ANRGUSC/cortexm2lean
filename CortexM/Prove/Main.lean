@@ -417,6 +417,19 @@ def exponents : MetaM (Array Expr) := do
         todo := todo ++ e.getAppArgs
   return out
 
+/-- Where two terms first differ: the way down by argument numbers and the two heads, in plain words for a log. -/
+partial def firstDiff (a b : Expr) : String :=
+  let head (e : Expr) : String := match e.getAppFn with
+    | .const n _ => (n.toString.splitOn ".").getLast!
+    | .fvar _ => "variable"
+    | .lit (.natVal n) => toString n
+    | _ => "term"
+  if a.getAppFn == b.getAppFn && a.getAppNumArgs == b.getAppNumArgs then
+    match (a.getAppArgs.zip b.getAppArgs).findIdx? fun (x, y) => x != y with
+    | some i => s!"{i} " ++ firstDiff a.getAppArgs[i]! b.getAppArgs[i]!
+    | none => "nowhere"
+  else s!"{head a} with {a.getAppNumArgs} against {head b} with {b.getAppNumArgs}"
+
 /-- Prove a goal as a theorem of its own. What was built on the way is given back to the memory, and the kernel starts with
 empty caches. -/
 def isolated (g : MVarId) (act : MVarId → X Unit) : X Unit := do
@@ -729,19 +742,6 @@ partial def clzEq (x v : Expr) (hint : Option Nat) (fuel : Nat := 2) : X (Option
   let some a ← side (← mkAppM ``LT.lt #[xn, p]) | return none
   let some b ← side (← mkAppM ``GE.ge #[xn, p]) | return none
   return some (← mkAppM ``Or.elim #[mkApp2 (mkConst ``Nat.lt_or_ge) xn p, a, b])
-
-/-- Where two terms first differ: the way down by argument numbers and the two heads, in plain words for a log. -/
-partial def firstDiff (a b : Expr) : String :=
-  let head (e : Expr) : String := match e.getAppFn with
-    | .const n _ => (n.toString.splitOn ".").getLast!
-    | .fvar _ => "variable"
-    | .lit (.natVal n) => toString n
-    | _ => "term"
-  if a.getAppFn == b.getAppFn && a.getAppNumArgs == b.getAppNumArgs then
-    match (a.getAppArgs.zip b.getAppArgs).findIdx? fun (x, y) => x != y with
-    | some i => s!"{i} " ++ firstDiff a.getAppArgs[i]! b.getAppArgs[i]!
-    | none => "nowhere"
-  else s!"{head a} with {a.getAppNumArgs} against {head b} with {b.getAppNumArgs}"
 
 /-- A call of a small routine without loops and memory accesses (`leafRoutine`), whose paths differ at the return only in the result, in r1 to
 r3 and r12 and in the flags. If the result is on every path the same value, or on every path the count of leading zeros of the argument, the
