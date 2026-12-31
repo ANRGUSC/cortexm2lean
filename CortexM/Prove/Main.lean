@@ -692,8 +692,21 @@ def joinCall (cont : MVarId → X Unit) (g : MVarId) (w : WPv) (a len : Nat) (d 
     let same := ws.all fun wi => wi.r.getAppArgs[0]! == r0[0]!
     let res := if same then r0[0]! else mkApp2 (mkConst ``BitVec.clz) (mkNatLit 32) x
     let mut eqs := #[]
+    let mut ends := #[]
     for (k, wi) in ks.zip ws do
       let v := wi.r.getAppArgs[0]!
+      -- what is known about the argument as a number, for the linear solver (an or with 1 is odd)
+      let mut k := k
+      unless same do
+        if let (``HOr.hOr, #[_, _, _, _, a, b]) := x.getAppFnArgs then
+          let one ← mkExpectedTypeHint (← mkEqRefl (mkNatLit 1)) (← mkEq (← mkAppM ``BitVec.toNat #[wordLit 1]) (mkNatLit 1))
+          let f? ← k.withContext do
+            if wordLit? b == some 1 then some <$> mkAppM ``or_one_cases #[a, b, one]
+            else if wordLit? a == some 1 then some <$> mkAppM ``one_or_cases #[a, b, one]
+            else pure none
+          if let some f := f? then
+            let (_, k') ← (← k.assert `hx (← k.withContext (inferType f)) f).intro1P
+            k := k'
       let h ← k.withContext do
         if same then mkEqRefl v else
           let some (n, hc) ← clzHere x (wordLit? v) | do
@@ -707,6 +720,7 @@ def joinCall (cont : MVarId → X Unit) (g : MVarId) (w : WPv) (a len : Nat) (d 
             throwError "call: the result is not the count of leading zeros"
           mkAppM ``BitVec.eq_of_toNat_eq #[← mkEqTrans hv (← mkEqSymm hc)]
       eqs := eqs.push h
+      ends := ends.push k
     -- the rest of the function for this result, any scratch registers and any flags
     let T ← g.withContext do
       withLocalDeclsD #[(`a1, fun _ => pure word), (`a2, fun _ => pure word), (`a3, fun _ => pure word), (`a12, fun _ => pure word),
@@ -715,7 +729,7 @@ def joinCall (cont : MVarId → X Unit) (g : MVarId) (w : WPv) (a len : Nat) (d 
         mkForallFVars xs ({ w0 with r := r, f := xs[4]! } : WPv).expr
     if T.hasAnyFVar fun f => !here.contains f then throwError "call: the state at the return needs more than the call knows"
     let rest ← g.withContext (mkFreshExprSyntheticOpaqueMVar T)
-    for ((k, wi), h) in (ks.zip ws).zip eqs do
+    for ((k, wi), h) in (ends.zip ws).zip eqs do
       k.withContext do
         let ri := wi.r.getAppArgs
         let inst := mkAppN rest #[ri[1]!, ri[2]!, ri[3]!, ri[12]!, wi.f]

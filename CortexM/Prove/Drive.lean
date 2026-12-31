@@ -437,6 +437,9 @@ theorem or_one_cases {w : Nat} (x : BitVec w) (y : BitVec w) (h : y.toNat = 1) :
   generalize x.toNat ||| 1 = z at *; generalize x.toNat = u at *
   omega
 
+theorem one_or_cases {w : Nat} (y : BitVec w) (x : BitVec w) (h : y.toNat = 1) : (y ||| x).toNat = 2 * (x.toNat / 2) + 1 := by
+  rw [BitVec.or_comm]; exact or_one_cases x y h
+
 /-- Leading zeros of words that occur in `ps`, in steps of a byte. -/
 def clzFacts (ps : List Expr) : MetaM (List Expr) := do
   let mut seen : Std.HashSet Expr := {}
@@ -457,7 +460,7 @@ def clzFacts (ps : List Expr) : MetaM (List Expr) := do
         if let (``HOr.hOr, #[_, _, _, _, a, b]) := x.getAppFnArgs then
           if wordLit? b == some 1 then out := (← mkAppM ``or_one_cases #[a, b, ← mkExpectedTypeHint (← mkEqRefl (mkNatLit 1)) (← mkEq (← mkAppM ``BitVec.toNat #[b]) (mkNatLit 1))]) :: out
           else if wordLit? a == some 1 then
-            pure ()
+            out := (← mkAppM ``one_or_cases #[a, b, ← mkExpectedTypeHint (← mkEqRefl (mkNatLit 1)) (← mkEq (← mkAppM ``BitVec.toNat #[a]) (mkNatLit 1))]) :: out
       todo := todo ++ e.getAppArgs
   return out
 
