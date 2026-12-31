@@ -978,9 +978,11 @@ partial def solveValue (g : MVarId) (depth : Nat := 0) : X Unit := do
   g.withContext do
     let ty ← whnfR (← instantiateMVars (← g.getType))
     -- a condition that the facts decide, or that selects a list
-    let choosesList := (ty.find? fun t => t.isAppOfArity ``ite 5 && !t.getAppArgs[1]!.hasLooseBVars && t.getAppArgs[0]!.isAppOf ``List).map (·.getAppArgs[1]!)
-    if let some c := choosesList <|> findIte ty then
-      if !c.hasLooseBVars && !c.hasExprMVar && !ty.isAppOf ``And then
+    let usable (c : Expr) : Bool := !c.hasLooseBVars && !c.hasExprMVar && !ty.isAppOf ``And
+    -- only if the first condition can't be used: one that chooses between lists. Conditions inside values stay for later
+    let choosesList (_ : Unit) := (ty.find? fun t => t.isAppOfArity ``ite 5 && !t.getAppArgs[1]!.hasLooseBVars && t.getAppArgs[0]!.isAppOf ``List).map (·.getAppArgs[1]!)
+    if let some c := ((findIte ty).filter usable) <|> choosesList () then
+      if usable c then
         let viaFact (g : MVarId) (h : Expr) : X (Option MVarId) := g.withContext do
           -- as a rule for the condition itself: an equation `x = f x` would loop
           let hT ← instantiateMVars (← inferType h)
