@@ -2065,7 +2065,7 @@ def unfoldings (n : Name) : MetaM (Array Name) := do
   es.mapM fun e => do mkAuxLemma [] (← getConstInfo e).type (mkConst e)
 
 /-- Whether a definition of these calls itself. -/
-def recursive (defs : Array Name) : MetaM Bool := defs.anyM isRecursiveDefinition
+def recursive (defs : Array Name) : MetaM Bool := defs.anyM fun n => isRecursiveDefinition n
 
 /-- Whether the run by rounds may help: the precondition of the contract uses a recursive definition, and the image has a loop. Then the bound on
 the rounds of the loop may be known to the contract only, stated round by round. -/
