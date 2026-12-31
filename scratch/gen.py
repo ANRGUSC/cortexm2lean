@@ -4,7 +4,11 @@ D = pathlib.Path(__file__).parent / 'ex'
 T = lambda v, z: f'(if {v}.toNat % 8 ≥ 4 then 29 else if {v}.toNat % 8 ≥ 2 then 30 else if {v}.toNat % 8 ≥ 1 then 31 else {z})'
 u = {'kind': 'u32'}
 P = lambda f, g: f'o.ret.toNat == (if {f} then 1 else 0) + (if {g} then 2 else 0)'
+SL = '(if a.toNat / 2 % 64 < 8 then 1 else 0) + (if a.toNat / 128 % 64 < 8 then 2 else 0) + (if a.toNat / 8192 % 64 < 8 then 4 else 0)'
+z = 'a.toNat / 2 % 64'
+FA = f'64 + (if {z} < 1 then 32 else if {z} < 2 then 31 else if {z} < 4 then 30 else if {z} < 8 then 29 else if {z} < 16 then 28 else if {z} < 32 then 27 else 26)'
 C = {
+ 'fork1': ('a', '', f'o.ret.toNat == if a.toNat % 2 = 1 then {SL} else {FA}'), 'fork2': ('a', '', f'o.ret.toNat == if a.toNat % 2 = 1 then {FA} else {SL}'),
  'many_ok': ('ab', '', P('a.toNat % 64 < 8', 'b.toNat % 64 < 4')), 'many_bad': ('ab', '', P('a.toNat % 64 < 8', 'b.toNat % 64 < 5')),
  'manyw_ok': ('ab', '', P('a.toNat % 64 < 4 ∨ a.toNat % 64 = 5', 'b.toNat % 64 < 4 ∨ b.toNat % 64 = 5')), 'manyw_bad': ('ab', '', P('a.toNat % 64 < 4', 'b.toNat % 64 < 4')),
  'last_bad': ('ab', '', 'o.ret.toNat == 0'),
