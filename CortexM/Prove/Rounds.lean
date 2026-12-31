@@ -297,6 +297,8 @@ def evaluate (prove : Expr → Y (Option Expr)) (T : Expr) (ctx : Simp.Context) 
     let (r, c) ← (Rounds.value x).run seeds
     seeds := c
     let some vs := r | continue
+    -- a word with few values could be equal to half a number by chance
+    if vs.toList.eraseDups.length < 4 then continue
     let old := table.getD vs #[]
     if old.size < 3 then table := table.insert vs (old.push x)
   let table' := table

@@ -2021,7 +2021,10 @@ def cmRun (rounds : Bool := false) : TacticM Unit := do
           cmLog fun _ => return s!"path end, table route {!first}: {((← ex'.toMessageData.toString).replace "\n" " ").take 400}"
           throw ex
     if rounds then
-      discard <| ((runAll finish g).run (← unsafe mkCx imgE)).run { rounds := true }
+      let cx ← unsafe mkCx imgE
+      -- a word that is widened stays one word
+      let ts := cx.sctx.simpTheorems.map fun t => [``BitVec.setWidth_and, ``BitVec.setWidth_or, ``BitVec.setWidth_xor].foldl (fun t n => t.eraseCore (.decl n)) t
+      discard <| ((runAll finish g).run { cx with sctx := cx.sctx.setSimpTheorems ts }).run { rounds := true }
       replaceMainGoal []
       return
     let found : IO.Ref (Option Proved) ← IO.mkRef none
