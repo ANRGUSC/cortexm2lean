@@ -83,3 +83,16 @@ void scale_e19(uint8_t *out, const uint8_t *in) {
   a += (uint64_t)(d5 * k3);
   out[16] = (uint8_t)a; out[17] = (uint8_t)(a >> 8); out[18] = (uint8_t)(a >> 16); out[19] = (uint8_t)(a >> 24);
 }
+/* Leading zeros of a word by halving, as a routine of its own: one path for each count. */
+__attribute__((noinline)) static uint32_t lz(uint32_t x) {
+  uint32_t n = 0;
+  if (x == 0) return 32;
+  if (x >> 16 == 0) { n += 16; x <<= 16; }
+  if (x >> 24 == 0) { n += 8; x <<= 8; }
+  if (x >> 28 == 0) { n += 4; x <<= 4; }
+  if (x >> 30 == 0) { n += 2; x <<= 2; }
+  if (x >> 31 == 0) n += 1;
+  return n;
+}
+/* 1 if both words are below 65536, else 0. The routine is called twice; its paths must not be multiplied with each other. */
+uint32_t both_short(uint32_t a, uint32_t b) { return lz(a) >= 16 && lz(b) >= 16; }
