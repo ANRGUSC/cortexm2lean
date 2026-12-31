@@ -82,6 +82,18 @@ python3 examples/functions/run.py                    # all example functions, al
     exit was open, the loop has a summary, and no bound of 64 iterations follows from the facts. The second run also summarises loops with a
     literal count of 32 or more. The search is limited: 4 trial runs for a branch in the first run, at most 6 attempts to classify the registers, a loop is asked again at most 4 times on a path if a trial waits for a case split, and for one trial
     four times as many steps as the loop has instructions. The last message of a proof says how many summaries it used.
+11. `joinCall` in `Main.lean`: the paths of a called routine meet again at its return. A branching routine that is called twice multiplies its
+    paths with themselves and with everything after it: a count of leading zeros in software has one path for each count, 32 or 33. So a call of
+    a small routine without loops, calls and memory accesses other than its own `push` and `pop` (`leafRoutine`: at most 64 instructions, checked
+    on the image) is first run to its return as an attempt. If the paths end in states that differ only in the result, in the registers r1 to r3
+    and r12 and in the flags, and the result is on every path the same value, or on every path the count of leading zeros of the argument
+    (`BitVec.clz`, the value of the CLZ instruction, which ARMv6-M does not have), the rest of the function is proved once, for that result and for
+    any values of those registers and flags, as a theorem of its own, and each path of the routine ends with it. That the result is the count
+    is proved on each path from its facts: they bound the argument between two neighbouring powers of two (`clz_of_range`), or below 1
+    (`clz_of_zero`); a path that leaves the highest bit open is proved in two cases. The argument has a name of its own while the routine
+    runs, so that what a path learns about it replaces no fact of the caller. If any of this fails, the state from before the call is restored,
+    the routine is remembered, and the call is run as before. For the linear solver an or of such a count with a field above it is a sum
+    (code without the instruction adds 32 with an or).
 
 Nothing in the rules or tactics names a function. If a step has no rule or a goal stays open, there is no theorem, and
 the tool reports the cause.
@@ -117,6 +129,10 @@ is not in this repository. For a function in that file no proof is tried: the ru
 
 ## Limits
 
+- The paths of a called routine are joined only for the two kinds of result in step 11. A routine whose result is another function of its
+  argument (a table of cases, a division), that reads or writes memory, loops, calls, or has more than 64 instructions keeps one path for
+  each of its ways, and a routine that takes its argument in another register than r0 can only be joined if all its paths return one value.
+  On ARMv7-M a compiler writes such a routine with IT blocks, which are not paths, and `leafRoutine` does not accept CBZ.
 - A loop with an unknown number of iterations has a summary if its registers and stores have the shape in step 10, it stays inside a
   stretch of at most 64 instructions with at most 4 branches, calls nothing, and is left by a comparison of 32-bit words that is linear in the index, or by a byte of a region that equals a literal,
   if the contract speaks about the first such byte as `List.idxOf`. The last kind covers the search for a terminator. Fills, copies and bytewise changes
