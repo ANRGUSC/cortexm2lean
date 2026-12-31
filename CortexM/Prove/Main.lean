@@ -544,7 +544,10 @@ def stepPaths (g : MVarId) (w : WPv) : X Stepped := do
       | some h => g.withContext do g.assign (← mkFalseElim (← g.getType) h)
                   return .closed
       | none =>
-        let some new ← splitFor g (.vars (← g.withContext exponents)) | throwError "at {w.pc}: {msg}\n{← ppGoal g}"
+        let some new ← splitFor g (.vars (← g.withContext exponents)) | do
+          cmDiagLine s!"diag step failed at {(wordLit? w.pc).getD 0} after {(← get).steps} steps"
+          cmDiagLine s!"diag reason {((← msg.toString).takeWhile (· != '\n')).take 100}"
+          throwError "at {w.pc}: {msg}\n{← ppGoal g}"
         return .next new
 
 /-- Whether the code at `a` is a small routine without loops, calls and memory accesses other than its own `push` and `pop`: at most 64
