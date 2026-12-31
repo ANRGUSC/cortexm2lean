@@ -148,10 +148,10 @@ theorem lin_eq (ctx : Int.Internal.Linear.Context) (l r : Int.Internal.Linear.Ex
   (Int.Internal.Linear.norm_eq ctx l r (.num 0) h).mpr rfl
 
 /-- A sum of multiples of unknowns as data. -/
-inductive Lin where
-  | num (k : Int) | var (i : Nat) | add (a b : Lin) | sub (a b : Lin) | mulL (k : Int) (a : Lin) | mulR (a : Lin) (k : Int)
+inductive Lsum where
+  | num (k : Int) | var (i : Nat) | add (a b : Lsum) | sub (a b : Lsum) | mulL (k : Int) (a : Lsum) | mulR (a : Lsum) (k : Int)
 
-def Lin.toExpr : Lin → Expr
+def Lsum.toExpr : Lsum → Expr
   | .num k => mkApp (mkConst ``Int.Internal.Linear.Expr.num) (iLit k)
   | .var i => mkApp (mkConst ``Int.Internal.Linear.Expr.var) (mkRawNatLit i)
   | .add a b => mkApp2 (mkConst ``Int.Internal.Linear.Expr.add) a.toExpr b.toExpr
@@ -160,7 +160,7 @@ def Lin.toExpr : Lin → Expr
   | .mulR a k => mkApp2 (mkConst ``Int.Internal.Linear.Expr.mulR) a.toExpr (iLit k)
 
 /-- `k` times the sum, added to the coefficients `acc` (unknown, or `none` for the constant). -/
-def Lin.addTo (k : Int) (acc : Std.HashMap (Option Nat) Int) : Lin → Std.HashMap (Option Nat) Int
+def Lsum.addTo (k : Int) (acc : Std.HashMap (Option Nat) Int) : Lsum → Std.HashMap (Option Nat) Int
   | .num c => acc.insert none (acc.getD none 0 + k * c)
   | .var i => acc.insert (some i) (acc.getD (some i) 0 + k)
   | .add a b => b.addTo k (a.addTo k acc)
@@ -168,11 +168,11 @@ def Lin.addTo (k : Int) (acc : Std.HashMap (Option Nat) Int) : Lin → Std.HashM
   | .mulL c a => a.addTo (k * c) acc
   | .mulR a c => a.addTo (k * c) acc
 
-instance : Inhabited Lin := ⟨.num 0⟩
+instance : Inhabited Lsum := ⟨.num 0⟩
 
 /-- Read a term as such a sum; `xs` are the unknowns so far. A product of two terms that are not numbers is an unknown, as is anything else. -/
-partial def reifyLin (e : Expr) (xs : Array Expr) : Lin × Array Expr :=
-  let atom : Lin × Array Expr :=
+partial def reifySum (e : Expr) (xs : Array Expr) : Lsum × Array Expr :=
+  let atom : Lsum × Array Expr :=
     match xs.findIdx? (· == e) with
     | some i => (.var i, xs)
     | none => (.var xs.size, xs.push e)
@@ -180,12 +180,12 @@ partial def reifyLin (e : Expr) (xs : Array Expr) : Lin × Array Expr :=
   | some n => (.num n, xs)
   | none =>
     match e.getAppFnArgs with
-    | (``HAdd.hAdd, #[_, _, _, _, a, b]) => let (x, xs) := reifyLin a xs; let (y, xs) := reifyLin b xs; (.add x y, xs)
-    | (``HSub.hSub, #[_, _, _, _, a, b]) => let (x, xs) := reifyLin a xs; let (y, xs) := reifyLin b xs; (.sub x y, xs)
+    | (``HAdd.hAdd, #[_, _, _, _, a, b]) => let (x, xs) := reifySum a xs; let (y, xs) := reifySum b xs; (.add x y, xs)
+    | (``HSub.hSub, #[_, _, _, _, a, b]) => let (x, xs) := reifySum a xs; let (y, xs) := reifySum b xs; (.sub x y, xs)
     | (``HMul.hMul, #[_, _, _, _, a, b]) =>
       match a.int?, b.int? with
-      | some n, _ => let (y, xs) := reifyLin b xs; (.mulL n y, xs)
-      | none, some n => let (x, xs) := reifyLin a xs; (.mulR x n, xs)
+      | some n, _ => let (y, xs) := reifySum b xs; (.mulL n y, xs)
+      | none, some n => let (x, xs) := reifySum a xs; (.mulR x n, xs)
       | none, none => atom
     | _ => atom
 
@@ -193,8 +193,8 @@ partial def reifyLin (e : Expr) (xs : Array Expr) : Lin × Array Expr :=
 do not have the same coefficients when read this way. -/
 def identity? (goal : Expr) : MetaM (Option Expr) := do
   let some (_, l, r) := goal.eq? | return none
-  let (a, xs) := reifyLin l #[]
-  let (b, xs) := reifyLin r xs
+  let (a, xs) := reifySum l #[]
+  let (b, xs) := reifySum r xs
   if ((b.addTo (-1) (a.addTo 1 {})).toList.any fun (_, c) => c != 0) then return none
   let xs := if xs.isEmpty then #[iLit 0] else xs
   let some h := (if h : 0 < xs.size then some (Lean.RArray.ofArray xs h) else none) | return none
