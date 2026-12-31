@@ -1363,7 +1363,7 @@ where
           let (s1, s2) ← g.withContext do g.byCases (← mkEq j (mkNatLit k)) `hoff
           let g1 ← subst s1.mvarId s1.fvarId
           let gs ← script g1 (← `(tactic| (simp [getD_append, getD_slice, getD_take, getD_drop, getD_bytes, getD_replicate, cm_val, CC2Lean.bytes, extApp, setApp, shrApp, List.getD_cons_zero, List.getD_cons_succ, -List.getD_eq_getElem?_getD])))
-          for g in gs do byCondition g depth (fuel - 1)
+          for g' in gs do byCondition g' depth (fuel - 1)
           g := s2.mvarId
         let some h ← g.withContext do return (← (omegaProve (mkNot c)).run #[]).1 | throwError "offsets"
         return ← useFact g (← g.withContext <| mkEqFalse h)
