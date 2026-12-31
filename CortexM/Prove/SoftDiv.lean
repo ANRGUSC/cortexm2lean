@@ -371,6 +371,7 @@ section
 variable {d n s : Nat} {D N : Word} (hD : D.toNat = d) (hd : 0 < d)
 include hD hd
 
+set_option maxHeartbeats 1000000 in
 /-- The shifted divisor was above 2^31: one step has been done with half of it. `Z` is the quotient bit of that step. -/
 theorem half {S' one' m' one y Z a3 r6 s1 : Word} {f : Flags} {b : Nat} (hs : 1 ≤ s) (h32 : s < 32) (hS : S'.toNat = s - 1)
     (hone' : one'.toNat = 2 ^ (s - 1)) (hone : one.toNat = 2 ^ s) (hm : m'.toNat = d * 2 ^ (s - 1)) (h31 : m'.toNat < 2 ^ 31) (hb : b < 2)
@@ -383,7 +384,7 @@ theorem half {S' one' m' one y Z a3 r6 s1 : Word} {f : Flags} {b : Nat} (hs : 1 
     have := Nat.two_pow_add_eq_or_of_lt this 1
     rw [Nat.mul_one] at this
     rw [← this, e2, Nat.mul_add]
-  have hn' : n = d * (Z ||| one).toNat + y.toNat := by rw [hR, hn, e2, Nat.mul_add]
+  have hn' : n = d * (Z ||| one).toNat + y.toNat := by rw [hR, hn, e2, Nat.mul_add (2 ^ (s - 1))]
   refine .go 4 rfl ?_
   by_cases c : d ≤ y.toNat
   · refine .br false rfl rfl (cc_iff.trans (congrArg (!·) (decide_eq_true (by rw [hD]; exact c)))) ?_
@@ -395,6 +396,7 @@ theorem half {S' one' m' one y Z a3 r6 s1 : Word} {f : Flags} {b : Nat} (hs : 1 
     · show y.toNat = _
       rw [hn', Nat.mul_add_mod, Nat.mod_eq_of_lt (by omega)]
 
+set_option maxHeartbeats 2000000 in
 /-- After the first subtraction. -/
 theorem after {R0 S m one x s0 s1 s2 : Word} {f : Flags} (h32 : s < 32) (hS : S.toNat = s) (hone : one.toNat = 2 ^ s) (hm : m.toNat = d * 2 ^ s)
     (hn : n = d * 2 ^ s + x.toNat) (up : x.toNat < d * 2 ^ s) :
@@ -486,8 +488,11 @@ theorem found {h1 h2 h3 h4 h5 r6 a : Word} {f : Flags} {s : Nat} (h32 : s < 32) 
   have hm : (D <<< ((h2 + h1 + h3 + h4 + h5).toNat % 256)).toNat = d * 2 ^ s := by
     rw [h256, BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, hD]; exact Nat.mod_eq_of_lt (by omega)
   have hx : (N - D <<< ((h2 + h1 + h3 + h4 + h5).toNat % 256)).toNat = n - d * 2 ^ s := by rw [BitVec.toNat_sub, hN, hm]; omega
+  have hone : (1#32 <<< ((h2 + h1 + h3 + h4 + h5).toNat % 256)).toNat = 2 ^ s := by rw [h256]; exact one_shl h32
+  have e1 : n = d * 2 ^ s + (N - D <<< ((h2 + h1 + h3 + h4 + h5).toNat % 256)).toNat := by rw [hx]; omega
+  have e2 : (N - D <<< ((h2 + h1 + h3 + h4 + h5).toNat % 256)).toNat < d * 2 ^ s := by rw [hx]; omega
   refine .go 11 rfl ?_
-  exact after hD hd h32 hs (by rw [h256]; exact one_shl h32) hm (by rw [hx]; omega) (by rw [hx]; omega)
+  exact after hD hd h32 hs hone hm e1 e2
 
 theorem fifth {h1 h2 h3 h4 a r5 s0 : Word} {f : Flags} {s : Nat} (h32 : s < 31) (hs : (h2 + h1 + h3 + h4).toNat = s) (h : At n d s a 2) :
     Gives (n / d) (n % d) (0x50#32, ⟨h4, D, N, h3, a, r5, 0#32, s0, h2, h1, f⟩) := by
@@ -619,12 +624,77 @@ theorem WP.udiv32 (hE : E.Ok img G) {t : Word} (hc : HasCode img t udivCode) {j 
     rcases Nat.eq_zero_or_pos d.toNat with e | e
     · exact absurd (BitVec.eq_of_toNat_eq e) hd
     · exact e
+  have step : ∀ k i, udivCode[k]? = some (some i) → ∀ p, p = BitVec.ofNat 32 (2 * k) → instr img (t + p) = some (i, 2) := fun k i hi p hp => hp ▸ at0 k i hi
+  have next : ∀ p : Word, t + p + 2 = t + (p + 2) := fun p => BitVec.add_assoc ..
+  have off : ∀ (x : Nat) (y : Word), g.at (o + x) + y = g.at o + (BitVec.ofNat 32 x + y) := fun x y => by
+    simp only [Seg.at, BitVec.ofNat_add, BitVec.add_assoc]
+  have hCj : ∀ m : Mm, (C.set j m)[j]? = some m := fun m => by simp [hj]
   -- prologue
-  have i0 := at0 0 _ rfl
-  rw [show t + BitVec.ofNat 32 (2 * 0) = t by simp] at i0
-  refine WP.ex hE i0 (EX.stm hE hG hC (off := o + 12) ?_ (by simp only [List.length_cons, List.length_nil]; omega) (by omega) ?_)
-  · show sp - 20#32 = _
-    sorry
-  sorry
+  suffices main : WP E G (regs n d a2 a3 a4 a5 a6 (g.at o + 24#32) a8 a9 a10 a11 a12 (g.at o) lr a15) (t + 6#32) f 0
+      (C.set j (wrl C[j] (o + 12) [a4, a5, a6, a7, lr])) Q by
+    have i0 := step 0 _ rfl 0#32 rfl
+    rw [BitVec.add_zero] at i0
+    refine WP.ex hE i0 (EX.stm hE hG hC (off := o + 12) ?_ (by simp only [List.length_cons, List.length_nil]; omega) (by omega) ?_)
+    · show sp - 20#32 = _
+      rw [hsp, BitVec.sub_eq_add_neg, off]; simp only [Seg.at, BitVec.ofNat_add, BitVec.add_assoc]; rfl
+    simp only [↓reduceIte, mwb, List.length_cons, List.length_nil, List.map]
+    rw [upd13]
+    refine WP.ex hE (step 1 _ rfl 2#32 rfl) (EX.alu ?_)
+    show WP E G (upd _ 7 (sp - 20#32 + 12#32)) _ _ _ _ _
+    rw [upd7]
+    refine WP.ex hE (i := .addSp 4294967284#32) (len := 2) (step 2 _ rfl 4#32 rfl) (EX.addSp ?_)
+    show WP E G (upd _ 13 (sp - 20#32 + 4294967284#32)) _ _ _ _ _
+    rw [upd13]
+    have e1 : sp - 20#32 + 12#32 = g.at o + 24#32 := by
+      rw [hsp, BitVec.sub_eq_add_neg, BitVec.add_assoc, off]; rfl
+    have e2 : sp - 20#32 + 4294967284#32 = g.at o := by
+      rw [hsp, BitVec.sub_eq_add_neg, BitVec.add_assoc, off]; exact BitVec.add_zero _
+    rw [e1, e2]
+    exact main
+  -- the routine
+  generalize hc' : wrl C[j] (o + 12) [a4, a5, a6, a7, lr] = c' at main ⊢
+  obtain ⟨p, s', hp, hT, hq, hr⟩ := divides (D := d) (N := n) rfl rfl hdp (r2 := a2) (r3 := a3) (r4 := a4) (r5 := a5) (r6 := a6)
+    (s0 := c'.load .w o) (s1 := c'.load .w (o + 4)) (s2 := c'.load .w (o + 8)) (f := f)
+  have F : Frame G C j g o (g.at o) := ⟨hG, hj, rfl, by omega, align⟩
+  refine WP.same (same_set (slots_same ⟨n, d, a2, a3, a4, a5, a6, _, _, _, f⟩ rfl rfl rfl)) ?_
+  refine To.sound hE F hc hT ?_
+  have hq' : s'.r0 = n / d := BitVec.eq_of_toNat_eq (by rw [hq]; exact (BitVec.toNat_udiv ..).symm)
+  have hr' : s'.r1 = n % d := BitVec.eq_of_toNat_eq (by rw [hr]; exact (BitVec.toNat_umod ..).symm)
+  -- the saved registers are above the three words
+  have ld : ∀ x, 12 ≤ x → (s'.mem o c').load .w (o + x) = c'.load .w (o + x) := fun x hx => by
+    rw [Mm.load_eq, Mm.load_eq, Small.mem, rdf_wr_ne (by simp only [Size.bytes]; omega), rdf_wr_ne (by simp only [Size.bytes]; omega), rdf_wr_ne (by simp only [Size.bytes]; omega)]
+  have at_ : ∀ (x : Nat) (v : Word) (m : Mm), (Mm.wr x .w v m).load .w x = v := fun x v m => by rw [Mm.load_eq]; exact rdf_wr_same ..
+  have ne_ : ∀ (x y : Nat) (v : Word) (m : Mm), x + 4 ≤ y ∨ y + 4 ≤ x → (Mm.wr x .w v m).load .w y = m.load .w y := fun x y v m hxy => by
+    rw [Mm.load_eq, Mm.load_eq]; exact rdf_wr_ne hxy
+  have hw : c' = .wr (o + 28) .w lr (.wr (o + 24) .w a7 (.wr (o + 20) .w a6 (.wr (o + 16) .w a5 (.wr (o + 12) .w a4 C[j])))) := hc'.symm
+  have l4 : (s'.mem o c').load .w (o + 12) = a4 := by
+    rw [ld _ (by omega), hw, ne_ _ _ _ _ (by omega), ne_ _ _ _ _ (by omega), ne_ _ _ _ _ (by omega), ne_ _ _ _ _ (by omega), at_]
+  have l5 : (s'.mem o c').load .w (o + 16) = a5 := by
+    rw [ld _ (by omega), hw, ne_ _ _ _ _ (by omega), ne_ _ _ _ _ (by omega), ne_ _ _ _ _ (by omega), at_]
+  have l6 : (s'.mem o c').load .w (o + 20) = a6 := by
+    rw [ld _ (by omega), hw, ne_ _ _ _ _ (by omega), ne_ _ _ _ _ (by omega), at_]
+  have l7 : (s'.mem o c').load .w (o + 24) = a7 := by rw [ld _ (by omega), hw, ne_ _ _ _ _ (by omega), at_]
+  have l14 : (s'.mem o c').load .w (o + 28) = lr := by rw [ld _ (by omega), hw, at_]
+  -- epilogue, the same at each of the three ends
+  have out : ∀ p : Word, instr img (t + p) = some (.addSp 12#32, 2) → instr img (t + (p + 2)) = some (.ldm 13 true false [4, 5, 6, 7] true, 2) →
+      WP E G (s'.regs (g.at o + 24#32) a8 a9 a10 a11 a12 (g.at o) lr a15) (t + p) s'.f 0 (C.set j (s'.mem o c')) Q := by
+    intro p i1 i2
+    refine WP.ex hE i1 (EX.addSp ?_)
+    rw [next, Small.regs]
+    show WP E G (upd _ 13 (g.at o + 12#32)) _ _ _ _ _
+    rw [upd13]
+    have e : g.at o + 12#32 = g.at (o + 12) := by simp only [Seg.at, BitVec.ofNat_add, BitVec.add_assoc]
+    rw [e]
+    refine WP.ex hE i2 (EX.ldmPc hE hG (hCj _) (off := o + 12) (v := lr) (t := ret) rfl (by simp only [List.length_cons, List.length_nil]; omega) (by omega) l14 hlr hret ?_)
+    simp only [↓reduceIte, updl, mwb, Bool.false_eq_true, List.length_cons, List.length_nil]
+    show WP E G (upd (upd (upd (upd (upd _ 4 ((s'.mem o c').load .w (o + 12))) 5 ((s'.mem o c').load .w (o + 16))) 6 ((s'.mem o c').load .w (o + 20))) 7
+      ((s'.mem o c').load .w (o + 24))) 13 (g.at (o + 12) + 20#32)) _ _ _ _ _
+    rw [l4, l5, l6, l7, upd4, upd5, upd6, upd7, upd13, hq', hr', hw, show g.at (o + 12) + 20#32 = sp by
+      rw [hsp]; simp only [Seg.at, BitVec.ofNat_add, BitVec.add_assoc]; rfl]
+    exact h ..
+  rcases hp with rfl | rfl | rfl
+  · exact out _ (step 8 _ rfl _ rfl) (step 9 _ rfl _ rfl)
+  · exact out _ (step 63 _ rfl _ rfl) (step 64 _ rfl _ rfl)
+  · exact out _ (step 161 _ rfl _ rfl) (step 162 _ rfl _ rfl)
 
 end CortexM.Prove
