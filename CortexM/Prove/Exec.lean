@@ -31,7 +31,7 @@ structure Cx where
   /-- paths that have come to the return address of the function -/
   ends : IO.Ref Nat
   /-- another way to prove the whole goal, tried once when there are many paths. It throws if it has the proof -/
-  other : IO.Ref (Option (CoreM Unit))
+  other : IO.Ref (Option (MetaM Unit))
 
 structure Site where
   i : Instr

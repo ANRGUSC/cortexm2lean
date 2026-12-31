@@ -838,7 +838,7 @@ partial def runAll (finish : MVarId → X Unit) (g : MVarId) : X Unit := do
 
 /-- `run` in a thread, with the states of Lean as they are here, as another way to prove `g`. If it succeeds, the theorem goes to `found` and
 the run that asked ends with an error. If not, nothing is left of it. -/
-def otherRun (g : MVarId) (run : MetaM Unit) (found : IO.Ref (Option (Expr × Environment × Array (Language.SnapshotTask Language.SnapshotTree)))) : MetaM (CoreM Unit) := do
+def otherRun (g : MVarId) (run : MetaM Unit) (found : IO.Ref (Option (Expr × Environment × Array (Language.SnapshotTask Language.SnapshotTree)))) : MetaM (MetaM Unit) := do
   let mc ← readThe Meta.Context; let ms ← getThe Meta.State
   let body (_ : Unit) : CoreM (Expr × Environment × Array (Language.SnapshotTask Language.SnapshotTree)) := do
     let h ← (do run; instantiateMVars (mkMVar g) : MetaM Expr).run' mc ms
@@ -1926,7 +1926,7 @@ elab "cm_run" : tactic => do
       unless gs.isEmpty do throwError "open goals"
     let found ← IO.mkRef none
     -- first without loop summaries, then once more with them
-    let runs (join : Bool) (other : Option (CoreM Unit)) : MetaM ES := do
+    let runs (join : Bool) (other : Option (MetaM Unit)) : MetaM ES := do
       let run (summ : Bool) (cx : Cx) : MetaM ES := do
         return (← ((if join then isolated g (runAll finish) else runAll finish g).run cx).run { summ }).2
       let saved ← Meta.saveState
