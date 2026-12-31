@@ -20,13 +20,13 @@ if pathlib.Path(c).exists():
 print('     end:',re.sub(r'\s+',' ',t)[:500] if r.get('label')!='unconditional' else 'proved')
 P
 }
-p=$1
-for n in $(python3 -c "import json;print(*list(json.load(open('$D/names.json')))[$2::3])"); do
-  f=$(python3 -c "import json;print(json.load(open('$D/names.json'))['$n'])")
+p=$1; N=${3:-names}
+for n in $(python3 -c "import json;print(*list(json.load(open('$D/$N.json')))[$2::3])"); do
+  f=$(python3 -c "import json;print(json.load(open('$D/$N.json'))['$n'])")
   $C -Os -ffreestanding -fno-builtin -ffunction-sections --target=thumb${p#arm}-none-eabi -c $D/a.c -o $W/o && $L -static --gc-sections --build-id=none -T bench/image.ld -e $f -u $f $W/o -o $W/$n.elf || { echo "$n $p build failed" >> $ADHOC_OUT/rows.txt; continue; }
   row $n $W/$n.elf $D
 done
-if [ $2 = 2 ]; then
+if [ $2 = 2 ] && [ $N = names ]; then
   CLANG=$C LLD=$L python3 tests/fixtures/waits/waits.py $W/waits
   for n in up_word by_two two_stores moving_end; do row $n $W/waits/$n-$p.elf $W/waits; done
 fi

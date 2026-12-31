@@ -18,5 +18,13 @@
 "pace_bad": "pace",
 "chase_ok": "chase",
 "chase_bad": "chase",
-"flipback_bad": "flipback"
+"flipback_bad": "flipback",
+"climb_ok": "climb",
+"climb_equal_bad": "climb",
+"climb_above_ok": "climb",
+"climb_above_bad": "climb",
+"climb_255_bad": "climb",
+"climb_last_bad": "climb",
+"climb_count_ok": "climb",
+"climb2_bad": "climb2"
 }
