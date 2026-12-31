@@ -1305,28 +1305,33 @@ def numberFact (t goal : Expr) : MetaM (Option Expr) := do
     saved.restore
     return none
 
-/-- The numbers that `t` can be, as `r + g * m`: `(g, r)` with `g = 0` for one number. A guess from what the term is made of. -/
+/-- The numbers that `t` can be, as `r + g * m`: `(g, r)` with `g = 0` for one number. A guess from what the term is made of: each number is
+a literal plus multiples of parts, and a part that occurs twice counts once (`v + 2 * v` runs in steps of 3, as a compiler multiplies). -/
 def strideOf (st : TSt) (root : Nat) : Nat × Nat := Id.run do
-  -- step, rest, largest value
-  let mut out : Array (Nat × Nat × Nat) := #[]
+  -- the literal, the factor of each part (by its node), the largest value
+  let mut out : Array (Nat × List (Nat × Nat) × Nat) := #[]
   for i in [0:root + 1] do
     let n := st.nodes[i]!
-    let arg (j : Nat) : Nat × Nat × Nat := (out[n.args[j]!]?).getD (1, 0, 2 ^ 64)
-    let red (g r u : Nat) : Nat × Nat × Nat := if g == 0 then (0, r, u) else (g, r % g, u)
-    let r : Nat × Nat × Nat := if n.prop then (1, 0, 0) else match n.k with
-      | .lit k => (0, k, k)
-      | .atom j => (1, 0, 2 ^ st.atoms[j]!.w - 1)
+    let arg (j : Nat) : Nat × List (Nat × Nat) × Nat := (out[n.args[j]!]?).getD (0, [(n.args[j]!, 1)], 2 ^ 64)
+    let plus (x y : List (Nat × Nat)) : List (Nat × Nat) :=
+      y.foldl (fun l (p, f) => if l.any (·.1 == p) then l.map fun (q, g) => if q == p then (q, g + f) else (q, g) else (p, f) :: l) x
+    let part (u : Nat) : Nat × List (Nat × Nat) × Nat := (0, [(i, 1)], u)
+    let r : Nat × List (Nat × Nat) × Nat := if n.prop then part 0 else match n.k with
+      | .lit k => (k, [], k)
+      | .atom j => part (2 ^ st.atoms[j]!.w - 1)
       | .cast _ => arg 0
       | .same => arg 0
-      | .add => let (g, r, u) := arg 0; let (g', r', u') := arg 1; red (Nat.gcd g g') (r + r') (u + u')
-      | .mul => let (g, r, u) := arg 0; let (g', r', u') := arg 1
-        if g == 0 then red (r * g') (r * r') (r * u') else if g' == 0 then red (r' * g) (r' * r) (r' * u) else (1, 0, u * u')
-      | .mod k => let (g, r, u) := arg 0; if u < 2 ^ k then (g, r, u) else red (Nat.gcd g (2 ^ k)) r (2 ^ k - 1)
-      | .tab f _ _ _ _ => (1, 0, match romTable? f with | some (_, sz, _) => 2 ^ (8 * (sizeBytes? sz).getD 4) - 1 | none => 2 ^ 64)
-      | _ => (1, 0, 2 ^ 64)
+      | .add => let (c, l, u) := arg 0; let (c', l', u') := arg 1; (c + c', plus l l', u + u')
+      | .mul => let (c, l, u) := arg 0; let (c', l', u') := arg 1
+        if l.isEmpty then (c * c', l'.map fun (p, f) => (p, c * f), c * u')
+        else if l'.isEmpty then (c * c', l.map fun (p, f) => (p, c' * f), c' * u) else part (u * u')
+      | .mod k => let (c, l, u) := arg 0; if u < 2 ^ k then (c, l, u) else (c, plus l [(i, 2 ^ k)], 2 ^ k - 1)
+      | .tab f _ _ _ _ => part (match romTable? f with | some (_, sz, _) => 2 ^ (8 * (sizeBytes? sz).getD 4) - 1 | none => 2 ^ 64)
+      | _ => part (2 ^ 64)
     out := out.push r
-  let (g, r, _) := out[root]!
-  return (g, r)
+  let (c, l, _) := out[root]!
+  let g := l.foldl (fun g (_, f) => Nat.gcd g f) 0
+  return (g, if g == 0 then c else c % g)
 
 /-- For a number that runs with a stride of more than `least`: the stride `g`, the rest `r` and the proof of `t % g = r`. -/
 def numberStride (t : Expr) (least : Nat) : MetaM (Option (Nat × Nat × Expr)) := do
