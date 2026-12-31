@@ -65,6 +65,8 @@ structure ES where
   /-- how often each branch was open on this path, and the last branch that was -/
   opens : Std.HashMap Nat Nat := {}
   due : Option Nat := none
+  /-- loops on this path that have a summary and are unrolled: a branch in each, and the bound on its iterations -/
+  passed : List (Nat × Nat) := []
   /-- heads of loops, once for each trial run on this path that has failed. A routine that is called again may have a summary then, so it takes
   a few failures until the loop isn't asked any more -/
   hopeless : List Nat := []
