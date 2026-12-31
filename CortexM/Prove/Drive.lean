@@ -1371,7 +1371,8 @@ where
       let #[sz, off, m] := t.getAppArgs | return none
       let (x, h) ← symLoad m sz off
       if x == t then return none
-      return some (← mkExpectedTypeHint h (← mkEq t x))
+      let v ← ev x
+      return some (← mkExpectedTypeHint h (← mkEq t v))
     let some j := natLit? t.appArg! | return none
     if t.isAppOfArity ``Mm.get 2 then
       let some v ← byteAt t.appFn!.appArg! j | return none
