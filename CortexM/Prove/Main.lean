@@ -518,7 +518,7 @@ partial def runAll (finish : MVarId → X Unit) (g : MVarId) : X Unit := do
     if let #[g] := new then runAll finish g
     else
       -- the processor has a second core
-      let seq := (← IO.getEnv "CMSEQ").isSome -- EXPERIMENT
+      let seq := true -- EXPERIMENT, never to be merged
       let joins ← new.pop.mapM fun g => if seq then do isolated g (runAll finish); return pure () else forked g (runAll finish)
       if let some g := new.back? then isolated g (runAll finish)
       for j in joins do j
