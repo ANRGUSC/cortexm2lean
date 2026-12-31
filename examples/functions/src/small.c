@@ -37,12 +37,11 @@ void flip_bytes(uint8_t *p, uint32_t n, uint8_t k) { for (uint32_t i = 0; i < n;
 uint32_t any_over(uint8_t a, uint8_t b, uint8_t c, uint8_t d) { return ((a + 412u) | (b + 312u) | (c + 462u) | (d + 502u)) & 512; }
 /* A loop that the data ends: every byte before the first 0 changes. */
 void flip_text(uint8_t *s) { while (*s) { *s = *s ^ 0x55; s++; } }
-<<<<<<< HEAD
 /* Counts the byte up until it is stop, and returns what it was told to return then. The number of rounds is not known. */
 uint32_t count_to(volatile uint8_t *t, volatile uint8_t *done, uint8_t stop, uint8_t value) {
   do { *t = *t + 1; if (*t == stop) *done = value; } while (*done == 0);
   return *done;
-=======
+}
 /* Seconds, given as four little-endian bytes, in microseconds as eight. No wide multiply is used: the factor 1000000 is
    15 * 65536 + 16960, and the product is put together from 16-bit halves with their carry, as a core without a wide multiply does. */
 void to_micros(uint8_t *out, const uint8_t *in) {
@@ -88,5 +87,4 @@ void scale_e19(uint8_t *out, const uint8_t *in) {
   a += (uint64_t)(d4 * k3); a += (uint64_t)(d5 * k2); COLUMN(7)
   a += (uint64_t)(d5 * k3);
   out[16] = (uint8_t)a; out[17] = (uint8_t)(a >> 8); out[18] = (uint8_t)(a >> 16); out[19] = (uint8_t)(a >> 24);
->>>>>>> origin/multi-agent
 }

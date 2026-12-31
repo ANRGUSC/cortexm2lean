@@ -1588,6 +1588,14 @@ elab "cm_solve" : tactic => do
       let some img := ok | throwError "no image"
       let cx ← unsafe mkCx img
       ((solveValue g).run cx).run' {}
+      if (← IO.getEnv "CMLOG").isSome then -- DEBUG
+        let v ← instantiateMVars (mkMVar g)
+        let ty ← instantiateMVars (← g.getType)
+        let used := (v.getUsedConstants.filter fun c => (`CortexM.Prove).isPrefixOf c).map fun c => c.getString!
+        let sides := match ty.eq? with | some (_, a, b) => s!"{a.getAppFn.constName?.map (·.getString!)} {b.getAppFn.constName?.map (·.getString!)}" | none => "other"
+        cmLog fun _ => return s!"goal kernel {← IO.monoMsNow} sides {sides} size {← v.numObjs} uses {used.toList.take 14}"
+        let r := Kernel.check (← getEnv) (← getLCtx) v
+        cmLog fun _ => return s!"goal done {match r with | .ok _ => 1 | .error _ => 0}"
   setGoals []
 
 /-- One step, for debugging. -/
