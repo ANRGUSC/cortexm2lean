@@ -92,6 +92,35 @@ end g
                     last = r.stdout.strip().split('\n')[-1]
                     self.assertEqual(json.loads(last[:last.rindex('}') + 1])['label'], want, r.stdout + r.stderr)
 
+    def test_long_counterexample(self):
+        """A false contract whose shortest counterexample runs for some 2600 steps: the sum of 300 bytes need not fit into 16 bits. The run
+        is checked in pieces. An input on which the contract holds refutes nothing."""
+        with tempfile.TemporaryDirectory() as t:
+            t = pathlib.Path(t)
+            (t / 's.json').write_text('{"params": [{"kind": "region", "mode": "inout"}, {"kind": "u32"}], "returns": "u32"}')
+            (t / 'c.lean').write_text("""import CC2Lean
+open CC2Lean
+namespace rs
+def pre (i : In) : Bool := match i.scalars, i.regions with
+  | [n], [p] => p.length = n.toNat && n.toNat ≤ 1024
+  | _, _ => false
+def post (i : In) (o : Out) : Bool := match i.scalars, i.regions, o.regions with
+  | [_], [p], [q] => o.ret.toNat == (p.map (·.toNat)).sum && q == p.reverse && o.ret.toNat < 65536
+  | _, _, _ => false
+def contract : Contract := ⟨pre, post⟩
+end rs
+""")
+            for profile, n, byte, want in (('armv7m', 300, 'ff', 'contradicted'), ('armv6m', 300, 'ff', 'contradicted'), ('armv7m', 12, '01', 'inconclusive')):
+                with self.subTest(profile=profile, n=n):
+                    r = subprocess.run([sys.executable, '-m', 'tools.prove', '--elf', ROOT / f'tests/fixtures/refute/reverse_sum-{profile}.elf', '--profile', profile,
+                                        '--signature', t / 's.json', '--contract', t / 'c.lean', '--name', 'rs.contract', '--out', t / f'{profile}-{n}',
+                                        '--counterexample', json.dumps({'scalars': [n], 'regions': [byte * n]})], cwd=ROOT, capture_output=True, text=True)
+                    last = r.stdout.strip().split('\n')[-1]
+                    row = json.loads(last[:last.rindex('}') + 1])
+                    self.assertEqual((r.returncode, row['label'], row.get('input', 'given')), (1, want, 'given'), r.stdout + r.stderr)
+                    if want == 'contradicted':
+                        self.assertEqual((row['claim'], set(row['axioms'])), ('fails', core.AXIOMS))
+
     def test_failed_compile_leaves_nothing(self):
         with tempfile.TemporaryDirectory() as t:
             self.assertIsNone(core.compile_module(pathlib.Path(t), 'M', 'def x := 1\n', 60)[3])
