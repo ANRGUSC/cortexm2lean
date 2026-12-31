@@ -21,7 +21,7 @@ for l in L:
     m=re.match(r'^omega (\d+) ms',l)
     if m and int(m[1])>3000: ev.append(('-','omega %s ms'%m[1]))
 import json
-t=open('/tmp/o').read(); print('label',re.findall(r'"label": "[^"]*"',t)[-1:],re.findall(r'"cause": "[^"]*"',t)[-1:],re.findall(r'"seconds": [0-9.]+',t)[-1:],re.findall(r'"peak_mb": \d+',t)[-1:])
+t=open('/tmp/o').read(); print([l[:120] for l in t.split('\n') if re.match(r'^armv\dm D\d\d ',l)])
 print('steps',sum(pcs.values()),'last step at',prev and round((prev[0]-t0)/1000,1),hex(prev[1]))
 print('visits of the most visited',[(hex(a),n) for a,n in pcs.most_common(3)])
 print('slow steps (start s, pc, ms)',big[:40])

@@ -77,8 +77,14 @@ def smallBound (v : Expr) : X (Option (Nat × Expr)) := do
   let some (k, h) ← (try numberUpper (wordNat v) catch _ => pure none) | return none
   if k < 65536 then return some (k, mkExpectedPropHint h (leE (wordNat v) (mkNatLit k))) else return none
 
-/-- Give the smallest computed value of the state a name, then the next, until none is left. -/
-partial def nameState (g : MVarId) (atEnd : Bool) (fuel : Nat := 64) : X MVarId := do
+/-- Which values of the state get names: whole words of the input, which the contract reads as numbers; computed values as well; or, at the end of a
+path, only those that take more than one operation. -/
+inductive Named where
+  | inputs | all | atEnd
+  deriving BEq
+
+/-- Give the smallest of these values a name, then the next, until none is left. -/
+partial def nameState (g : MVarId) (what : Named) (fuel : Nat := 64) : X MVarId := do
   let next? ← g.withContext do
     let some w := wp? (← instantiateMVars (← g.getType)).consumeMData | return none
     -- addresses are not computed values
@@ -87,17 +93,17 @@ partial def nameState (g : MVarId) (atEnd : Bool) (fuel : Nat := 64) : X MVarId 
     let known := (← names).foldl (fun (s : Std.HashSet FVarId) (x, _) => s.insert x.fvarId!) {}
     let computed (v : Expr) : Bool :=
       let n := Rounds.ops v
-      (n ≥ 2 || !atEnd && n ≥ 1 && (v.find? fun e => e.isFVar && known.contains e.fvarId!).isSome) &&
+      (n ≥ 2 || what == .all && n ≥ 1 && (v.find? fun e => e.isFVar && known.contains e.fvarId!).isSome) &&
         (v.find? fun e => e.isFVar && bases.contains e.fvarId!).isNone
     let mut out : Array Expr := #[]
     for v in valuesOf w.r (mkConst ``Unit) w.C do
+      if what == .inputs && !v.isAppOfArity ``HAppend.hAppend 6 then continue
       unless (← widthOf? v) == some 32 do continue
       if (v.find? fun e => e.isAppOf ``Mem.read).isSome then
         -- a value from a table: its index
         for t in Rounds.subterms v fun t => t.isAppOfArity ``Mem.read 3 && !t.appArg!.hasLooseBVars do
           if let (``HAdd.hAdd, #[_, _, _, _, i, _]) := t.appArg!.getAppFnArgs then if computed i then out := out.push i
-      -- a word of the input that the loop starts from
-      else if computed v || !atEnd && v.isAppOfArity ``HAppend.hAppend 6 then out := out.push v
+      else if what != .inputs && computed v || what != .atEnd && v.isAppOfArity ``HAppend.hAppend 6 then out := out.push v
     return out.foldl (init := none) fun (m : Option Expr) v => match m with
       | some u => if v.approxDepth < u.approxDepth then some v else m
       | none => some v
@@ -130,7 +136,7 @@ partial def nameState (g : MVarId) (atEnd : Bool) (fuel : Nat := 64) : X MVarId 
       let hk ← mkAppM ``Eq.mpr #[← mkCongrArg f (mkFVar h), hk]
       return (← (← g.assert `hbnd (leE (wordNat (mkFVar x)) (mkNatLit k)) hk).intro1P).2
   cmLog fun _ => return "named"
-  nameState g atEnd (fuel - 1)
+  nameState g what (fuel - 1)
 
 /-- Statements about one round that are proved so far, or could not be proved. Leaves share them. -/
 initialize provedRounds : IO.Ref (Std.HashMap Expr (Option Name)) ← IO.mkRef {}
@@ -283,7 +289,7 @@ def evaluate (prove : Expr → Y (Option Expr)) (T : Expr) (ctx : Simp.Context) 
   let mut words : Array Expr := (ns.map (·.1)).reverse
   for d in ← getLCtx do
     if !d.isImplementationDetail && !words.contains d.toExpr then if Rounds.width? (← instantiateMVars d.type) == some 32 then words := words.push d.toExpr
-  for e in #[T] ++ (← (← visibleFacts).mapM fun d => instantiateMVars d.type) do
+  for e in #[T] ++ (← (← visibleFacts).mapM fun d => instantiateMVars d.type) ++ ns.map (·.2.1) do
     for t in (Rounds.subterms e isWord).reverse do
       if (← (do try widthOf? t catch _ => return none : MetaM (Option Nat))) == some 32 then unless words.contains t do words := words.push t
   let mut table : Std.HashMap (Array Nat) (Array Expr) := {}

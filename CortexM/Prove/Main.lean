@@ -417,19 +417,6 @@ def exponents : MetaM (Array Expr) := do
         todo := todo ++ e.getAppArgs
   return out
 
-/-- Where two terms first differ: the way down by argument numbers and the two heads, in plain words for a log. -/
-partial def firstDiff (a b : Expr) : String :=
-  let head (e : Expr) : String := match e.getAppFn with
-    | .const n _ => (n.toString.splitOn ".").getLast!
-    | .fvar _ => "variable"
-    | .lit (.natVal n) => toString n
-    | _ => "term"
-  if a.getAppFn == b.getAppFn && a.getAppNumArgs == b.getAppNumArgs then
-    match (a.getAppArgs.zip b.getAppArgs).findIdx? fun (x, y) => x != y with
-    | some i => s!"{i} " ++ firstDiff a.getAppArgs[i]! b.getAppArgs[i]!
-    | none => "nowhere"
-  else s!"{head a} with {a.getAppNumArgs} against {head b} with {b.getAppNumArgs}"
-
 /-- Prove a goal as a theorem of its own. What was built on the way is given back to the memory, and the kernel starts with
 empty caches. -/
 def isolated (g : MVarId) (act : MVarId → X Unit) : X Unit := do
@@ -442,27 +429,6 @@ def isolated (g : MVarId) (act : MVarId → X Unit) : X Unit := do
   if h.hasMVar || h.hasSorry then throwError "open goals"
   -- equal parts are one object from here on: comparing them again and again took most of the time for long memories
   let (ty, h) := ShareCommon.shareCommon' (ty, h)
-  if (← get).rounds && (← IO.getEnv "CMONE").isSome then g.withContext do
-    let rec go (e : Expr) (lctx : LocalContext) (fuel : Nat) : MetaM Unit := do
-      match fuel, e with
-      | fuel + 1, .lam .. => lambdaTelescope e fun _ b => do go b (← getLCtx) fuel
-      | fuel + 1, .app .. =>
-        for a in e.getAppArgs do if ← isProof a then go a lctx fuel
-        let sh (e : Expr) : MetaM String := do return ((toString (← ppExpr e)).replace "\n" " ").take 500 |>.toString
-        cmLog fun _ => do return s!"dbgtry {e.getAppFn.constName?} : {← sh (← inferType e)}"
-        let f ← inferType e.getAppFn
-        let mut f := f
-        for a in e.getAppArgs do
-          let .forallE _ d b _ := f | break
-          if ← isProof a then
-            let t ← inferType a
-            if t != d then cmLog fun _ => do return s!"dbgtry ARG {a.getAppFn.constName?} DIFF {firstDiff t d} IS {← sh t} WANT {← sh d}"
-          f := b.instantiate1 a
-        let t0 ← IO.monoMsNow
-        let ok := match Kernel.check (← getEnv) lctx e with | .ok _ => "ok" | .error _ => "bad"
-        cmLog fun _ => return s!"dbgtry checked {ok} {(← IO.monoMsNow) - t0} ms"
-      | _, _ => pure ()
-    go h (← getLCtx) 60
   let h ← g.withContext <| auxThm "path" ty h
   let env ← getEnv
   let tasks := (← getThe Core.State).snapshotTasks
@@ -745,6 +711,19 @@ partial def clzEq (x v : Expr) (hint : Option Nat) (fuel : Nat := 2) : X (Option
   let some b ← side (← mkAppM ``GE.ge #[xn, p]) | return none
   return some (← mkAppM ``Or.elim #[mkApp2 (mkConst ``Nat.lt_or_ge) xn p, a, b])
 
+/-- Where two terms first differ: the way down by argument numbers and the two heads, in plain words for a log. -/
+partial def firstDiff (a b : Expr) : String :=
+  let head (e : Expr) : String := match e.getAppFn with
+    | .const n _ => (n.toString.splitOn ".").getLast!
+    | .fvar _ => "variable"
+    | .lit (.natVal n) => toString n
+    | _ => "term"
+  if a.getAppFn == b.getAppFn && a.getAppNumArgs == b.getAppNumArgs then
+    match (a.getAppArgs.zip b.getAppArgs).findIdx? fun (x, y) => x != y with
+    | some i => s!"{i} " ++ firstDiff a.getAppArgs[i]! b.getAppArgs[i]!
+    | none => "nowhere"
+  else s!"{head a} with {a.getAppNumArgs} against {head b} with {b.getAppNumArgs}"
+
 /-- A call of a small routine without loops and memory accesses (`leafRoutine`), whose paths differ at the return only in the result, in r1 to
 r3 and r12 and in the flags. If the result is on every path the same value, or on every path the count of leading zeros of the argument, the
 rest of the function is proved once, for that result and for any value of those registers and flags, as a theorem of its own, and each path
@@ -886,7 +865,7 @@ partial def runAll (finish : MVarId → X Unit) (g : MVarId) : X Unit := do
         if let some a := wordLit? w.pc then
           let head ← isHead a
           if head || (← testsBack a) then
-            let mut g ← nameState g false
+            let mut g ← nameState g .all
             if head then
               let n := (← get).arrivals.getD a 0
               if n > unrollLimit then throwError "step limit: no end of the rounds in sight"
@@ -895,6 +874,10 @@ partial def runAll (finish : MVarId → X Unit) (g : MVarId) : X Unit := do
               g := g'
             modify fun s => { s with named := true }
             return ← runAll finish g
+          let g' ← nameState g .inputs
+          if g' != g then
+            modify fun s => { s with named := true }
+            return ← runAll finish g'
     -- loops with an unknown number of iterations
     else if (← get).summ then
       let a? := wordLit? w.pc
@@ -2013,7 +1996,7 @@ def cmRun (rounds : Bool := false) : TacticM Unit := do
     let t0 ← IO.monoMsNow
     let finish (g : MVarId) : X Unit := do
      if (← get).rounds then
-       let g ← nameState g true
+       let g ← nameState g .atEnd
        let (gs, _) ← Elab.runTactic g (← `(tactic| cm_strict (cm_post_rounds <;> cm_solve)))
        unless gs.isEmpty do throwError "open goals"
        return
@@ -2038,7 +2021,7 @@ def cmRun (rounds : Bool := false) : TacticM Unit := do
           cmLog fun _ => return s!"path end, table route {!first}: {((← ex'.toMessageData.toString).replace "\n" " ").take 400}"
           throw ex
     if rounds then
-      discard <| ((runAll finish g).run (← unsafe mkCx imgE)).run { rounds := true, inThread := (← IO.getEnv "CMONE").isSome }
+      discard <| ((runAll finish g).run (← unsafe mkCx imgE)).run { rounds := true }
       replaceMainGoal []
       return
     let found : IO.Ref (Option Proved) ← IO.mkRef none
