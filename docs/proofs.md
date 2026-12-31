@@ -71,7 +71,7 @@ python3 examples/functions/run.py                    # all example functions, al
     only a guess: the claims are proved with the lemmas of `Loop.lean`, and the kernel checks them. Summaries are the last resort: a function is first
     run without them, and once more with them, inside the same time limit, if that fails and the code has a loop of a suitable size, or if a path comes back to a loop whose
     exit was open, the loop has a summary, and no bound of 64 iterations follows from the facts. The second run also summarises loops with a
-    literal count above 32. The search is limited: 4 trial runs for a branch in the first run, at most 6 attempts to classify the registers, and for one trial
+    literal count of 32 or more. The search is limited: 4 trial runs for a branch in the first run, at most 6 attempts to classify the registers, a loop is asked again at most 4 times on a path if a trial waits for a case split, and for one trial
     four times as many steps as the loop has instructions. The last message of a proof says how many summaries it used.
 
 Nothing in the rules or tactics names a function. If a step has no rule or a goal stays open, there is no theorem, and

@@ -516,7 +516,17 @@ def omegaProve (p : Expr) : Y (Option Expr) := do
   modifyThe ES fun s => { s with omegas := s.omegas + 1 }
   -- only facts that are linked to the goal through common variables
   let mut known : FVarIdSet := (collectFVars {} (← instantiateMVars p)).fvarSet
-  let mut left := (← firstFacts) ++ (← natFacts)
+  let mut speaks := false
+  for d in ← getLCtx do
+    if d.isImplementationDetail then continue
+    let b ← match (← getThe ES).firsts[d.fvarId]? with
+      | some b => pure b
+      | none =>
+        let b := (d.type.find? fun e => e.isAppOfArity ``List.idxOf 4 || (idxOf?.member? e).isSome).isSome
+        modifyThe ES fun s => { s with firsts := s.firsts.insert d.fvarId b }
+        pure b
+    if b then speaks := true; break
+  let mut left := (← if speaks then firstFacts else pure []) ++ (← natFacts)
   let mut fs : List Expr := []
   if known.isEmpty then fs := left.map (·.1) else
     let mut more := true

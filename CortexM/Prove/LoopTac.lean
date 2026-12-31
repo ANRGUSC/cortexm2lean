@@ -215,7 +215,7 @@ def boundsFrom (P i : Expr) : MetaM (Option (Array Expr)) := do
     return some (#[prev, leE (wordNat x) (wordNat y)] ++ if y.containsFVar i.fvarId! then #[] else #[leE (wordNat i) (wordNat y)])
   | _ => return none
 
-/-- A literal bound on the index above 32: from there on a summary is cheaper than the iterations. -/
+/-- A literal bound on the index of at least 32. Only the run with summaries asks: from there on a summary is cheaper than the iterations. -/
 def longCount (b : Expr) : Bool :=
   (b.find? fun e => e.isAppOfArity ``LE.le 4 && (offNat? e.appArg!).any (fun n => decide (32 ≤ n))).isSome
 where
@@ -316,7 +316,7 @@ def planLoop (w : WPv) (h last len : Nat) : X (Option Plan) := do
       if round ≥ 4 then throwError "registers"
       p := { p with steps := ← steps.get, funs := if (← steps.get) == p.steps then fs else #[] }
     -- a loop whose number of iterations is a literal is unrolled
-    if decided && (← cands.get).all (!·.hasFVar) && !(← cands.get).any longCount then return none
+    if decided && (← cands.get).all (!·.hasFVar) && !(st.summ && (← cands.get).any longCount) then return none
     probing false
     let mut invs := #[]
     for b in ← cands.get do
@@ -413,7 +413,9 @@ def startLoop (g : MVarId) (w : WPv) (h : Nat) : X (Option MVarId) := g.withCont
   cmLog fun _ => return s!"plan {h} {last} {t1 - t0} ms"
   let some p := p? | do
     -- after a failure that is none, the loop is asked again at its next iteration or after the split
-    if (← get).hopeless.contains h || !(← get).retry then modify fun s => { s with unroll := (h, last) :: s.unroll }
+    let n := (← get).retries.getD h 0
+    if (← get).retry then modify fun s => { s with retries := s.retries.insert h (n + 1) }
+    if (← get).hopeless.contains h || !(← get).retry || n ≥ 4 then modify fun s => { s with unroll := (h, last) :: s.unroll }
     modify fun s => { s with retry := false }
     return none
   let cs := listElems w.C

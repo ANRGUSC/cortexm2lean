@@ -436,7 +436,7 @@ def isolated (g : MVarId) (act : MVarId → X Unit) : X Unit := do
   -- the kernel checks the theorem in one of these tasks, which also holds its error if there is one
   modifyThe Core.State fun s => { s with snapshotTasks := tasks }
   -- what this path has learnt about loops is not for the next one, or the result would depend on which paths run in the other thread
-  modify fun s => { s with nat := nat, unroll := st.unroll, opens := st.opens, due := st.due, hopeless := st.hopeless, retry := st.retry, atHead := st.atHead }
+  modify fun s => { s with nat := nat, unroll := st.unroll, opens := st.opens, due := st.due, hopeless := st.hopeless, retry := st.retry, retries := st.retries, atHead := st.atHead }
   g.assign h
 
 /-- Add the constant `n` of other environments, and all that it needs. The kernel checks each of them here. -/
@@ -1087,17 +1087,6 @@ partial def solveValue (g : MVarId) (depth : Nat := 0) : X Unit := do
       | _ =>
         for g in gs do solveValue g (depth + 1)
         return
-    -- a truth value inside that the facts decide
-    if depth < 9 then
-      if let some t := ty.find? fun t => t.isAppOfArity ``Decidable.decide 2 && !t.hasLooseBVars && !t.appFn!.appArg!.hasExprMVar then
-        match (← (decideP t.appFn!.appArg!).run #[]).1 with
-        | .open_ => pure ()
-        | .yes h | .no h =>
-          let ts ← ({} : SimpTheorems).add (.stx `h .missing) #[] h
-          let cx ← read
-          let (g?, _) ← simpTarget g (cx.sctx.setSimpTheorems (cx.sctx.simpTheorems.push ts)) cx.procs
-          let some g' := g? | return
-          if (← instantiateMVars (← g'.getType)) != ty then return ← solveValue g' (depth + 1)
     -- enumeration
     let mut xs ← smallVars ty
     if xs.isEmpty then
@@ -1126,6 +1115,17 @@ partial def solveValue (g : MVarId) (depth : Nat := 0) : X Unit := do
           return true
         catch _ => saved.restore; return false : MetaM Bool)
       if ok then return
+    -- a truth value inside that the facts decide
+    if depth < 9 then
+      if let some t := ty.find? fun t => t.isAppOfArity ``Decidable.decide 2 && !t.hasLooseBVars && !t.appFn!.appArg!.hasExprMVar then
+        match (← (decideP t.appFn!.appArg!).run #[]).1 with
+        | .open_ => pure ()
+        | .yes h | .no h =>
+          let ts ← ({} : SimpTheorems).add (.stx `h .missing) #[] h
+          let cx ← read
+          let (g?, _) ← simpTarget g (cx.sctx.setSimpTheorems (cx.sctx.simpTheorems.push ts)) cx.procs
+          let some g' := g? | return
+          if (← instantiateMVars (← g'.getType)) != ty then return ← solveValue g' (depth + 1)
     -- a condition inside
     if depth < 9 then
       if let some c := findIte ty then
