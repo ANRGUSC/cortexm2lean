@@ -8,6 +8,7 @@ D = pathlib.Path(__file__).resolve().parent
 ROOT = D.parents[1]
 TARGET = {'armv6m': 'thumbv6m-none-eabi', 'armv7m': 'thumbv7m-none-eabi'}
 RUST = {'hex_value', 'saturating_sub', 'round_up8', 'swap_ends'}
+ONLY = {'flag_swap': ['armv7m']}  # exclusive accesses, which ARMv6-M does not have
 
 
 def build(name, profile, tmp):
@@ -34,7 +35,7 @@ def main():
     bad = 0
     with tempfile.TemporaryDirectory() as t:
         t = pathlib.Path(t)
-        jobs = [(n, p, t) for n in names for p in TARGET]
+        jobs = [(n, p, t) for n in names for p in ONLY.get(n, TARGET)]
         if '--build' in sys.argv:
             (D / 'elf').mkdir(exist_ok=True)
             for j in jobs:

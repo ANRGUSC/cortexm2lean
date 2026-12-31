@@ -329,7 +329,7 @@ theorem call_of {c : Contract} (h32 : g.stack < 2 ^ 32)
       simp only [Mm.get, Seg.at, this, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hj, Option.getD_some]
   have h0 : St s s.r img.entry s.f 0 s.mem = s := by
     simp only [St, ← he.pc]; rw [← he.it]
-  obtain ⟨n, r', f', m', C', hrun, hRep', hQ⟩ := hW s.mem hRep
+  obtain ⟨n, r', f', m', C', x', hrun, hRep', hQ⟩ := hW s.mem hRep
   simp only at hrun
   rw [h0] at hrun
   have hlen := hRep'.len; rw [segs_length ha] at hlen
@@ -348,7 +348,7 @@ theorem call_of {c : Contract} (h32 : g.stack < 2 ^ 32)
     rcases reg_cases k with h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h <;> subst h <;> first | assumption | (exfalso; revert hk; decide)
   · exact ⟨rfl, rfl, rfl⟩
   · exact hQ.extended
-  · have e : outcome g ⟨vs, bss⟩ ⟨as, b + BitVec.ofNat 32 g.stack, ret⟩ (St s r' ret f' 0 m') =
+  · have e : outcome g ⟨vs, bss⟩ ⟨as, b + BitVec.ofNat 32 g.stack, ret⟩ (St { s with excl := x' } r' ret f' 0 m') =
         ⟨resR g.result r', List.zipWith (fun (m : Mm) bs => (List.range bs.length).map m.get) (C'.drop (img.data.length + 1)) bss⟩ := by
       simp only [outcome]
       congr 1
@@ -360,7 +360,7 @@ theorem call_of {c : Contract} (h32 : g.stack < 2 ^ 32)
         intro j hj
         simp only [List.length_zipWith] at h1
         exact hreg i (by omega) j (by simpa using hj)
-    rw [e]; exact hQ.post
+    exact (congrArg (c.post ⟨vs, bss⟩) e).trans hQ.post
   · intro a ha'
     have hmc : ∀ x ∈ img.data.map Chunk.range ++ (b.toNat, g.stack + g.argBytes) :: writable g.params (List.zipWith (fun (a : Word) (bs : List Byte) => (a.toNat, bs.length)) as bss), ¬ Range.has x a.toNat := by
       have : mayChange img g ⟨vs, bss⟩ ⟨as, b + BitVec.ofNat 32 g.stack, ret⟩ = img.data.map Chunk.range ++ (b.toNat, g.stack + g.argBytes) :: writable g.params (List.zipWith (fun (a : Word) (bs : List Byte) => (a.toNat, bs.length)) as bss) := by

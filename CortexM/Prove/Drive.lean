@@ -103,6 +103,65 @@ simproc_decl modFits ((_ % _ : Nat)) := fun e => do
   let lt ← mkAppM ``Nat.lt_of_le_of_lt #[h, ← mkExpectedTypeHint (← mkDecideProof (← mkAppM ``LT.lt #[mkNatLit n, mkNatLit c])) (← mkAppM ``LT.lt #[mkNatLit n, b])]
   return .visit { expr := a, proof? := some (← mkAppM ``Nat.mod_eq_of_lt #[lt]) }
 
+/-! Exclusive ors of words that were widened, or of a value in two words: the same exclusive or in the smallest width, with sorted
+operands, so that both sides of a goal name it alike. -/
+theorem xor_narrow {w m : Nat} {t : BitVec w} {n : BitVec m} (h : t = n.setWidth w) (hm : m ≤ w) : t.toNat = n.toNat := by
+  rw [h, BitVec.toNat_setWidth_of_le hm]
+theorem xor_low {w m j : Nat} {t : BitVec w} {n : BitVec m} (h : t.setWidth j = n.setWidth j) (hm : m ≤ j) : t.toNat % 2 ^ j = n.toNat := by
+  rw [← BitVec.toNat_setWidth, h, BitVec.toNat_setWidth_of_le hm]
+partial def xorLeaves (e : Expr) : Array Expr := match e.getAppFnArgs with
+  | (``HXor.hXor, #[_, _, _, _, a, b]) => xorLeaves a ++ xorLeaves b
+  | _ => #[e]
+/-- The part of an operand that its low `j` bits (all bits without `j`) come from, and the width of that part. A widened word is the
+word; of two joined words the low one is enough if it has `j` bits. -/
+partial def xorPart (l : Expr) (w : Nat) (j? : Option Nat) : Expr × Nat :=
+  match l.getAppFnArgs with
+  | (``BitVec.setWidth, #[n, _, x]) => match n.nat? with
+    | some n => if n < w then xorPart x n j? else (l, w)
+    | none => (l, w)
+  | (``HAppend.hAppend, #[_, tb, _, _, _, x]) => match j?, tyWidth? tb with
+    | some j, some m => if j ≤ m then xorPart x m j? else (l, w)
+    | _, _ => (l, w)
+  | _ => (l, w)
+/-- An exclusive or with sorted operands in the smallest width that holds them, the lowest `j` bits of it if given. -/
+def xorSorted (t : Expr) (w : Nat) (j? : Option Nat) : MetaM (Option (Nat × Expr)) := do
+  let ls := xorLeaves t
+  if ls.size < 2 || ls.size > 8 then return none
+  -- words of one width need no change, and other rules know them as they are
+  if ls.any fun l => (wordLit? l).isSome then return none
+  let xs := ls.map fun l => xorPart l w j?
+  unless (xs.zip ls).any fun ((x, _), l) => x != l do return none
+  let mut m := xs.foldl (fun m (_, n) => max m n) 1
+  if let some j := j? then m := min m j
+  let ys := xs.map fun (x, n) => if n == m then x else match x.getAppFnArgs with
+    | (``BitVec.setWidth, #[n0, _, y]) => if n0.nat? == some m && m ≤ n then y else bvSet m n x
+    | _ => bvSet m n x
+  let ys := ys.qsort Expr.lt
+  let mut r := ys[0]!
+  for y in ys.extract 1 ys.size do r ← mkAppM ``HXor.hXor #[r, y]
+  return some (m, r)
+simproc_decl xorNat (BitVec.toNat _) := fun e => do
+  let_expr BitVec.toNat _ t := e | return .continue
+  unless t.isAppOfArity ``HXor.hXor 6 do return .continue
+  let some w ← widthOf? t | return .continue
+  let some (m, n) ← xorSorted t w none | return .continue
+  if n == t || m > w then return .continue
+  let some h ← wireEq? t (bvSet w m n) | return .continue
+  let new := mkApp2 (mkConst ``BitVec.toNat) (mkNatLit m) n
+  return .visit { expr := new, proof? := some (mkExpectedPropHint (← mkAppM ``xor_narrow #[h, ← leDec m w]) (← mkEq e new)) }
+simproc_decl xorMod ((_ % _ : Nat)) := fun e => do
+  let_expr HMod.hMod _ _ _ _ a b := e | return .continue
+  let_expr BitVec.toNat _ t := a | return .continue
+  unless t.isAppOfArity ``HXor.hXor 6 do return .continue
+  let some w ← widthOf? t | return .continue
+  let some c := b.nat? | return .continue
+  let j := c.log2
+  unless c == 2 ^ j && 8 ≤ j && j < w do return .continue
+  let some (m, n) ← xorSorted t w (some j) | return .continue
+  let some h ← wireEq? (bvSet j w t) (bvSet j m n) | return .continue
+  let new := mkApp2 (mkConst ``BitVec.toNat) (mkNatLit m) n
+  return .visit { expr := new, proof? := some (mkExpectedPropHint (← mkAppM ``xor_low #[h, ← leDec m j]) (← mkEq e new)) }
+
 def natSimp : MetaM (Simp.Context × Simp.SimprocsArray) := do
   let some ext ← getSimpExtension? `bitvec_to_nat | throwError "bitvec_to_nat"
   let mut t ← ext.getTheorems
@@ -123,6 +182,8 @@ def natSimp : MetaM (Simp.Context × Simp.SimprocsArray) := do
   let own ← own.add ``modFits true
   let own ← own.add ``litFirst true
   let own ← own.add ``litFirstNat true
+  let own ← own.add ``xorNat false
+  let own ← own.add ``xorMod false
   return (ctx, #[own, ← Simp.getSimprocs])
 
 initialize registerTraceClass `cm.omega
@@ -789,10 +850,6 @@ inductive Cmp where
   | lo (t : Expr) (n : Nat) (h : Expr)
   | hi (t : Expr) (n : Nat) (h : Expr)
 
-def widthOf? (e : Expr) : MetaM (Option Nat) := do
-  let ty ← whnfR (← inferType e)
-  if ty.isAppOfArity ``BitVec 1 then return ty.appArg!.nat? <|> ty.appArg!.rawNatLit? else return none
-
 /-- Read a condition or its negation, with a proof `h` of it if there is one. -/
 def readCmp (P : Expr) (h : Expr) : MetaM (Option Cmp) := do
   let num (e : Expr) : Option Nat := e.nat? <|> e.rawNatLit? <|> wordLit? e
@@ -1153,7 +1210,8 @@ def evS (w : WPv) (raw : Expr) : Y (Expr × Expr) := do
 
 def lenE (n : Nat) : Expr := wordLit n
 
-def findOk (E : Expr) : MetaM Expr := do
+partial def findOk (E : Expr) : MetaM Expr := do
+  if E.isAppOfArity ``Env.mon 2 then return ← mkAppM ``Env.Ok.mon #[← findOk E.appFn!.appArg!, E.appArg!]
   for d in ← getLCtx do
     if d.isImplementationDetail then continue
     match d.type.getAppFnArgs with
@@ -1299,13 +1357,15 @@ def alignProof (s : SegAt) (sz : Size) : Y Expr := do
   let h ← modProof s sz.bytes
   mkExpectedTypeHint (mkApp3 (mkConst ``Or.inr) e1 e23 (mkApp3 (mkConst ``Or.inr) e2 e3 h)) ty
 
-def isStop (e E : Expr) : Bool := e == mkApp (mkConst ``Env.stop) E
+/-- The environment without the state of the exclusive monitor. -/
+partial def bareEnv (E : Expr) : Expr := if E.isAppOfArity ``Env.mon 2 then bareEnv E.appFn!.appArg! else E
+def isStop (e E : Expr) : Bool := e == mkApp (mkConst ``Env.stop) (bareEnv E)
 
 /-- Target of an indirect jump: value, proof of the T bit, target, proof. -/
 def jump (hE : Expr) (w : WPv) (raw : Expr) : Y (Expr × Expr × Expr × Expr × Expr) := do
   let (v, he) ← evS w raw
-  if v == wAdd (mkApp (mkConst ``Env.stop) w.E) (wordLit 1) then
-    let stop := mkApp (mkConst ``Env.stop) w.E
+  if v == wAdd (mkApp (mkConst ``Env.stop) (bareEnv w.E)) (wordLit 1) then
+    let stop := mkApp (mkConst ``Env.stop) (bareEnv w.E)
     return (v, he, ← mkAppM ``stop_odd #[hE], stop, ← mkAppM ``stop_even #[hE])
   if let some p := findIte v then want (.cond p) m!"jump to {v}"
   let some n := wordLit? v | want (.vars (← smallVars v)) m!"indirect jump to {v}"
@@ -1402,19 +1462,7 @@ def exProof (hE : Expr) (w : WPv) (i : Instr) (len : Nat) : Y Expr := do
         return ← rule ``EX.ldrPc w (nm ++ args ++ [(`ha, ← modProof s 4), (`v, v), (`he, he), (`hv, hv), (`t, t), (`ht, ht)])
       let hrt ← decideK (← mkAppM ``Ne #[toExpr rt, toExpr (15 : Reg)])
       let ha ← alignProof s sz
-      let (v, hv) ← match s.offN with
-        | some o =>
-          let (v, h) ← absEq (m := X) (valuesOf w.r w.f w.C) (mkApp3 (mkConst ``Mm.load) (toExpr sz) s.off s.c) fun sub _ => do
-            let some v ← loadAt (toExpr sz) o (sub s.c) | do
-              -- a store at an offset that is not known
-              let mut c := s.c
-              while c.isAppOfArity ``Mm.wr 4 do
-                if (natLit? c.getAppArgs[0]!).isNone then want (.vars (← smallVars c.getAppArgs[0]!)) m!"load over a store at {c.getAppArgs[0]!}"
-                c := c.appArg!
-              throwError "load"
-            return (v, ← mkEqRefl v)
-          pure (v, h)
-        | none => symLoad s.c (toExpr sz) s.off
+      let (v, hv) ← loadVal s sz
       rule ``EX.ldrV w (nm ++ args ++ [(`ha, ha), (`hrt, hrt), (`v, v), (`hv, hv)])
   | .str sz rt a =>
     let nm := [ln, ok, (`sz, toExpr sz), (`rt, toExpr rt), (`a, toExpr a)]
@@ -1466,8 +1514,45 @@ def exProof (hE : Expr) (w : WPv) (i : Instr) (len : Nat) : Y Expr := do
       (`ha, ← ty (← mkEq (← mkAppM ``Nat.beq #[← mkAppM ``HMod.hMod #[← mkAppM ``BitVec.toNat #[rexpr], bytesE], mkNatLit 0]) (mkConst ``true)) boolRfl),
       (`hv, ← ty (← mkEq (mkApp3 (mkConst ``Mem.read) (mkApp (mkConst ``Image.rom) (← read).imgE) szE rexpr) (wordLit v)) (← mkEqRefl (wordLit v))),
       (`ht, ← ty (← mkEq (wAdd (wAdd w.pc (wordLit 4)) (← mkAppM ``HShiftLeft.hShiftLeft #[wordLit v, mkNatLit 1])) t) (← mkEqRefl t))]
+  | .ldrex sz rt rn d =>
+    let s ← exclAt rn d
+    let (v, hv) ← loadVal s sz
+    rule ``EXmon.ldrex w ([ln, ok, (`sz, toExpr sz), (`rt, toExpr rt), (`rn, toExpr rn), (`d, toExpr d)] ++ (← memArgs w s sz.bytes)
+      ++ [(`ha, ← modProof s sz.bytes), (`v, v), (`hv, hv)])
+  | .strex sz rd rt rn d =>
+    let s ← exclAt rn d
+    let nm := [ln, ok, (`sz, toExpr sz), (`rd, toExpr rd), (`rt, toExpr rt), (`rn, toExpr rn), (`d, toExpr d), (`ha, ← modProof s sz.bytes)]
+    unless w.E.isAppOfArity ``Env.mon 2 do throwError "STREX with an unknown state of the exclusive monitor"
+    let x := w.E.appArg!
+    let excl ← mkAppM ``State.excl #[← mkAppM ``Env.σ #[w.E]]
+    if x.isAppOfArity ``Option.none 1 then
+      let args := (← memArgs w s sz.bytes).filter fun (n, _) => n != `c && n != `hC
+      return ← rule ``EX.strexNone w (nm ++ args ++ [(`hx, ← mkExpectedTypeHint (← mkEqRefl x) (← mkEq excl x))])
+    let open_ ← mkAppM ``Option.some #[← mkAppM ``Prod.mk #[mkApp2 (mkConst ``Seg.at) s.g s.off, toExpr sz]]
+    unless ← isDefEq x open_ do throwError "STREX to another address or size than the open LDREX"
+    rule ``EXmon.strex w (nm ++ (← memArgs w s sz.bytes) ++ [(`hx, ← mkExpectedTypeHint (← mkEqRefl open_) (← mkEq excl open_))])
+  | .clrex => rule ``EXmon.clrex w [ln]
   | _ => throwError "no rule for {repr i}"
 where
+  /-- Place of an exclusive access. -/
+  exclAt (rn : Reg) (d : Word) : Y SegAt := do
+    let (x, _) ← resolve w (wAdd (mkApp w.r (toExpr rn)) (toExpr d))
+    let .inr s := x | throwError "exclusive access outside the segments"
+    return s
+  /-- Value of a load in a segment, with the proof. -/
+  loadVal (s : SegAt) (sz : Size) : Y (Expr × Expr) := do
+    match s.offN with
+    | some o =>
+      absEq (m := X) (valuesOf w.r w.f w.C) (mkApp3 (mkConst ``Mm.load) (toExpr sz) s.off s.c) fun sub _ => do
+        let some v ← loadAt (toExpr sz) o (sub s.c) | do
+          -- a store at an offset that is not known
+          let mut c := s.c
+          while c.isAppOfArity ``Mm.wr 4 do
+            if (natLit? c.getAppArgs[0]!).isNone then want (.vars (← smallVars c.getAppArgs[0]!)) m!"load over a store at {c.getAppArgs[0]!}"
+            c := c.appArg!
+          throwError "load"
+        return (v, ← mkEqRefl v)
+    | none => symLoad s.c (toExpr sz) s.off
   cond (nT nF nS : Name) (nm : List (Name × Expr)) (P h : Expr) : Y Expr := do
     match ← decideP P with
     | .yes hp => rule nT w (nm ++ [(`hc, ← mkOfEqTrue (← mkEqTrans h hp))])
@@ -1543,10 +1628,12 @@ def stepWP (g : MVarId) (w : WPv) : X (Option (Array MVarId)) := g.withContext d
   let some itv ← getBitVecValue? w.it | throwError "ITSTATE"
   let itN := itv.2.toNat
   let act : Y Expr := do
+    let mon := s.i matches .ldrex .. | .clrex || (s.i matches .strex .. && !(w.E.isAppOfArity ``Env.mon 2 && w.E.appArg!.isAppOfArity ``Option.none 1))
     if itN == 0 then
       let h ← exProof hE w s.i s.len
-      return ← mkNamed ``WP.ex [(`E, w.E), (`img, (← read).imgE), (`G, w.G), (`r, w.r), (`pc, w.pc), (`f, w.f), (`C, w.C), (`Q, w.Q), (`len, lenE s.len),
+      return ← mkNamed (if mon then ``WP.exMon else ``WP.ex) [(`E, w.E), (`img, (← read).imgE), (`G, w.G), (`r, w.r), (`pc, w.pc), (`f, w.f), (`C, w.C), (`Q, w.Q), (`len, lenE s.len),
         (`hE, hE), (`i, toExpr s.i), (`hi, s.pf), (`h, h)]
+    if s.i matches .ldrex .. | .strex .. | .clrex then throwError "exclusive access in an IT block"
     let itb : BitVec 8 := BitVec.ofNat 8 itN
     let c := condOf (itb >>> 4).toNat
     let it' := toExpr (itAdvance itb)

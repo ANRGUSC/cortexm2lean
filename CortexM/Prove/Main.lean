@@ -292,6 +292,12 @@ def refuteFacts (full : Bool := true) : Y (Option Expr) := do
     unless ← isProp t do continue
     if t.isAppOf ``Env.Ok || t.isForall && !t.isArrow then continue
     if t.isConstOf ``False then return some d.toExpr
+    -- an equation of literals inside may settle the fact around it: a false one ends the path
+    if (t.find? fun e => e.isAppOfArity ``Eq 3 && (wordLit? e.appArg!).isSome && (wordLit? e.appFn!.appArg!).isSome).isSome then
+      let cx ← readThe Cx
+      let r := (← simp t cx.sctx cx.procs).1
+      if r.expr.isConstOf ``False then
+        return some (← match r.proof? with | some p => mkEqMP p d.toExpr | none => pure (mkExpectedPropHint d.toExpr r.expr))
     facts := facts.insert t d.toExpr
     hyps := hyps.push d.toExpr
   for (t, h) in facts do
@@ -913,6 +919,10 @@ partial def solveValue (g : MVarId) (depth : Nat := 0) : X Unit := do
             return
       for g in gs do solveValue g (depth + 1)
       return
+    -- two words with the same bits, each bit an exclusive or of input bits
+    if let some (_, a, b) := ty.eq? then
+      if (← widthOf? a).isSome then
+        if let some h ← wireEq? a b then g.assign h; return
     if ← truth g then return
     if ← wordStep g then return
     let p ← (match ty.eq? with
