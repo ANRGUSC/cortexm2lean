@@ -314,7 +314,9 @@ def planLoop (w : WPv) (h last len : Nat) : X (Option Plan) := do
     probing false
     let mut invs := #[]
     for b in ← cands.get do
-      let ((some _), _) ← (omegaProve (mkApp b (wordLit 0)).headBeta).run #[] | continue
+      let ((some _), _) ← (omegaProve (mkApp b (wordLit 0)).headBeta).run #[] |
+        cmLog fun _ => return s!"loop {h}: not true at the start: {← ppExpr b}"
+        continue
       invs := invs.push b
     -- 3. invariants and values
     for _ in [0:invs.size + 1] do
@@ -345,6 +347,7 @@ def planLoop (w : WPv) (h last len : Nat) : X (Option Plan) := do
       if b.isEmpty then
         let some vs ← vals.get | throwError "no way back"
         return some { p1 with vals := vs }
+      cmLog fun _ => return s!"loop {h}: not kept: {← b.mapM fun e => return toString (← ppExpr e)}"
       invs := invs.filter (!b.contains ·)
     throwError "invariants"
   let r ← tryCatchRuntimeEx (do let r ← act; return Except.ok r) fun ex => return .error (← ex.toMessageData.toString)
