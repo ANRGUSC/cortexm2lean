@@ -1017,14 +1017,15 @@ partial def listCount (e : Expr) (max : Nat) : Nat := Id.run do
     | _ => pure ()
   return n
 
-/-- Whether a contract is written with a list of 256 elements or more. Unfolding it into one term is what `cm_post` would do first. -/
+/-- Whether a contract is written with lists of 256 elements or more together. Unfolding it into one term is what `cm_post` would do first. -/
 def longContract (cE : Expr) : MetaM Bool := do
   let some c := cE.constName? | return false
   let v ← getConstInfoDefn c
   let some post := v.value.getAppArgs[1]?.bind (·.constName?) | return false
-  (← ownDefs post).anyM fun n => do
-    let some v := (← getConstInfo n).value? | return false
-    return listCount v 256 ≥ 256
+  let cells ← (← ownDefs post).foldlM (init := 0) fun k n => do
+    let some v := (← getConstInfo n).value? | return k
+    return k + listCount v 256
+  return cells ≥ 256
 
 /-- A goal closed without unfolding what the contract computes into one term: that term holds a comparison for every literal of the
 contract, and with several hundred of them the kernel could not check a proof about it within the memory limit. In turn:

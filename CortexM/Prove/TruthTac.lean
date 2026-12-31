@@ -913,6 +913,17 @@ def wordFact (h : Expr) : MetaM (Option (Expr × Option Nat × Option Nat × Exp
       | some cn => return some (y, none, some (lo * 2 ^ cn), ← mkAppM (if isLe then ``shr_ge else ``shr_gt) #[h])
       | none => return some (y, none, some lo, h)
     | _, _, _, _ => return none
+  | (``Not, #[q]) =>
+    -- `x >>> c` is not 0
+    let some (_, l, r) := q.eq? | return none
+    let (l, r, h) ← if r.isAppOfArity ``HShiftRight.hShiftRight 6 && !l.hasFVar then pure (r, l, ← mkAppM ``Ne.symm #[h]) else pure (l, r, h)
+    let (``HShiftRight.hShiftRight, #[α, cTy, _, _, y, c]) := l.getAppFnArgs | return none
+    unless cTy.isConstOf ``Nat && (← isBV? α).isSome && !r.hasFVar do return none
+    let some cn := lit c | return none
+    let some 0 ← closedNat? (← mkAppM ``BitVec.toNat #[r]) | return none
+    let stmt ← mkAppM ``LE.le #[mkNatLit 1, ← mkAppM ``HDiv.hDiv #[← mkAppM ``BitVec.toNat #[y], ← mkAppM ``HPow.hPow #[mkNatLit 2, mkNatLit cn]]]
+    let h0 := mkExpectedPropHint h (mkNot (← mkEq l (wordLit 0)))
+    return some (y, none, some (2 ^ cn), mkExpectedPropHint (← mkAppM ``shr_ne_zero #[h0]) stmt)
   | _ => return none
 
 /-- Truth tables for values that are read from a table of the image at an index of many bits (`TV.blk`).
