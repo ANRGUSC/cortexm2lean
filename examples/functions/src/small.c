@@ -122,8 +122,8 @@ uint32_t organ_puffs(uint32_t pull) {
 }
 /* Reach of a crane by its number: one small signed field of its record picks an entry of a second table, and the fields beside it are large. */
 uint32_t crane_reach(uint32_t number) { return number < 600 ? jib_reach[cranes[number].jib] : 0; }
-/* Whether a minute of the day is a call at one of three small stations. The contract lists the calls of each station. */
-uint32_t train_calls(uint32_t minute) { return minute < 1200 && minute % 4 == 1; }
+/* Mark of the tide at a minute. The contract gives where the mark changes in three lists, each short, more than 256 changes together. */
+uint32_t tide_mark(uint32_t minute) { return minute < 8192 ? tide_mark_tab[minute] : 0; }
 uint32_t frost_level(int32_t tenths) { return tenths < -150 ? 3 : tenths < -50 ? 2 : tenths < 0 ? 1 : 0; }
 /* Leading zeros of a word by halving, as a routine of its own: one path for each count. */
 __attribute__((noinline)) static uint32_t lz(uint32_t x) {
