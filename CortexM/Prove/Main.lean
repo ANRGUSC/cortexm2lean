@@ -272,13 +272,17 @@ where
       (`r', r'), (`f', f'), (`C', C'), (`hr, hr), (`hf, hf), (`hC, hC), (`h, m)])
     return some m.mvarId!
 
-/-- Facts without variables say nothing. -/
-def dropClosed (g : MVarId) : MetaM MVarId := g.withContext do
+/-- Facts without variables: a true one says nothing and goes, a false one ends the path (`none`). -/
+def dropClosed (g : MVarId) : MetaM (Option MVarId) := g.withContext do
   let mut g := g
   for d in (← getLCtx).decls.toList.reduceOption.reverse do
     if d.isImplementationDetail then continue
     let t ← instantiateMVars d.type
     if !t.hasFVar && !t.hasMVar && (← isProp t) then
+      if t != mkConst ``True then
+        if let some h ← observing? (if t.isConstOf ``False then return mkConst ``not_false else decideChecked (mkNot t)) then
+          g.withContext do g.assign (← mkFalseElim (← g.getType) (mkApp h d.toExpr))
+          return none
       if let some g' ← observing? (g.clear d.fvarId) then g := g'
   return g
 
@@ -351,7 +355,8 @@ def splitFor (g : MVarId) (wt : Want) : X (Option (Array MVarId)) := g.withConte
               continue
             | _ => pure ()
             let (s1, s2) ← g.byCases p `h
-            if let some a ← absorb s1.mvarId s1.fvarId then out := out.push (← dropClosed a)
+            if let some a ← absorb s1.mvarId s1.fvarId then
+              if let some a ← dropClosed a then out := out.push a
             g := s2.mvarId
           -- the rest is impossible
           g.withContext do
@@ -1328,6 +1333,10 @@ elab "cm_step" : tactic => do
     IO.eprintln s!"{← ppExpr w.pc} {t1 - t0} ms"
     replaceMainGoal ((r.getD #[]).toList ++ (← getGoals).drop 1)
 
+/-- Run a tactic so that its error is thrown. Otherwise it is logged and the goal is admitted, and a path in a thread of its own
+loses the message. -/
+elab "cm_strict " t:tactic : tactic => Tactic.withoutRecover (evalTactic t)
+
 elab "cm_run" : tactic => do
   let g ← getMainGoal
   let some w := wp? (noMData (← instantiateMVars (← g.getType))) | throwError "not a WP goal"
@@ -1343,7 +1352,7 @@ elab "cm_run" : tactic => do
        if xs.isEmpty then return #[g]
        return (← splitFor g (.vars xs)).getD #[g] : X (Array MVarId))
      for g in gs do
-      let (gs, _) ← Elab.runTactic g (← `(tactic| first | (cm_post <;> cm_solve)))  -- `first`: an error is an error, not a `sorry`
+      let (gs, _) ← Elab.runTactic g (← `(tactic| cm_strict (cm_post <;> cm_solve)))
       unless gs.isEmpty do throwError "open goals"
     let (_, st) ← ((runAll finish g).run cx).run {}
     let t1 ← IO.monoMsNow
