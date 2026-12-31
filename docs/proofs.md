@@ -51,7 +51,12 @@ python3 examples/functions/run.py                    # all 14 example functions,
    meet in this form. Exclusive ors of widened or joined words are also named alike on both sides for linear arithmetic: in the
    smallest width, operands sorted.
 8. `Refute.lean`: `refute_contract` looks for an input at the edges of the parameter types on which the code violates the
-   contract and proves `¬ MeetsContract ..` by running it in the kernel. `refute_contract_with` takes a given input.
+   contract and proves `¬ MeetsContract ..` by running it in the kernel, up to 2000 steps in one piece.
+9. `Chunks.lean`: `refute_contract_with` takes a given input, and its run may be long (up to 100000 steps). Every 250 steps the state is
+   written out as numbers: the registers, PC, flags, Q, ITSTATE, and the bytes stored so far, one entry per address. Each piece is a lemma
+   of its own that the kernel evaluates from one written-out state to the next, so neither its memory nor its time depends on the steps
+   before it. The instructions of the run are decoded once. What is not written out (mode, masks, exclusive monitor, device reads and
+   trace) is proved to stay as at entry, once for all instructions, for a call without device regions in Thread mode.
 
 Nothing in the rules or tactics names a function. If a step has no rule or a goal stays open, there is no theorem, and
 the tool reports the cause.
@@ -81,7 +86,9 @@ macros, no messages of compilers, no contract text. All of that stays in `CORTEX
 the cause of its row, and the run goes on.
 
 **Counterexamples.** For a function without a proof the tool tries inputs at the edges of the types. `CC2LEAN_COUNTEREXAMPLES` names a file with
-inputs written by hand for four functions of the development side; like the contracts it is not in this repository.
+inputs written by hand for functions of the development side, as JSON `{id: {"scalars": [..], "regions": [[bytes], ..]}}`; like the contracts it
+is not in this repository. For a function in that file no proof is tried: the run on the given input is checked in pieces (`Chunks.lean`).
+`python3 -m tools.prove ... --counterexample '{"scalars": [300], "regions": ["ff.."]}'` does the same for one function of your own.
 
 ## Limits
 
@@ -94,7 +101,11 @@ inputs written by hand for four functions of the development side; like the cont
   is part of the proof state (`Env.mon`): a `STREX` needs the open `LDREX` of the same address and size on its path, as the machine model
   refuses any other, and then stores and returns 0; after `CLREX` or a finished pair it returns 1 without a store. At entry the monitor is
   unknown, so a `STREX` before any `LDREX` or `CLREX` has no rule. The theorem leaves the monitor at return unconstrained.
+  A word or halfword exclusive at a pointer parameter can't be proved: the call contract allows any alignment, and the model faults on an
+  unaligned one.
 - No indirect call through a pointer that isn't known.
 - The normal form of `Wire.lean` is used to close goals and inside linear arithmetic. The executor does not yet rewrite every value
   into it while it runs.
+- A refutation needs an input on which the function returns and `post` is false. A fault, a run without end, or a run through `LDREX`,
+  `STREX`, `CLREX`, `CPS` or `MSR` on the given input is not turned into a theorem.
 - What the theorem assumes about hardware and callers is listed in [cohort.md](cohort.md#the-call-contract).
