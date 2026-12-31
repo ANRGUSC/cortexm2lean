@@ -121,9 +121,11 @@ python3 examples/functions/run.py                    # all example functions, al
     (`packed_le`), which bounds the index into the next table, and the index of a long table is bounded from its parts, one lemma for each
     operation (`numberUpper`).
     For an input beyond everything that a contract lists, the contract is evaluated as it stands: bounds decide its comparisons (`boundsDecide`).
-    These rules are a fallback. The one for loads runs when the general search has found no bound, and the goals at the end of a path try them
-    after steps 4 to 7. Only a path that already needed the fallback for a load tries them first (`cm_post_table`).
-    Examples: `gauge_volume` (one table of 5000 entries), `seat_price` (a table whose entries pick the entry of another).
+    These rules are a fallback. For a load, the step is first tried without them, and its case split over the values of a small input too; only if
+    nothing of that applies is the same step tried once more with them (`stepPaths`). The goals at the end of a path try them after steps 4 to 7.
+    Only a path that already needed them for a load tries them first there (`cm_post_table`).
+    Examples: `gauge_volume` (one table of 5000 entries), `seat_price` (a table whose entries pick the entry of another). `organ_wind` and
+    `organ_puffs` read a table at a product of a small input and have to stay proofs value by value.
     With `CMLOG=FILE`, `CMSYNC=1` logs the time of the kernel for each of these theorems.
 
 Nothing in the rules or tactics names a function. If a step has no rule or a goal stays open, there is no theorem, and
