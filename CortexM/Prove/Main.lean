@@ -78,7 +78,7 @@ unsafe def mkCx (imgE : Expr) : MetaM Cx := do
       sctx := sctx.setSimpTheorems (sctx.simpTheorems.push (← ({} : SimpTheorems).add (.fvar d.fvarId) #[] d.toExpr))
   let mut own : Simp.Simprocs := {}
   for n in #[``divLt, ``divLe, ``linAdd, ``linSub, ``linNeg, ``litFirst, ``msbLit, ``extApp, ``setApp, ``shrApp, ``maskLit, ``andMasks, ``orMask] do own ← own.add n true
-  return { image, imgE, sctx, procs := #[procs, own], failed := ← IO.mkRef none }
+  return { image, imgE, sctx, procs := #[procs, own], failed := ← IO.mkRef none, running := ← IO.mkRef none, asked := ← IO.mkRef {}, askedCell := ← IO.mkRef {}, cellRun := ← IO.mkRef false, stat := ← IO.mkRef {}, ends := ← IO.mkRef 0, other := ← IO.mkRef none, hold := ← IO.mkRef none }
 
 /-- Names of the definitions that a contract is made of. -/
 partial def ownDefs (n : Name) : MetaM (Array Name) := do
@@ -449,19 +449,11 @@ partial def adopt (srcs : Array Environment) (n : Name) : CoreM Unit := do
   | .defnInfo v => addDecl (.defnDecl v)
   | _ => throwError "constant {n}"
 
-/-- A path in a thread of its own. `task` is dropped when its theorems are in the main thread, and with it the thread's environment. -/
-structure Job where
-  task : IO.Ref (Option (Task (Except Exception (Expr × Environment))))
-  proof : IO.Ref (Option Expr)
-
-/-- The one path that runs in a thread. Many at once would keep all their environments until the main thread asks for them. -/
-initialize running : IO.Ref (Option Job) ← IO.mkRef none
-
 /-- Wait for the thread, have the kernel check its theorems here, and let go of its environment. -/
-def Job.collect (j : Job) : CoreM Unit := do
+def Job.collect (cx : Cx) (j : Job) : CoreM Unit := do
   let some t ← j.task.get | return
   j.task.set none
-  running.set none
+  cx.running.set none
   match ← IO.wait t with
   | .ok (h, env) =>
     for c in h.getUsedConstants do adopt #[env] c
@@ -471,21 +463,21 @@ def Job.collect (j : Job) : CoreM Unit := do
 /-- Stop the thread of a run that has failed and wait until it has: its theorems, its error and its memory are not for the next run. -/
 def stopThread (cx : Cx) (ex : Exception) : CoreM Unit := do
   cx.failed.modify (·.or (some ex))
-  if let some j ← running.get then
+  if let some j ← cx.running.get then
     if let some t ← j.task.get then discard <| IO.wait t
     j.task.set none
-  running.set none
+  cx.running.set none
 
 /-- Prove `g` in a thread of its own if none is running, otherwise here. The result is the action that waits for the proof and assigns
 `g`. The thread leaves out the kernel; `adopt` has the kernel check its theorems in the main thread. A thread starts no other one. -/
 def forked (g : MVarId) (act : MVarId → X Unit) : X (X Unit) := do
   let here : X (X Unit) := do isolated g act; return pure ()
   if (← get).inThread then return ← here
-  if let some j ← running.get then
+  let cx ← read; let es ← get
+  if let some j ← cx.running.get then
     let some t ← j.task.get | throwError "path without a thread"
     unless ← IO.hasFinished t do return ← here
-    j.collect
-  let cx ← read; let es ← get
+    j.collect cx
   let mc ← readThe Meta.Context; let ms ← getThe Meta.State
   let body (_ : Unit) : CoreM (Expr × Environment) := do
     let run : MetaM (Expr × Environment) := do
@@ -493,11 +485,11 @@ def forked (g : MVarId) (act : MVarId → X Unit) : X (X Unit) := do
       return (← instantiateMVars (mkMVar g), ← getEnv)
     try withOptions (fun o => o.setBool `debug.skipKernelTC true) (run.run' mc ms)
     catch ex => cx.failed.modify (·.or (some ex)); throw ex
-  let f ← Core.wrapAsync body none
+  let f ← Core.wrapAsync body (← readThe Core.Context).cancelTk?
   let j : Job := { task := ← IO.mkRef (some (← EIO.asTask (f ()))), proof := ← IO.mkRef none }
-  running.set (some j)
+  cx.running.set (some j)
   return do
-    j.collect
+    j.collect cx
     let some h ← j.proof.get | throwError "path without a proof"
     g.assign h
 
@@ -532,9 +524,288 @@ def longLast (a : Nat) (gs : Array MVarId) : X (Array MVarId) := do
   let some k := k | return gs
   return (gs.zipIdx.filter (·.2 != k)).map (·.1) ++ #[gs[k]!]
 
+/-- What one instruction made of a path. -/
+inductive Stepped where
+  /-- at the return address of the function -/
+  | stop
+  /-- the facts exclude this path -/
+  | closed
+  | next (gs : Array MVarId)
+
+/-- One instruction: the rule, the new facts, and a case split where the rule asks for one. -/
+def stepPaths (g : MVarId) (w : WPv) : X Stepped := do
+  -- the lemma about the instruction must outlive a failed step
+  if let some a := wordLit? w.pc then discard <| site a
+  let saved ← Meta.saveState
+  let nst := (← get).steps; cmLog fun _ => return s!"{← IO.monoMsNow} pc {(wordLit? w.pc).getD 0} steps {nst}"
+  modify fun s => { s with want := none, fresh := #[], loops := true }
+  let res : Except MessageData (Option (Array MVarId)) ← (try return .ok (← stepWP g w) catch ex => return .error ex.toMessageData)
+  modify fun s => { s with loops := false }
+  match res with
+  | .ok none => return .stop
+  | .ok (some new) =>
+    let fresh := (← get).fresh
+    let mut new' := #[]
+    for g in new do
+      match fresh.find? (·.1 == g) with
+      | none => new' := new'.push g
+      | some (_, h) => if let some g ← absorb g h then new' := new'.push g
+    return .next new'
+  | .error msg =>
+    let st ← get
+    saved.restore
+    set { st with want := none }
+    let new? ← match st.want with
+      | none => pure none
+      | some wt => splitFor g wt
+    match new? with
+    | some new => return .next new
+    | none =>
+      -- a path that is not possible
+      let (h?, _) ← g.withContext (refuteFacts.run #[])
+      match h? with
+      | some h => g.withContext do g.assign (← mkFalseElim (← g.getType) h)
+                  return .closed
+      | none =>
+        let some new ← splitFor g (.vars (← g.withContext exponents)) | throwError "at {w.pc}: {msg}\n{← ppGoal g}"
+        return .next new
+
+/-- Whether the code at `a` is a small routine without loops, calls and memory accesses other than its own `push` and `pop`: at most 64
+instructions, every way through them ends in a return. The result of such a routine is a function of its arguments. -/
+def leafRoutine (a : Nat) : X Bool := do
+  let img := (← read).image
+  let mut seen : Std.HashSet Nat := {}
+  -- depth first, with the instructions that the current way has passed: one of them again is a loop
+  let mut todo : Array (Nat × List Nat) := #[(a, [])]
+  let mut n := 0
+  while !todo.isEmpty do
+    let (a, way) := todo.back!; todo := todo.pop
+    if way.contains a then return false
+    n := n + 1
+    if n > 4096 then return false
+    seen := seen.insert a
+    if seen.size > 64 then return false
+    let some (i, len) := instr img (BitVec.ofNat 32 a) | return false
+    let nxt := a + len.toNat
+    match i with
+    | .nop | .alu .. | .mov .. | .mvn .. | .test .. | .shift .. | .un .. | .ext .. | .mul .. => todo := todo.push (nxt, a :: way)
+    | .stm rn wb db _ => if rn == 13 && wb && db then todo := todo.push (nxt, a :: way) else return false
+    | .ldm rn wb db _ pc =>
+      unless rn == 13 && wb && !db do return false
+      unless pc do todo := todo.push (nxt, a :: way)
+    | .bx rm => unless rm == 14 do return false
+    | .b c d =>
+      let t := (BitVec.ofNat 32 a + 4 + d).toNat
+      todo := todo.push (t, a :: way)
+      unless c matches .al do todo := todo.push (nxt, a :: way)
+    | _ => return false
+  return true
+
+/-- Run the paths of a called routine up to its return. A goal that is back at `ret` with the stack pointer of the call is kept in `kept`
+and not run further. -/
+partial def toReturn (ret : Nat) (sp : Expr) (fuel : IO.Ref Nat) (kept : IO.Ref (Array MVarId)) (g : MVarId) : X Unit := do
+  let ty := (← instantiateMVars (← g.getType)).consumeMData
+  let some w := wp? ty | throwError "call: no state"
+  let some a := wordLit? w.pc | throwError "call: jump"
+  if a == ret then
+    unless w.r.isAppOfArity ``regs 16 && w.r.getAppArgs[13]! == sp do throwError "call: stack"
+    kept.modify (·.push g)
+    return
+  if ← fuel.modifyGet fun n => (n == 0, n - 1) then throwError "call: too long"
+  match ← stepPaths g w with
+  | .stop => throwError "call: end of the function"
+  | .closed => return
+  | .next new => for g in new do toReturn ret sp fuel kept g
+
+/-- `v.toNat = x.clz.toNat` from the facts of this path: the word `v` is the count of leading zeros of `x`. The facts bound `x` between
+two neighbouring powers of two (`clz_of_range`), or below 1 (`clz_of_zero`). If they leave the highest bit open, as on a path for both
+0 and 1, each of the two cases is proved. With a `hint` only that count is tried. -/
+partial def clzEq (x v : Expr) (hint : Option Nat) (fuel : Nat := 2) : X (Option Expr) := do
+  let xn ← mkAppM ``BitVec.toNat #[x]
+  let prove (p : Expr) : X (Option Expr) := do return (← (omegaProve p).run #[]).1
+  let below (j : Nat) : X (Option Expr) := do prove (← mkAppM ``LT.lt #[xn, mkNatLit (2 ^ j)])
+  -- with the highest set bit at `j - 1`
+  let top (j : Nat) (h2 : Expr) : X (Option Expr) := do
+    let (n, hc?) ← (do
+      if j == 0 then return (32, some (mkApp2 (mkConst ``clz_of_zero) x h2))
+      let some h1 ← prove (← mkAppM ``LE.le #[mkNatLit (2 ^ (j - 1)), xn]) | return (0, none)
+      let k := 32 - j
+      return (k, some (mkAppN (mkConst ``clz_of_range) #[x, mkNatLit k, mkNatLit (2 ^ (j - 1)), mkNatLit (2 ^ j), boolRfl, boolRfl, boolRfl, h1, h2])) : X (Nat × Option Expr))
+    let some hc := hc? | return none
+    let goal ← mkEq (← mkAppM ``BitVec.toNat #[v]) (mkNatLit n)
+    -- a result without variables is evaluated; any other is for the linear solver
+    let hv? ← if v.hasFVar then prove goal else observing? (m := MetaM) (decideChecked goal)
+    let some hv := hv? | return none
+    return some (← mkEqTrans hv (← mkEqSymm hc))
+  if let some k := hint then
+    if k > 32 then return none
+    let some h2 ← below (32 - k) | return none
+    return ← top (32 - k) h2
+  -- the smallest power of two that `x` is known to be below
+  let mut lo := 0; let mut hi := 32
+  let mut h2? : Option Expr := none
+  while lo < hi do
+    let mid := (lo + hi) / 2
+    match ← below mid with
+    | some h => hi := mid; h2? := some h
+    | none => lo := mid + 1
+  let j := lo
+  let some h2 ← (match h2? with | some h => pure (some h) | none => below j) | return none
+  if let some h ← top j h2 then return some h
+  if j == 0 || fuel == 0 then return none
+  -- the facts leave bit `j - 1` open: one proof for each case
+  let p := mkNatLit (2 ^ (j - 1))
+  let side (ty : Expr) : X (Option Expr) := withLocalDeclD `h ty fun h => do
+    let some pf ← clzEq x v none (fuel - 1) | return none
+    return some (← mkLambdaFVars #[h] pf)
+  let some a ← side (← mkAppM ``LT.lt #[xn, p]) | return none
+  let some b ← side (← mkAppM ``GE.ge #[xn, p]) | return none
+  return some (← mkAppM ``Or.elim #[mkApp2 (mkConst ``Nat.lt_or_ge) xn p, a, b])
+
+/-- Where two terms first differ: the way down by argument numbers and the two heads, in plain words for a log. -/
+partial def firstDiff (a b : Expr) : String :=
+  let head (e : Expr) : String := match e.getAppFn with
+    | .const n _ => (n.toString.splitOn ".").getLast!
+    | .fvar _ => "variable"
+    | .lit (.natVal n) => toString n
+    | _ => "term"
+  if a.getAppFn == b.getAppFn && a.getAppNumArgs == b.getAppNumArgs then
+    match (a.getAppArgs.zip b.getAppArgs).findIdx? fun (x, y) => x != y with
+    | some i => s!"{i} " ++ firstDiff a.getAppArgs[i]! b.getAppArgs[i]!
+    | none => "nowhere"
+  else s!"{head a} with {a.getAppNumArgs} against {head b} with {b.getAppNumArgs}"
+
+/-- A call of a small routine without loops and memory accesses (`leafRoutine`), whose paths differ at the return only in the result, in r1 to
+r3 and r12 and in the flags. If the result is on every path the same value, or on every path the count of leading zeros of the argument, the
+rest of the function is proved once, for that result and for any value of those registers and flags, as a theorem of its own, and each path
+of the routine ends with it. Without this the paths of the routine are multiplied by those of everything after it.
+What the paths knew about the result, and what they left in those registers, is lost for the rest: a 64-bit result has its upper half in r1, and
+a caller in assembly may read any of them. So a goal can stay open that is proved path by path, and this is only used in a run of its own
+(`otherRun`). `ret` is the return address. `false`: nothing was done, and the call is run as any other instruction. -/
+def joinCall (cont : MVarId → X Unit) (g : MVarId) (w : WPv) (a len : Nat) (d : Word) : X Bool := do
+  unless w.r.isAppOfArity ``regs 16 do return false
+  let st ← get
+  if st.probing then return false
+  let ret := a + len
+  let t := (BitVec.ofNat 32 a + 4 + d).toNat
+  if st.noJoin.contains t then return false
+  unless ← leafRoutine t do
+    modify fun s => { s with noJoin := t :: s.noJoin }
+    return false
+  let saved ← Meta.saveState
+  let giveUp (why : MessageData) : X Unit := do
+    cmLog fun _ => return s!"call not joined: {← why.toString}"
+    saved.restore
+    set { st with noJoin := t :: st.noJoin }
+  let x := w.r.getAppArgs[0]!
+  let sp := w.r.getAppArgs[13]!
+  -- everything up to the theorem about the rest is an attempt; what the rest of the function throws is not caught here
+  let rest? : Option Expr ← (try
+    -- the argument under a name of its own: what the routine learns about it on a path (bounds, or its value) then replaces no fact of the caller
+    let word := mkApp (mkConst ``BitVec) (mkNatLit 32)
+    let named ← g.withContext do
+      withLocalDeclD `y word fun y => do
+        withLocalDeclD `hy (← mkEq y x) fun hy => do
+          mkForallFVars #[y, hy] ({ w with r := mkAppN (mkConst ``regs) (#[y] ++ w.r.getAppArgs.extract 1 16) } : WPv).expr
+    let m ← g.withContext (mkFreshExprSyntheticOpaqueMVar named)
+    g.assign (mkApp2 m x (← g.withContext (mkEqRefl x)))
+    let (_, gy) ← m.mvarId!.introN 2
+    let some wy := wp? (← instantiateMVars (← gy.getType)).consumeMData | throwError "call: no state"
+    let .next #[g1] ← stepPaths gy wy | throwError "call: step"
+    let kept ← IO.mkRef #[]
+    toReturn ret sp (← IO.mkRef 4000) kept g1
+    let ks ← kept.get
+    if ks.size < 2 then throwError "call: one path"
+    -- the same normal form on every path: a state is only rewritten when a new fact touches it, so equal states can be written differently
+    let ks ← ks.mapM fun k => do
+      let some k ← absorb.renorm k none | throwError "call: normal form"
+      pure k
+    let ws ← ks.mapM fun k => do
+      let some w := wp? (← instantiateMVars (← k.getType)).consumeMData | throwError "call: no state"
+      pure w
+    let some w0 := ws[0]? | throwError "call: no path"
+    let r0 := w0.r.getAppArgs
+    let here := (← g.getDecl).lctx
+    for (k, wi) in ks.zip ws do
+      unless wi.E == w0.E && wi.G == w0.G && wi.pc == w0.pc && wi.it == w0.it && wi.Q == w0.Q do throwError "call: states differ"
+      unless wi.C == w0.C do throwError "call: memory differs at {firstDiff wi.C w0.C}"
+      let ri := wi.r.getAppArgs
+      for j in ([4, 5, 6, 7, 8, 9, 10, 11, 13, 14, 15] : List Nat) do
+        unless ri[j]! == r0[j]! do throwError "call: register {j} differs"
+      -- the theorem about the rest is stated where the call is: every path must still have what is known there
+      let lk := (← k.getDecl).lctx
+      unless here.all fun d => lk.contains d.fvarId do throwError "call: a path lost a fact or an input"
+    let same := ws.all fun wi => wi.r.getAppArgs[0]! == r0[0]!
+    let res := if same then r0[0]! else mkApp2 (mkConst ``BitVec.clz) (mkNatLit 32) x
+    let mut eqs := #[]
+    let mut ends := #[]
+    for (k, wi) in ks.zip ws do
+      let v := wi.r.getAppArgs[0]!
+      -- what is known about the argument as a number, for the linear solver (an or with 1 is odd)
+      let mut k := k
+      unless same do
+        if let (``HOr.hOr, #[_, _, _, _, a, b]) := x.getAppFnArgs then
+          let one ← mkExpectedTypeHint (← mkEqRefl (mkNatLit 1)) (← mkEq (← mkAppM ``BitVec.toNat #[wordLit 1]) (mkNatLit 1))
+          let f? ← k.withContext do
+            if wordLit? b == some 1 then some <$> mkAppM ``or_one_cases #[a, b, one]
+            else if wordLit? a == some 1 then some <$> mkAppM ``one_or_cases #[a, b, one]
+            else pure none
+          if let some f := f? then
+            let (_, k') ← (← k.assert `hx (← k.withContext (inferType f)) f).intro1P
+            k := k'
+      let h ← k.withContext do
+        if same then mkEqRefl v else
+          let some h ← clzEq x v (wordLit? v) | do
+            cmLog fun _ => return s!"call: the result is not the count of leading zeros of {← ppExpr x} on the path\n{← ppGoal k}"
+            throwError "call: the result is not the count of leading zeros on path {eqs.size} of {ks.size}"
+          mkAppM ``BitVec.eq_of_toNat_eq #[h]
+      eqs := eqs.push h
+      ends := ends.push k
+    -- the rest of the function for this result, any scratch registers and any flags
+    let T ← g.withContext do
+      withLocalDeclsD #[(`a1, fun _ => pure word), (`a2, fun _ => pure word), (`a3, fun _ => pure word), (`a12, fun _ => pure word),
+          (`fl, fun _ => pure (mkConst ``Flags))] fun xs => do
+        let r := mkAppN (mkConst ``regs) (#[res, xs[0]!, xs[1]!, xs[2]!] ++ r0.extract 4 12 ++ #[xs[3]!] ++ r0.extract 13 16)
+        mkForallFVars xs ({ w0 with r := r, f := xs[4]! } : WPv).expr
+    if T.hasAnyFVar fun f => !here.contains f then throwError "call: the state at the return needs more than the call knows"
+    let rest ← g.withContext (mkFreshExprSyntheticOpaqueMVar T)
+    for ((k, wi), h) in (ends.zip ws).zip eqs do
+      k.withContext do
+        let ri := wi.r.getAppArgs
+        let inst := mkAppN rest #[ri[1]!, ri[2]!, ri[3]!, ri[12]!, wi.f]
+        let hr ← mkAppM ``regs_congr (#[h] ++ (← (ri.extract 1 16).mapM fun e => mkEqRefl e))
+        let pf ← mkAppM ``WP.cast #[hr, ← mkEqRefl wi.f, ← mkEqRefl wi.C, inst]
+        unless ← isDefEq (← inferType pf) (← k.getType) do throwError "call: the paths do not fit the theorem about the rest"
+        k.assign pf
+    cmLog fun _ => return s!"call joined: {ks.size} paths, result {if same then "equal" else "leading zeros"}"
+    pure (some rest)
+  catch ex =>
+    if (← (← read).failed.get).isSome then throw ex
+    giveUp ex.toMessageData
+    pure none)
+  let some rest := rest? | return false
+  isolated rest.mvarId! fun m => do
+    let (_, m) ← m.introN 5
+    cont m
+  return true
+
+/-- Paths that are proved one by one before `otherRun` is tried. -/
+def pathsFirst : Nat := 16
+
+/-- At the end of a path. In a function that calls a routine whose paths could be joined, the paths multiply; after `pathsFirst` of them the other
+way is tried, once. If it fails, this path goes on as if nothing had happened. Whichever thread gets here asks: the long branch may be in either. -/
+def pathEnd : X Unit := do
+  let cx ← read
+  let n ← cx.ends.modifyGet fun n => (n + 1, n + 1)
+  cmLog fun _ => return s!"{← IO.monoMsNow} path {n} ends"
+  if n < pathsFirst || !(← get).called.any (·.2) then return
+  let some act ← cx.other.modifyGet fun a => (a, none) | return
+  act cx.failed cx.hold
+
 /-- Run all paths, and `finish` each goal at the return address. After a split, each path is a theorem of its own. -/
 partial def runAll (finish : MVarId → X Unit) (g : MVarId) : X Unit := do
   if (← get).steps > (← read).maxSteps then throwError "step limit"
+  if let some t ← (← read).hold.get then IO.wait t
   if let some ex ← (← read).failed.get then throw ex
   let ty := (← instantiateMVars (← g.getType)).consumeMData
   match wp? ty with
@@ -560,41 +831,21 @@ partial def runAll (finish : MVarId → X Unit) (g : MVarId) : X Unit := do
             return ← runAll finish g
     else if let (some _, some a) := ((← get).due, wordLit? w.pc) then
       if ← summaryDueAny g w a then throwError "a loop with a summary"
-    -- the lemma about the instruction must outlive a failed step
-    if let some a := wordLit? w.pc then discard <| site a
-    let saved ← Meta.saveState
-    let nst := (← get).steps; cmLog fun _ => return s!"{← IO.monoMsNow} pc {(wordLit? w.pc).getD 0} steps {nst}"
-    modify fun s => { s with want := none, fresh := #[], loops := true }
-    let res : Except MessageData (Option (Array MVarId)) ← (try return .ok (← stepWP g w) catch ex => return .error ex.toMessageData)
-    modify fun s => { s with loops := false }
-    let new ← match res with
-      | .ok none => finish g; return
-      | .ok (some new) =>
-        let fresh := (← get).fresh
-        let mut new' := #[]
-        for g in new do
-          match fresh.find? (·.1 == g) with
-          | none => new' := new'.push g
-          | some (_, h) => if let some g ← absorb g h then new' := new'.push g
-        pure new'
-      | .error msg =>
-        let st ← get
-        saved.restore
-        set { st with want := none }
-        let new? ← match st.want with
-          | none => pure none
-          | some wt => splitFor g wt
-        match new? with
-        | some new => pure new
-        | none =>
-          -- a path that is not possible
-          let (h?, _) ← g.withContext (refuteFacts.run #[])
-          match h? with
-          | some h => g.withContext do g.assign (← mkFalseElim (← g.getType) h)
-                      return
-          | none =>
-            let some new ← splitFor g (.vars (← g.withContext exponents)) | throwError "at {w.pc}: {msg}\n{← ppGoal g}"
-            pure new
+    -- a called routine whose paths meet again at its return
+    if let some a := wordLit? w.pc then
+      if let some s ← site a then
+        if let .bl d := s.i then
+          if (← read).join then
+            if ← joinCall (runAll finish) g w a s.len d then return
+          else
+            let t := (BitVec.ofNat 32 a + 4 + d).toNat
+            unless (← get).called.any (·.1 == t) do
+              let leaf ← leafRoutine t
+              modify fun s => { s with called := (t, leaf) :: s.called }
+    let new ← match ← stepPaths g w with
+      | .stop => finish g; pathEnd; return
+      | .closed => return
+      | .next new => pure new
     if let #[g] := new then runAll finish g
     else
       let new ← match wordLit? w.pc with
@@ -603,17 +854,50 @@ partial def runAll (finish : MVarId → X Unit) (g : MVarId) : X Unit := do
       if let some a := wordLit? w.pc then
         let n := (← get).opens.getD a 0 + 1
         modify fun s => { s with opens := s.opens.insert a n, due := if s.summ then none else some a }
-        loopStat.modify fun s => { s with opens := max s.opens n }
+        (← read).stat.modify fun s => { s with opens := max s.opens n }
       -- the processor has a second core
       let joins ← new.pop.mapM fun g => forked g (runAll finish)
       if let some g := new.back? then isolated g (runAll finish)
       for j in joins do j
 
+/-- The theorem of a run in a thread, with the environment that has its parts and the tasks in which the kernel checks them. -/
+abbrev Proved := Expr × Environment × Array (Language.SnapshotTask Language.SnapshotTree)
+
+/-- Seconds for `otherRun`. A function that is proved path by path loses about this time at most: the run stops where Lean next looks for the signal. -/
+def otherSeconds : Nat := 90
+
+/-- `run` in a thread, with the states of Lean as they are here, as another way to prove `g`. If it succeeds, the theorem goes to `found` and
+the path that asked ends with an error. If not, or after `otherSeconds`, nothing is left of it. -/
+def otherRun (g : MVarId) (run : MetaM Unit) (found : IO.Ref (Option Proved)) : MetaM (IO.Ref (Option Exception) → IO.Ref (Option (Task Unit)) → MetaM Unit) := do
+  let mc ← readThe Meta.Context; let ms ← getThe Meta.State
+  let body (_ : Unit) : CoreM Proved := do
+    let h ← (do run; instantiateMVars (mkMVar g) : MetaM Expr).run' mc ms
+    return (h, ← getEnv, (← get).snapshotTasks)
+  let stop ← IO.CancelToken.new
+  -- started from the state of now, not from that of the path that asks
+  let f ← Core.wrapAsync body (some stop)
+  return fun failed hold => do
+    let t0 ← IO.monoMsNow
+    cmLog fun _ => return s!"{t0} the other run starts"
+    let t ← EIO.asTask (f ()) .dedicated
+    hold.set (some (t.map fun _ => ()))
+    -- the clock has a thread of its own: whoever asks must block in `wait`, or it would hold a worker that the run needs for its own thread
+    let _ ← IO.asTask (prio := .dedicated) do
+      while !(← IO.hasFinished t) do
+        if (← IO.monoMsNow) > t0 + 1000 * otherSeconds || (← failed.get).isSome then stop.set
+        IO.sleep 20
+    match ← IO.wait t with
+    | .ok r =>
+      cmLog fun _ => return s!"{← IO.monoMsNow} the other run has a proof"
+      found.set (some r)
+      throwError "proved by the other run"
+    | .error ex =>
+      cmLog fun _ => return s!"{← IO.monoMsNow} the other run fails: {← ex.toMessageData.toString}"
+
 /-- Case split on the shape of the input, given by the parameters. -/
 elab "cm_shape" : tactic => do
   startEnv.set (some (← getEnv))
-  codeCache.set {}; loopStat.set {}; asked.set {}; askedCell.set {}; cellRun.set false
-  running.set none
+  codeCache.set {}
   tableLits.set {}
   let g ← getMainGoal
   let ty ← instantiateMVars (← g.getType)
@@ -1665,7 +1949,6 @@ elab "cm_run" : tactic => do
   g.withContext do
     let hE ← findOk w.E
     let imgE := (← inferType hE).getAppArgs[1]!
-    let cx ← unsafe mkCx imgE
     let t0 ← IO.monoMsNow
     let finish (g : MVarId) : X Unit := do
      let gs ← (do
@@ -1676,16 +1959,45 @@ elab "cm_run" : tactic => do
      for g in gs do
       let (gs, _) ← Elab.runTactic g (← `(tactic| cm_strict (cm_post <;> cm_solve)))
       unless gs.isEmpty do throwError "open goals"
+    let found : IO.Ref (Option Proved) ← IO.mkRef none
+    -- first without loop summaries, then once more with them
+    let runs (join : Bool) (stat : IO.Ref LoopStat) (other : Option (IO.Ref (Option Exception) → IO.Ref (Option (Task Unit)) → MetaM Unit)) : MetaM ES := do
+      let run (summ : Bool) (cx : Cx) : MetaM ES := do
+        return (← ((if join then isolated g (runAll finish) else runAll finish g).run cx).run { summ }).2
+      -- the end of a run that has failed. Its thread must not go on: after `otherRun` it would take a core from the paths that are resumed. After
+      -- the first run nothing follows here, so there the thread is told and not waited for
+      let quiet (cx : Cx) (ex : Exception) : MetaM Unit := do
+        if join then stopThread cx ex else cx.failed.modify (·.or (some ex))
+      let saved ← Meta.saveState
+      let cx := { (← unsafe mkCx imgE) with join, stat }
+      cx.other.set other
+      try run false cx catch ex => do
+        if (← found.get).isSome then stopThread cx ex; throw ex
+        -- an unknown number of iterations, or one that this path could not count
+        unless ← (anyLoop.run cx).run' {} do
+          quiet cx ex
+          throw ex
+        stopThread cx ex
+        if (← found.get).isSome then throw ex
+        cmLog fun _ => return s!"with loop summaries, since: {← ex.toMessageData.toString}"
+        saved.restore
+        let cx' := { (← unsafe mkCx imgE) with join, stat, cellRun := cx.cellRun }
+        cx'.other.set (← cx.other.get)
+        try run true cx' catch ex => do
+          if (← found.get).isSome then stopThread cx' ex else quiet cx' ex
+          throw ex
     let saved ← Meta.saveState
-    let (_, st) ← try ((runAll finish g).run cx).run {} catch ex => do
-      -- an unknown number of iterations, or one that this path could not count: once more with loop summaries
-      unless ← (anyLoop.run cx).run' {} do throw ex
-      stopThread cx ex
-      cmLog fun _ => return s!"with loop summaries, since: {← ex.toMessageData.toString}"
+    let stat ← IO.mkRef {}
+    let stat' ← IO.mkRef {}
+    let other ← otherRun g (discard <| runs true stat' none) found
+    let st ← try runs false stat (some other) catch ex => do
+      let some (h, env, tasks) ← found.get | throw ex
       saved.restore
-      let cx ← unsafe mkCx imgE
-      ((runAll finish g).run cx).run { summ := true }
-    let ls ← loopStat.get
+      setEnv env
+      modifyThe Core.State fun s => { s with snapshotTasks := s.snapshotTasks ++ tasks }
+      g.assign h
+      pure {}
+    let ls ← (if (← found.get).isSome then stat' else stat).get
     logInfo m!"loops: {ls.used.length} summaries, {ls.trials} trial runs, at most {ls.opens} open conditions at one branch of a path"
     let t1 ← IO.monoMsNow
     if (← IO.getEnv "CMSTAT").isSome then
