@@ -152,6 +152,10 @@ def boundsFrom (P i : Expr) : MetaM (Option (Array Expr)) := do
   let word (x : Expr) : MetaM Bool := return (← widthOf? x) == some 32
   match p.getAppFnArgs with
   | (``Eq, #[_, a, b]) =>
+    -- bytes before the first `b` of a list
+    if let (true, (``List.getD, #[_, l, j, _])) := (neg, a.getAppFnArgs) then
+      let some first ← idxOf? l b | return none
+      return some #[leE j first]
     unless neg && (← word a) do return none
     let some T := solveFor? (wSub a b) i | return none
     return some #[leE (wordNat i) (wordNat T)]
@@ -167,6 +171,12 @@ def boundsFrom (P i : Expr) : MetaM (Option (Array Expr)) := do
     let prev := if strict then ltE (before x) (before y) else leE (before x) (before y)
     return some #[prev, leE (wordNat x) (wordNat y)]
   | _ => return none
+
+/-- A literal bound on the index above 32: from there on a summary is cheaper than the iterations. -/
+def longCount (b : Expr) : Bool :=
+  (b.find? fun e => e.isAppOfArity ``LE.le 4 && ((offNat? e.appArg!).map (· ≥ 32)).getD false).isSome
+where
+  offNat? (e : Expr) : Option Nat := natLit? e <|> if e.isAppOfArity ``BitVec.toNat 2 then wordLit? e.appArg! else none
 
 /-- Find a plan by trial runs. The state is as before afterwards. -/
 def planLoop (w : WPv) (h last : Nat) : X (Option Plan) := do
@@ -241,7 +251,7 @@ def planLoop (w : WPv) (h last : Nat) : X (Option Plan) := do
       if round == 3 then throwError "registers"
       p := { p with steps := ← steps.get }
     -- a loop whose number of iterations is a literal is unrolled
-    if decided && (← cands.get).all (!·.hasFVar) then return none
+    if decided && (← cands.get).all (!·.hasFVar) && !(← cands.get).any longCount then return none
     probing false
     let mut invs := #[]
     for b in ← cands.get do

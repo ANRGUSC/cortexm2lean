@@ -132,6 +132,24 @@ theorem getD_flat (w n : Nat) (f : Nat → Nat) (j : Nat) :
         rw [h3, h4]
       · rw [ite_eq_right h2, getD_bytes, ite_eq_right (by rw [Nat.mul_succ] at h2; omega)]
 
+/-! ### First occurrences: what a byte says about `List.idxOf` -/
+
+theorem idxOf_ne {l : List Byte} {c : Byte} {j : Nat} (h : ¬ l.getD j 0 = c) : l.length ≤ l.idxOf c ∨ j ≠ l.idxOf c := by
+  by_cases hl : l.idxOf c < l.length
+  · refine .inr fun e => h ?_
+    subst e
+    rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hl]
+    exact List.getElem_idxOf hl
+  · exact .inl (by omega)
+theorem idxOf_le {l : List Byte} {c : Byte} {j : Nat} (h : l.getD j 0 = c) : l.length ≤ j ∨ l.idxOf c ≤ j := by
+  by_cases hj : j < l.length
+  · refine .inr (Nat.le_of_not_lt fun hlt => ?_)
+    rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hj] at h
+    have := List.not_of_lt_findIdx (p := (· == c)) (xs := l) (i := j) (by simpa [List.idxOf] using hlt)
+    simp only [Option.getD_some] at h
+    simp [h] at this
+  · exact .inl (by omega)
+
 /-! ### Enumeration -/
 
 def allB : Nat → (Nat → Bool) → Bool

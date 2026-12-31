@@ -1350,9 +1350,28 @@ where
     match (← (decideP c).run #[]).1 with
     | .yes h | .no h => useFact g h
     | .open_ =>
+      -- inside one stored value: each of its bytes alone
+      if let some (j, lo, hi) := span? c then
+        let mut g := g
+        for k in [lo:hi] do
+          let (s1, s2) ← g.withContext do g.byCases (← mkEq j (mkNatLit k)) `hoff
+          let g1 ← subst s1.mvarId s1.fvarId
+          let gs ← script g1 (← `(tactic| (simp [getD_append, getD_slice, getD_take, getD_drop, getD_bytes, getD_replicate, cm_val, CC2Lean.bytes, extApp, setApp, shrApp, List.getD_cons_zero, List.getD_cons_succ, -List.getD_eq_getElem?_getD])))
+          for g in gs do byCondition g depth (fuel - 1)
+          g := s2.mvarId
+        let some h ← g.withContext do return (← (omegaProve (mkNot c)).run #[]).1 | throwError "offsets"
+        return ← useFact g (← g.withContext <| mkEqFalse h)
       let (s1, s2) ← g.byCases c `h
       useFact s1.mvarId (← s1.mvarId.withContext <| mkEqTrue (mkFVar s1.fvarId))
       useFact s2.mvarId (← s2.mvarId.withContext <| mkEqFalse (mkFVar s2.fvarId))
+  /-- `lo ≤ j ∧ j < hi` for an unknown `j` and few values. -/
+  span? (c : Expr) : Option (Expr × Nat × Nat) := do
+    let (``And, #[a, b]) := c.getAppFnArgs | none
+    let (``LE.le, #[_, _, lo, j]) := a.getAppFnArgs | none
+    let (``LT.lt, #[_, _, j', hi]) := b.getAppFnArgs | none
+    let lo ← natEval lo; let hi ← natEval hi
+    guard (j.isFVar && j == j' && lo < hi && hi ≤ lo + 8)
+    return (j, lo, hi)
   /-- An equation of bytes that may name the same elements by different indices. -/
   leaf (g : MVarId) (depth : Nat) : X Unit := do
     let g ← oneIndex (← clean g)
