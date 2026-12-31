@@ -197,7 +197,8 @@ def boundsFrom (P i : Expr) : MetaM (Option (Array Expr)) := do
     -- bytes before the first `b` of a list
     if let (true, (``List.getD, #[_, l, j, _])) := (neg, a.getAppFnArgs) then
       let some first ← idxOf? l b | return none
-      return some #[leE j first]
+      -- `i` itself, too: `i + 1` alone may be small because it wraps
+      return some #[leE j first, leE (wordNat i) first]
     unless neg && (← word a) do return none
     let some T := solveFor? (wSub a b) i | return none
     return some #[leE (wordNat i) (wordNat T)]
@@ -211,7 +212,7 @@ def boundsFrom (P i : Expr) : MetaM (Option (Array Expr)) := do
     unless lin x && lin y do return none
     let before (x : Expr) := wordNat (linExpr (x.replaceFVar i (wSub i (wordLit 1))))
     let prev := if strict then ltE (before x) (before y) else leE (before x) (before y)
-    return some #[prev, leE (wordNat x) (wordNat y)]
+    return some (#[prev, leE (wordNat x) (wordNat y)] ++ if y.containsFVar i.fvarId! then #[] else #[leE (wordNat i) (wordNat y)])
   | _ => return none
 
 /-- A literal bound on the index above 32: from there on a summary is cheaper than the iterations. -/
