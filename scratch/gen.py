@@ -4,6 +4,7 @@ D = pathlib.Path(__file__).parent / 'ex'
 T = lambda v, z: f'(if {v}.toNat % 8 ≥ 4 then 29 else if {v}.toNat % 8 ≥ 2 then 30 else if {v}.toNat % 8 ≥ 1 then 31 else {z})'
 u = {'kind': 'u32'}
 C = {
+ 'high2_ok': ('a', '', 'o.ret.toNat == if a.toNat < 100 then 9 else 17'),
  'cnt_ok': ('ab', '', f'o.ret.toNat == {T("a", 32)} + {T("b", 32)}'), 'cnt_bad': ('ab', '', f'o.ret.toNat == {T("a", 32)} + {T("b", 31)}'),
  'cntw_ok': ('ab', '', f'o.ret.toNat == {T("a", 31)} + {T("b", 31)}'), 'cntw_bad': ('ab', '', f'o.ret.toNat == {T("a", 32)} + {T("b", 32)}'),
  'keep1_ok': ('ab', '', 'o.ret.toNat == if a.toNat < 9 then b.toNat else 77'), 'keep1_bad': ('ab', '', 'o.ret.toNat == b.toNat'),
