@@ -1,0 +1,22 @@
+{
+"drain_ok": "drain",
+"drain_wrap_ok": "drain",
+"drain_count_ok": "drain",
+"drain_equal_bad": "drain",
+"drain_255_bad": "drain",
+"drain_last_bad": "drain",
+"step2_bad": "drain2",
+"step2_even_ok": "drain2",
+"top_ok": "drain_top",
+"top_zero_bad": "drain_top",
+"wide_ok": "wide",
+"wide_bad": "wide",
+"over_bad": "over",
+"alias_ok": "alias",
+"alias_bad": "alias",
+"alias_reg_bad": "alias",
+"pace_bad": "pace",
+"chase_ok": "chase",
+"chase_bad": "chase",
+"flipback_bad": "flipback"
+}
