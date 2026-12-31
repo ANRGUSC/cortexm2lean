@@ -530,6 +530,14 @@ def omegaProve (p : Expr) : Y (Option Expr) := do
         pure b
     if b then speaks := true; break
   let mut left := (← if speaks then firstFacts else pure []) ++ (← natFacts)
+  -- first with the few facts that speak about the variables of the goal and what these facts link them to
+  if !known.isEmpty && (← IO.getEnv "CMWIRE").isSome then
+    let mut vars := known
+    for (_, vs) in left do
+      if vs.size ≤ 2 && vs.any known.contains then for v in vs do vars := vars.insert v
+    let near := left.filter fun (_, vs) => !vs.isEmpty && vs.all vars.contains
+    if !near.isEmpty && near.length < left.length then
+      if let some h ← core (near.map (·.1)) p 4000 then return some h
   let mut fs : List Expr := []
   if known.isEmpty then fs := left.map (·.1) else
     let mut more := true
