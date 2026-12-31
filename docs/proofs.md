@@ -81,6 +81,13 @@ python3 examples/functions/run.py                    # all example functions, al
     exit was open, the loop has a summary, and no bound of 64 iterations follows from the facts, where the bounds of the loops that this path has unrolled before are multiplied. The second run also summarises loops with a
     literal count of 32 or more. The search is limited: 4 trial runs for a branch in the first run, at most 6 attempts to classify the registers, a loop is asked again at most 4 times on a path if a trial waits for a case split, and for one trial
     four times as many steps as the loop has instructions. The last message of a proof says how many summaries it used.
+11. `Cells.lean`, `LoopCell.lean`: a second shape for step 10, tried where that one finds no plan: loops that keep their counter in memory and
+    wait until it meets a value. Each iteration stores once to the same literal place of a segment, a byte or a word, and the stored value is
+    linear in the index. The state at the head is the contents before the loop with one such store on top. The bound comes from the condition to
+    stay in the loop, "the counter is not `y`", also where only the low bits are compared. The same induction proves that the counter meets `y`,
+    so the loop ends. It has no summary if the bound is not kept (a step of 2, for example), if there is a second store to the segment, or if the
+    end changes; `tests/fixtures/waits` has such loops. When this shape starts the second run, the other loops with at most 64 iterations are
+    unrolled as before. A loop that tests its flag at the top, so that the last iteration comes back to the head, has no summary yet.
 
 Nothing in the rules or tactics names a function. If a step has no rule or a goal stays open, there is no theorem, and
 the tool reports the cause.
