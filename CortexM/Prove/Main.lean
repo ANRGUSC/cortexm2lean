@@ -493,6 +493,43 @@ def forked (g : MVarId) (act : MVarId → X Unit) : X (X Unit) := do
     let some h ← j.proof.get | throwError "path without a proof"
     g.assign h
 
+/-- Whether the run can come from `from_` to `to_`, read off the code alone: branches both ways, and calls as if they returned. A jump to an
+address that the code doesn't state ends the way, and so does an address in `ends`. At most 500 instructions. -/
+def reaches (from_ to_ : Nat) (ends : List Nat) : X Bool := do
+  let mut todo := [from_]; let mut seen : Std.HashSet Nat := {}
+  for _ in [0:500] do
+    let a :: rest := todo | return false
+    todo := rest
+    if ends.contains a then continue
+    if a == to_ then return true
+    if seen.contains a then continue
+    seen := seen.insert a
+    let some (i, len) := ← peek a | continue
+    let next := a + len
+    match i with
+    | .b c d => todo := (a + 4 + d.toNat) % 2 ^ 32 :: (if c matches .al then todo else next :: todo)
+    | .cbz _ _ d => todo := (a + 4 + d.toNat) % 2 ^ 32 :: next :: todo
+    | .bx .. | .tb .. | .ldm _ _ _ _ true => pure ()
+    | _ => todo := next :: todo
+  return false
+
+/-- The paths of a split at `a`, with the one last that this thread keeps: a path that can come back to `a` is the start of the paths that
+are still to come, and the next split can use the other thread again. If it ran in there, this thread would do one short path and wait.
+In a loop with a summary it is the other way round: a path that comes to the head of the loop ends there. -/
+def longLast (a : Nat) (gs : Array MVarId) : X (Array MVarId) := do
+  let back ← gs.mapM fun g => do
+    let some w := wp? (← instantiateMVars (← g.getType)).consumeMData | return false
+    let some pc := wordLit? w.pc | return false
+    if pc == a then return false
+    let mut heads := []
+    for d in (← g.getDecl).lctx do
+      if !d.isImplementationDetail && d.type.isAppOfArity ``Again 3 then
+        if let some h := natLit? d.type.getAppArgs[0]! then heads := h :: heads
+    reaches pc a heads
+  let k := back.zipIdx.foldl (fun k (b, i) => if b then some i else k) none
+  let some k := k | return gs
+  return (gs.zipIdx.filter (·.2 != k)).map (·.1) ++ #[gs[k]!]
+
 /-- What one instruction made of a path. -/
 inductive Stepped where
   /-- at the return address of the function -/
@@ -821,6 +858,9 @@ partial def runAll (finish : MVarId → X Unit) (g : MVarId) : X Unit := do
       | .next new => pure new
     if let #[g] := new then runAll finish g
     else
+      let new ← match wordLit? w.pc with
+        | some a => longLast a new
+        | none => pure new
       if let some a := wordLit? w.pc then
         let n := (← get).opens.getD a 0 + 1
         modify fun s => { s with opens := s.opens.insert a n, due := if s.summ then none else some a }
@@ -1978,13 +2018,19 @@ elab "cm_run" : tactic => do
     let runs (join : Bool) (stat : IO.Ref LoopStat) (other : Option (IO.Ref (Option Exception) → IO.Ref (Option (Task Unit)) → MetaM Unit)) : MetaM ES := do
       let run (summ : Bool) (cx : Cx) : MetaM ES := do
         return (← ((if join then isolated g (runAll finish) else runAll finish g).run cx).run { summ }).2
+      -- the end of a run that has failed. Its thread must not go on: after `otherRun` it would take a core from the paths that are resumed. After
+      -- the first run nothing follows here, so there the thread is told and not waited for
+      let quiet (cx : Cx) (ex : Exception) : MetaM Unit := do
+        if join then stopThread cx ex else cx.failed.modify (·.or (some ex))
       let saved ← Meta.saveState
       let cx := { (← unsafe mkCx imgE) with join, stat }
       cx.other.set other
       try run false cx catch ex => do
         if (← found.get).isSome then stopThread cx ex; throw ex
         -- an unknown number of iterations, or one that this path could not count
-        unless ← (anyLoop.run cx).run' {} do throw ex
+        unless ← (anyLoop.run cx).run' {} do
+          quiet cx ex
+          throw ex
         stopThread cx ex
         if (← found.get).isSome then throw ex
         cmLog fun _ => return s!"with loop summaries, since: {← ex.toMessageData.toString}"
@@ -1992,7 +2038,7 @@ elab "cm_run" : tactic => do
         let cx' := { (← unsafe mkCx imgE) with join, stat, cellRun := cx.cellRun }
         cx'.other.set (← cx.other.get)
         try run true cx' catch ex => do
-          if (← found.get).isSome then stopThread cx' ex
+          if (← found.get).isSome then stopThread cx' ex else quiet cx' ex
           throw ex
     let saved ← Meta.saveState
     let stat ← IO.mkRef {}
