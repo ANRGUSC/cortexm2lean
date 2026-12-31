@@ -92,6 +92,12 @@ theorem getD_map_range (n j : Nat) (f : Nat → Byte) : ((List.range n).map f).g
   simp only [List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_range]
   by_cases h : j < n <;> simp [h]
 
+theorem getD_map (l : List Byte) (f : Byte → Byte) (j : Nat) : (l.map f).getD j 0 = if j < l.length then f (l.getD j 0) else 0 := by
+  simp only [List.getD_eq_getElem?_getD, List.getElem?_map]
+  by_cases h : j < l.length
+  · simp [h]
+  · simp [h, List.getElem?_eq_none (Nat.not_lt.1 h)]
+
 /-- Contents of a region of a size that is not known. -/
 def mout (n : Nat) (m : Mm) : List Byte := (List.range n).map m.get
 @[cm_post] theorem mout_base (B : List Byte) : mout B.length (.base fun j => B.getD j 0) = B := map_getD_range B

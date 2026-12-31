@@ -1,4 +1,4 @@
-import CortexM.Prove.Drive
+import CortexM.Prove.LoopTac
 import CortexM.Prove.Lists
 import CortexM.Prove.TruthTac
 /-! The tactic `prove_contract` for goals `MeetsContract image signature contract`. -/
@@ -78,7 +78,7 @@ unsafe def mkCx (imgE : Expr) : MetaM Cx := do
       sctx := sctx.setSimpTheorems (sctx.simpTheorems.push (← ({} : SimpTheorems).add (.fvar d.fvarId) #[] d.toExpr))
   let mut own : Simp.Simprocs := {}
   for n in #[``divLt, ``divLe, ``linAdd, ``linSub, ``linNeg, ``litFirst, ``msbLit, ``extApp, ``setApp, ``shrApp, ``maskLit, ``andMasks, ``orMask] do own ← own.add n true
-  return { image, imgE, sctx, procs := #[procs, own] }
+  return { image, imgE, sctx, procs := #[procs, own], failed := ← IO.mkRef none }
 
 /-- Names of the definitions that a contract is made of. -/
 partial def ownDefs (n : Name) : MetaM (Array Name) := do
@@ -290,7 +290,7 @@ def refuteFacts (full : Bool := true) : Y (Option Expr) := do
     if d.isImplementationDetail then continue
     let t ← instantiateMVars d.type
     unless ← isProp t do continue
-    if t.isAppOf ``Env.Ok || t.isForall && !t.isArrow then continue
+    if t.isAppOf ``Env.Ok || t.isAppOf ``Again || t.isForall && !t.isArrow then continue
     if t.isConstOf ``False then return some d.toExpr
     -- an equation of literals inside may settle the fact around it: a false one ends the path
     if (t.find? fun e => e.isAppOfArity ``Eq 3 && (wordLit? e.appArg!).isSome && (wordLit? e.appFn!.appArg!).isSome).isSome then
@@ -432,9 +432,6 @@ def isolated (g : MVarId) (act : MVarId → X Unit) : X Unit := do
   modify fun s => { s with nat := nat }
   g.assign h
 
-/-- The first error of a path, so that the others stop. -/
-initialize pathFailed : IO.Ref (Option Exception) ← IO.mkRef none
-
 /-- Add the constant `n` of other environments, and all that it needs. The kernel checks each of them here. -/
 partial def adopt (srcs : Array Environment) (n : Name) : CoreM Unit := do
   if (← getEnv).contains n then return
@@ -455,7 +452,7 @@ def forked (g : MVarId) (act : MVarId → X Unit) : X (X Unit) := do
       let (_, es) ← ((isolated g act).run cx).run { es with envs := some #[] }
       return (← instantiateMVars (mkMVar g), (es.envs.getD #[]).push (← getEnv))
     try withOptions (fun o => o.setBool `debug.skipKernelTC true) (run.run' mc ms)
-    catch ex => pathFailed.modify (·.or (some ex)); throw ex
+    catch ex => cx.failed.modify (·.or (some ex)); throw ex
   let f ← Core.wrapAsync body none
   let t ← EIO.asTask (f ())
   return do
@@ -470,11 +467,29 @@ def forked (g : MVarId) (act : MVarId → X Unit) : X (X Unit) := do
 /-- Run all paths, and `finish` each goal at the return address. After a split, each path is a theorem of its own. -/
 partial def runAll (finish : MVarId → X Unit) (g : MVarId) : X Unit := do
   if (← get).steps > (← read).maxSteps then throwError "step limit"
-  if let some ex ← pathFailed.get then throw ex
+  if let some ex ← (← read).failed.get then throw ex
   let ty := (← instantiateMVars (← g.getType)).consumeMData
   match wp? ty with
   | none => finish g
   | some w =>
+    -- loops with an unknown number of iterations
+    if (← get).summ then
+      let a? := wordLit? w.pc
+      let isIn (h e : Nat) : Bool := match a? with | some a => h ≤ a && a ≤ e | none => false
+      if (← get).atHead then modify fun s => { s with atHead := false } else
+        if let some (ih, h, e) ← insideLoop? g then
+          if a? == some h then return ← closeLoop g w ih
+          unless isIn h e do
+            let (g, eq?) ← leaveLoop g w ih
+            match eq? with
+            | none => return ← runAll finish g
+            | some f => if let some g ← absorb g f then runAll finish g
+                        return
+        modify fun s => { s with unroll := s.unroll.filter fun (h, e) => isIn h e }
+        if let some a := a? then
+          if let some g ← startLoop g w a then
+            modify fun s => { s with atHead := true }
+            return ← runAll finish g
     -- the lemma about the instruction must outlive a failed step
     if let some a := wordLit? w.pc then discard <| site a
     let saved ← Meta.saveState
@@ -520,7 +535,7 @@ partial def runAll (finish : MVarId → X Unit) (g : MVarId) : X Unit := do
 /-- Case split on the shape of the input, given by the parameters. -/
 elab "cm_shape" : tactic => do
   startEnv.set (some (← getEnv))
-  pathFailed.set none
+  codeCache.set {}; loopUsed.set false
   let g ← getMainGoal
   let ty ← instantiateMVars (← g.getType)
   let (any, sig) ← match_expr ty with
@@ -1093,7 +1108,7 @@ where
       if d.isImplementationDetail then continue
       let t ← instantiateMVars d.type
       unless ← isProp t do continue
-      if t.isAppOf ``Env.Ok || t.isForall && !t.isArrow then continue
+      if t.isAppOf ``Env.Ok || t.isAppOf ``Again || t.isForall && !t.isArrow then continue
       hyps := hyps.push d.toExpr
     let narrow := boundOf small
     if ty.isConstOf ``False then
@@ -1256,6 +1271,7 @@ where
     let (hj, g2) ← g2.intro `hj
     let _ := hj
     let g2 ← rwSplice g2
+    if hasFill m then return ← solveFilled g2 depth
     -- offsets that were written
     let mut offs : Array Nat := #[]
     let mut c := m
@@ -1303,6 +1319,48 @@ where
     let gs ← script gr (← `(tactic| ((try simp only [Mm.get]); (try simp only [List.getD_cons_zero, List.getD_cons_succ, getD_flat, getD_append, getD_slice, getD_take, getD_drop, List.length_reverse, bytes_length]); first | rfl | skip)))
     for g in gs do solveValue g depth
 
+  /-- Byte `j` of contents that a loop has filled, for any `j`: it is in the filled part or not. -/
+  solveFilled (g : MVarId) (depth : Nat) : X Unit := do
+    let gs ← script g (← `(tactic| (simp only [Mm.get, fill, gen_one, Size.bytes, getD_flat, flat_len, getD_append, getD_slice, getD_take, getD_drop, getD_bytes,
+      getD_replicate, getD_map, List.length_replicate, List.length_map, List.length_take, List.length_drop, List.length_append]; skip)))
+    for g in gs do byCondition g depth
+  byCondition (g : MVarId) (depth : Nat) (fuel : Nat := 64) : X Unit := g.withContext do
+    let ty ← instantiateMVars (← g.getType)
+    let c? := (ty.find? fun t => t.isAppOfArity ``ite 5 && !t.getAppArgs[1]!.hasLooseBVars).map (·.getAppArgs[1]!)
+    let some c := c? | leaf g depth
+    if fuel == 0 then throwError "not solved: {← ppGoal g}"
+    let useFact (g : MVarId) (h : Expr) : X Unit := g.withContext do
+      let ts ← ({} : SimpTheorems).add (.stx `h .missing) #[] h
+      let cx ← Simp.mkContext (config := { failIfUnchanged := false }) (simpTheorems := #[ts]) (congrTheorems := ← getSimpCongrTheorems)
+      let (some g, _) ← simpTarget g cx #[← Simp.getSimprocs] | return
+      byCondition g depth (fuel - 1)
+    match (← (decideP c).run #[]).1 with
+    | .yes h | .no h => useFact g h
+    | .open_ =>
+      let (s1, s2) ← g.byCases c `h
+      useFact s1.mvarId (← s1.mvarId.withContext <| mkEqTrue (mkFVar s1.fvarId))
+      useFact s2.mvarId (← s2.mvarId.withContext <| mkEqFalse (mkFVar s2.fvarId))
+  /-- An equation of bytes that may name the same elements by different indices. -/
+  leaf (g : MVarId) (depth : Nat) : X Unit := do
+    let g ← clean g
+    g.withContext do
+      if let some (_, a, b) := (← instantiateMVars (← g.getType)).eq? then
+        if let (some h, _) ← (sameIndex a b).run #[] then g.assign h; return
+      solveValue g depth
+  /-- Equal terms up to numbers that are equal by linear arithmetic. -/
+  sameIndex (a b : Expr) : Y (Option Expr) := do
+    if a == b then return some (← mkEqRefl a)
+    if a.hasLooseBVars || b.hasLooseBVars || !(a.isApp || b.isApp) then return none
+    if (← inferType a).isConstOf ``Nat then return ← omegaProve (natEq a b)
+    unless a.isApp && b.isApp && a.getAppFn == b.getAppFn && a.getAppNumArgs == b.getAppNumArgs do return none
+    let mut h ← mkEqRefl a.getAppFn
+    for (x, y) in a.getAppArgs.zip b.getAppArgs do
+      if x == y then h ← mkCongrFun h x
+      else
+        let some h' ← sameIndex x y | return none
+        h ← mkCongr h h'
+    return some h
+
 elab "cm_solve" : tactic => do
   let gs ← getUnsolvedGoals
   for g in gs do
@@ -1345,7 +1403,14 @@ elab "cm_run" : tactic => do
      for g in gs do
       let (gs, _) ← Elab.runTactic g (← `(tactic| first | (cm_post <;> cm_solve)))  -- `first`: an error is an error, not a `sorry`
       unless gs.isEmpty do throwError "open goals"
-    let (_, st) ← ((runAll finish g).run cx).run {}
+    let saved ← Meta.saveState
+    let (_, st) ← try ((runAll finish g).run cx).run { summ := true } catch ex => do
+      -- what a summary leaves open may be closed for each number of iterations alone
+      unless ← loopUsed.get do throw ex
+      cmLog fun _ => return s!"without loop summaries, since: {← ex.toMessageData.toString}"
+      saved.restore
+      let cx ← unsafe mkCx imgE
+      ((runAll finish g).run cx).run {}
     let t1 ← IO.monoMsNow
     if (← IO.getEnv "CMSTAT").isSome then
       IO.eprintln s!"steps {st.steps} splits {st.paths} omega {st.omegas} ms {t1 - t0}"
