@@ -452,37 +452,80 @@ structure Job where
   task : IO.Ref (Option (Task (Except Exception (Expr × Environment))))
   proof : IO.Ref (Option Expr)
 
-/-- The one path that runs in a thread. Many at once would keep all their environments until the main thread asks for them. -/
-initialize running : IO.Ref (Option Job) ← IO.mkRef none
+/-- The paths in threads that are not taken over yet. -/
+initialize running : IO.Ref (Array Job) ← IO.mkRef #[]
+
+/-- Below this resident memory (in kB) a path may get a thread: half of the 6 GB that one proof may use. A thread saves time, but what it
+built stays in memory until the main thread takes it over, so above this the paths run one after the other. -/
+def threadsBelow : Nat := 3 * 1024 * 1024
+
+/-- Resident memory of this process in kB. `none` where the system doesn't tell: then there are no threads. -/
+def residentKB : IO (Option Nat) := do
+  try
+    for l in ← IO.FS.lines "/proc/self/status" do
+      if l.startsWith "VmRSS:" then return (l.splitOn " ").findSome? (·.toNat?)
+    return none
+  catch _ => return none
 
 /-- Wait for the thread, have the kernel check its theorems here, and let go of its environment. -/
 def Job.collect (j : Job) : CoreM Unit := do
   let some t ← j.task.get | return
   j.task.set none
-  running.set none
   match ← IO.wait t with
   | .ok (h, env) =>
     for c in h.getUsedConstants do adopt #[env] c
     j.proof.set (some h)
   | .error e => throw e
 
-/-- Stop the thread of a run that has failed and wait until it has: its theorems, its error and its memory are not for the next run. -/
+/-- Processor time of this process so far, all threads together, in ms (Linux counts it in units of 10 ms). -/
+def cpuMs : IO (Option Nat) := do
+  try
+    -- the name of the program is in parentheses and may contain spaces: count from its end
+    let rest := ((← IO.FS.readFile "/proc/self/stat").splitOn ")").getLast!
+    let xs := (rest.splitOn " ").toArray
+    let (some u, some k) := (xs[12]?.bind (·.toNat?), xs[13]?.bind (·.toNat?)) | return none
+    return some (10 * (u + k))
+  catch _ => return none
+
+/-- Wall time and processor time in ms at the last look, and whether a core was idle then. -/
+initialize lastLook : IO.Ref (Nat × Nat × Bool) ← IO.mkRef (0, 0, false)
+
+/-- Whether less than one and a half cores were in use over the last second or more. The kernel checks finished paths beside the main
+thread, and where that keeps the second core busy a path in a thread only slows both down. Not known yet, or not told: no. -/
+def coreIdle : IO Bool := do
+  let some cpu ← cpuMs | return false
+  let now ← IO.monoMsNow
+  let (t, c, idle) ← lastLook.get
+  if t == 0 then lastLook.set (now, cpu, false); return false
+  if now - t < 1000 then return idle
+  let idle := 2 * (cpu - c) < 3 * (now - t)
+  lastLook.set (now, cpu, idle)
+  return idle
+
+/-- Stop the threads of a run that has failed and wait until they have: their theorems, errors and memory are not for the next run. -/
 def stopThread (cx : Cx) (ex : Exception) : CoreM Unit := do
   cx.failed.modify (·.or (some ex))
-  if let some j ← running.get then
+  for j in ← running.get do
     if let some t ← j.task.get then discard <| IO.wait t
     j.task.set none
-  running.set none
+  running.set #[]
 
-/-- Prove `g` in a thread of its own if none is running, otherwise here. The result is the action that waits for the proof and assigns
-`g`. The thread leaves out the kernel; `adopt` has the kernel check its theorems in the main thread. A thread starts no other one. -/
+/-- Prove `g` in a thread of its own if there is memory for it, otherwise here. The result is the action that waits for the proof and
+assigns `g`. A thread also needs an idle core, see `coreIdle`. It leaves out the kernel; `adopt` has the kernel check its theorems in the main thread. A thread starts no other one. -/
 def forked (g : MVarId) (act : MVarId → X Unit) : X (X Unit) := do
   let here : X (X Unit) := do isolated g act; return pure ()
   if (← get).inThread then return ← here
-  if let some j ← running.get then
-    let some t ← j.task.get | throwError "path without a thread"
-    unless ← IO.hasFinished t do return ← here
-    j.collect
+  -- take over what is done
+  let mut left := #[]
+  for j in ← running.get do
+    match ← j.task.get with
+    | none => pure ()
+    | some t => if ← IO.hasFinished t then j.collect else left := left.push j
+  running.set left
+  -- one for each core: more would only wait, and start later without a look at the memory
+  if left.size ≥ 2 then return ← here
+  if (← residentKB).getD threadsBelow ≥ threadsBelow then return ← here
+  unless ← coreIdle do return ← here
   let cx ← read; let es ← get
   let mc ← readThe Meta.Context; let ms ← getThe Meta.State
   let body (_ : Unit) : CoreM (Expr × Environment) := do
@@ -493,7 +536,7 @@ def forked (g : MVarId) (act : MVarId → X Unit) : X (X Unit) := do
     catch ex => cx.failed.modify (·.or (some ex)); throw ex
   let f ← Core.wrapAsync body none
   let j : Job := { task := ← IO.mkRef (some (← EIO.asTask (f ()))), proof := ← IO.mkRef none }
-  running.set (some j)
+  running.modify (·.push j)
   return do
     j.collect
     let some h ← j.proof.get | throwError "path without a proof"
@@ -577,7 +620,8 @@ partial def runAll (finish : MVarId → X Unit) (g : MVarId) : X Unit := do
 elab "cm_shape" : tactic => do
   startEnv.set (some (← getEnv))
   codeCache.set {}; loopStat.set {}; asked.set {}
-  running.set none
+  running.set #[]
+  lastLook.set (0, 0, false)
   tableLits.set {}
   let g ← getMainGoal
   let ty ← instantiateMVars (← g.getType)
