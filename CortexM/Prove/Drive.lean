@@ -1232,6 +1232,94 @@ def natAdd (a b : Expr) : Expr := mkApp6 (mkConst ``HAdd.hAdd [0, 0, 0]) (mkCons
 def ltE (a b : Expr) : Expr := mkApp4 (mkConst ``LT.lt [0]) (mkConst ``Nat) (mkConst ``instLTNat) a b
 def wordNat (x : Expr) : Expr := mkApp2 (mkConst ``BitVec.toNat) (mkNatLit 32) x
 
+def nAdd (a : Expr) (n : Nat) : Expr :=
+  match natLit? a with
+  | some k => mkNatLit (k + n)
+  | none => mkApp6 (mkConst ``HAdd.hAdd [0, 0, 0]) (mkConst ``Nat) (mkConst ``Nat) (mkConst ``Nat)
+      (mkApp2 (mkConst ``instHAdd [0]) (mkConst ``Nat) (mkConst ``instAddNat)) a (mkNatLit n)
+
+/-- Whether a loop has filled a part of these contents. -/
+partial def hasFill (m : Expr) : Bool :=
+  match m.getAppFnArgs with
+  | (``Mm.wr, #[_, _, _, m']) => hasFill m'
+  | (``Mm.base, #[f]) => f.isAppOfArity ``fill 4
+  | _ => false
+
+/-- Which value of a sequence with `s` bytes each is at `off`, if the first is at `o`. -/
+def valueIndex (o off : Expr) (s : Nat) : Option Expr := do
+  let a ← offWord? off; let b ← offWord? o
+  let (l, st) := (parseLin (wSub a b)).run {}
+  let p := polyOf l st.atoms.size
+  guard (s > 0 && p.all (· % s == 0))
+  return buildLin st.atoms (p.map (· / s))
+
+/-- Value of a load at an offset that is not a literal, or from contents that a loop has filled. -/
+partial def symLoad (m sz off : Expr) : Y (Expr × Expr) := do
+  let lhs := mkApp3 (mkConst ``Mm.load) sz off m
+  match m.getAppFnArgs with
+  | (``Mm.wr, #[o, s, v, m']) =>
+    let some k := byteAt.szOf s | throwError "size"
+    let some n := byteAt.szOf sz | throwError "size"
+    let le (a b : Expr) := mkAppM ``LE.le #[a, b]
+    let p := mkOr (← le (nAdd o k) off) (← le (nAdd off n) o)
+    let skip (h : Expr) : Y (Expr × Expr) := do
+      let (x, hx) ← symLoad m' sz off
+      let pr ← mkAppOptM ``load_skip #[o, off, s, sz, v, x, m', h, hx]
+      return (x, pr)
+    if let (some a, some b) := (natLit? o, natLit? off) then
+      if a + k ≤ b || b + n ≤ a then return ← skip (← mkDecideProof p)
+      if a != b || k != n then
+        if let some v ← loadAt sz b m then return (v, ← mkExpectedTypeHint (← mkEqRefl v) (← mkEq lhs v))
+    if let some h ← omegaProve p then return ← skip h
+    if k == n then
+      if let some h ← omegaProve (← mkEq o off) then
+        let x := mkApp2 (mkConst ``Size.trunc) sz v
+        return (x, ← mkAppOptM ``load_same #[o, off, s, sz, v, m', h, ← mkEqRefl s])
+      if n == 1 then
+        let (x, hx) ← symLoad m' sz off
+        let pr ← mkAppOptM ``load_ite #[o, off, v, x, m', hx]
+        let_expr Eq _ _ rhs := ← inferType pr | throwError "load"
+        return (rhs, pr)
+    if (← getThe ES).probing then return ← skip (← mkFreshExprSyntheticOpaqueMVar p)
+    want (.vars (← smallVars off)) m!"load over a store at an unknown distance {off} {o}"
+  | (``Mm.base, #[f]) =>
+    if let (``fill, #[o, n, g, f0]) := f.getAppFnArgs then return ← filled o n g f0
+    if let some b := natLit? off then
+      if let some v ← loadAt sz b m then return (v, ← mkExpectedTypeHint (← mkEqRefl v) (← mkEq lhs v))
+    let v := mkApp3 (mkConst ``rdf) f sz off
+    return (v, ← mkExpectedTypeHint (← mkEqRefl v) (← mkEq lhs v))
+  | _ => throwError "memory {m}"
+where
+  /-- From `fill o n g f0`: before or after the filled part, one of its values, or a byte on either side. -/
+  filled (o n g f0 : Expr) : Y (Expr × Expr) := do
+    let some k := byteAt.szOf sz | throwError "size"
+    unless f0.isAppOfArity ``Mm.get 1 do throwError "contents {f0}"
+    let m' := f0.appArg!
+    let p := mkOr (leE (natAdd o n) off) (leE (nAdd off k) o)
+    let skip (h : Expr) : Y (Expr × Expr) := do
+      let (x, hx) ← symLoad m' sz off
+      return (x, mkAppN (mkConst ``fill_skip) #[o, n, off, g, m', sz, x, h, hx])
+    if let some h ← omegaProve p then return ← skip h
+    if (← getThe ES).probing then return ← skip (← mkFreshExprSyntheticOpaqueMVar p)
+    unless g.isAppOfArity ``gen 2 do throwError "a loop reads what it stores"
+    let some s := natLit? g.appFn!.appArg! | throwError "stride"
+    let v := g.appArg!
+    let some i := valueIndex o off s | want (.vars (← smallVars off)) m!"load across the values of a loop {off} {o}"
+    let val := mkApp2 (mkConst ``Size.trunc) sz (mkApp v i).headBeta
+    if s == k then
+      let hi := natEq off (natAdd o (natMul s (wordNat i)))
+      if let some h2 ← omegaProve (leE (nAdd (natMul s (wordNat i)) s) n) then
+        if let some h1 ← omegaProve hi then
+          return (val, mkAppN (mkConst ``fill_load) #[o, n, off, mkNatLit s, i, v, f0, sz, ← mkEqRefl (mkNatLit s), h1, h2])
+    if s == 1 && k == 1 then
+      let c := mkAnd (leE o off) (ltE off (natAdd o n))
+      if let some h ← omegaProve (← mkArrow c (natEq off (natAdd o (wordNat i)))) then
+        let (x, hx) ← symLoad m' sz off
+        let inst ← synthInstance (mkApp (mkConst ``Decidable) c)
+        let pr := mkAppN (mkConst ``fill_ite) #[o, n, off, i, v, m', x, h, hx]
+        return (mkApp5 (mkConst ``ite [1]) wordTy c inst val x, pr)
+    want (.vars (← smallVars off)) m!"load at the edge of what a loop has stored {off} {o}"
+
 /-- Read bytes at literal places of contents that a loop has filled: from the filled part, or from below it. `none` if there are none. -/
 partial def noFills (e0 : Expr) (fuel : Nat := 8) : Y (Option (Expr × Expr)) := do
   let mut e := e0; let mut pr : Option Expr := none
@@ -1245,6 +1333,7 @@ partial def noFills (e0 : Expr) (fuel : Nat := 8) : Y (Option (Expr × Expr)) :=
         if seen.contains x then continue
         seen := seen.insert x
         if (x.isAppOfArity ``fill 5 || x.isAppOfArity ``Mm.get 2) && !x.hasLooseBVars && (natLit? x.appArg!).isSome then ts := ts.push x
+        else if x.isAppOfArity ``Mm.load 3 && !x.hasLooseBVars then ts := ts.push x
         else todo := todo ++ x.getAppArgs
     if ts.isEmpty then break
     let mut thms : SimpTheorems := {}
@@ -1267,6 +1356,12 @@ partial def noFills (e0 : Expr) (fuel : Nat := 8) : Y (Option (Expr × Expr)) :=
   return some (r.expr, ← mkEqTrans p (← r.getProof))
 where
   one (t : Expr) : Y (Option Expr) := do
+    if t.isAppOfArity ``Mm.load 3 then
+      -- over a store at a place that is not a literal
+      let #[sz, off, m] := t.getAppArgs | return none
+      let (x, h) ← symLoad m sz off
+      if x == t then return none
+      return some (← mkExpectedTypeHint h (← mkEq t x))
     let some j := natLit? t.appArg! | return none
     if t.isAppOfArity ``Mm.get 2 then
       let some v ← byteAt t.appFn!.appArg! j | return none
@@ -1285,12 +1380,15 @@ where
     let b := mkApp4 (mkConst ``BitVec.extractLsb') (mkNatLit 32) (mkNatLit (8 * (k % s))) (mkNatLit 8) w
     return some (← mkExpectedTypeHint (mkAppN (mkConst ``fill_in) #[a, n, jE, g, f, h]) (← mkEq t b))
 
+/-- A load that evaluation alone did not settle. -/
+def unread (e : Expr) : Bool := e.isAppOf ``fill || e.isAppOfArity ``Mm.load 3
+
 /-- `noFills` for the arguments of `regs ..`. -/
 def regsNoFills (r : Expr) : Y (Option (Expr × Expr)) := do
-  unless r.isAppOfArity ``regs 16 && (r.find? (·.isAppOf ``fill)).isSome do return none
+  unless r.isAppOfArity ``regs 16 && (r.find? unread).isSome do return none
   let mut out := #[]; let mut hs := #[]
   for x in r.getAppArgs do
-    match ← if (x.find? (·.isAppOf ``fill)).isSome then noFills x else pure none with
+    match ← if (x.find? unread).isSome then noFills x else pure none with
     | some (y, h) => out := out.push y; hs := hs.push h
     | none => out := out.push x; hs := hs.push (← mkEqRefl x)
   let r' := mkAppN r.getAppFn out
@@ -1347,7 +1445,7 @@ def rule (n : Name) (w : WPv) (named : List (Name × Expr)) : Y Expr := do
 /-- Evaluate and simplify; proof of `raw = result`. -/
 def evS (w : WPv) (raw : Expr) : Y (Expr × Expr) := do
   let (e, h?) ← evAbs (valuesOf w.r w.f w.C) raw ev
-  if (e.find? (·.isAppOf ``fill)).isSome then
+  if (e.find? unread).isSome then
     if let some (e', h') ← noFills e then return (e', ← match h? with | some h => mkEqTrans h h' | none => pure h')
   let r ← sv e
   let some h := h? | return (r.expr, ← r.getProof)
@@ -1439,94 +1537,6 @@ def modProof (s : SegAt) (n : Nat) : Y Expr := do
   if let some h ← omegaProve p then return h
   if (← getThe ES).probing then return ← mkFreshExprSyntheticOpaqueMVar p
   throwError "alignment not proved: {p}"
-
-def nAdd (a : Expr) (n : Nat) : Expr :=
-  match natLit? a with
-  | some k => mkNatLit (k + n)
-  | none => mkApp6 (mkConst ``HAdd.hAdd [0, 0, 0]) (mkConst ``Nat) (mkConst ``Nat) (mkConst ``Nat)
-      (mkApp2 (mkConst ``instHAdd [0]) (mkConst ``Nat) (mkConst ``instAddNat)) a (mkNatLit n)
-
-/-- Whether a loop has filled a part of these contents. -/
-partial def hasFill (m : Expr) : Bool :=
-  match m.getAppFnArgs with
-  | (``Mm.wr, #[_, _, _, m']) => hasFill m'
-  | (``Mm.base, #[f]) => f.isAppOfArity ``fill 4
-  | _ => false
-
-/-- Which value of a sequence with `s` bytes each is at `off`, if the first is at `o`. -/
-def valueIndex (o off : Expr) (s : Nat) : Option Expr := do
-  let a ← offWord? off; let b ← offWord? o
-  let (l, st) := (parseLin (wSub a b)).run {}
-  let p := polyOf l st.atoms.size
-  guard (s > 0 && p.all (· % s == 0))
-  return buildLin st.atoms (p.map (· / s))
-
-/-- Value of a load at an offset that is not a literal, or from contents that a loop has filled. -/
-partial def symLoad (m sz off : Expr) : Y (Expr × Expr) := do
-  let lhs := mkApp3 (mkConst ``Mm.load) sz off m
-  match m.getAppFnArgs with
-  | (``Mm.wr, #[o, s, v, m']) =>
-    let some k := byteAt.szOf s | throwError "size"
-    let some n := byteAt.szOf sz | throwError "size"
-    let le (a b : Expr) := mkAppM ``LE.le #[a, b]
-    let p := mkOr (← le (nAdd o k) off) (← le (nAdd off n) o)
-    let skip (h : Expr) : Y (Expr × Expr) := do
-      let (x, hx) ← symLoad m' sz off
-      let pr ← mkAppOptM ``load_skip #[o, off, s, sz, v, x, m', h, hx]
-      return (x, pr)
-    if let (some a, some b) := (natLit? o, natLit? off) then
-      if a + k ≤ b || b + n ≤ a then return ← skip (← mkDecideProof p)
-      if a != b || k != n then
-        if let some v ← loadAt sz b m then return (v, ← mkExpectedTypeHint (← mkEqRefl v) (← mkEq lhs v))
-    if let some h ← omegaProve p then return ← skip h
-    if k == n then
-      if let some h ← omegaProve (← mkEq o off) then
-        let x := mkApp2 (mkConst ``Size.trunc) sz v
-        return (x, ← mkAppOptM ``load_same #[o, off, s, sz, v, m', h, ← mkEqRefl s])
-      if n == 1 then
-        let (x, hx) ← symLoad m' sz off
-        let pr ← mkAppOptM ``load_ite #[o, off, v, x, m', hx]
-        let_expr Eq _ _ rhs := ← inferType pr | throwError "load"
-        return (rhs, pr)
-    if (← getThe ES).probing then return ← skip (← mkFreshExprSyntheticOpaqueMVar p)
-    want (.vars (← smallVars off)) m!"load over a store at an unknown distance {off} {o}"
-  | (``Mm.base, #[f]) =>
-    if let (``fill, #[o, n, g, f0]) := f.getAppFnArgs then return ← filled o n g f0
-    if let some b := natLit? off then
-      if let some v ← loadAt sz b m then return (v, ← mkExpectedTypeHint (← mkEqRefl v) (← mkEq lhs v))
-    let v := mkApp3 (mkConst ``rdf) f sz off
-    return (v, ← mkExpectedTypeHint (← mkEqRefl v) (← mkEq lhs v))
-  | _ => throwError "memory {m}"
-where
-  /-- From `fill o n g f0`: before or after the filled part, one of its values, or a byte on either side. -/
-  filled (o n g f0 : Expr) : Y (Expr × Expr) := do
-    let some k := byteAt.szOf sz | throwError "size"
-    unless f0.isAppOfArity ``Mm.get 1 do throwError "contents {f0}"
-    let m' := f0.appArg!
-    let p := mkOr (leE (natAdd o n) off) (leE (nAdd off k) o)
-    let skip (h : Expr) : Y (Expr × Expr) := do
-      let (x, hx) ← symLoad m' sz off
-      return (x, mkAppN (mkConst ``fill_skip) #[o, n, off, g, m', sz, x, h, hx])
-    if let some h ← omegaProve p then return ← skip h
-    if (← getThe ES).probing then return ← skip (← mkFreshExprSyntheticOpaqueMVar p)
-    unless g.isAppOfArity ``gen 2 do throwError "a loop reads what it stores"
-    let some s := natLit? g.appFn!.appArg! | throwError "stride"
-    let v := g.appArg!
-    let some i := valueIndex o off s | want (.vars (← smallVars off)) m!"load across the values of a loop {off} {o}"
-    let val := mkApp2 (mkConst ``Size.trunc) sz (mkApp v i).headBeta
-    if s == k then
-      let hi := natEq off (natAdd o (natMul s (wordNat i)))
-      if let some h2 ← omegaProve (leE (nAdd (natMul s (wordNat i)) s) n) then
-        if let some h1 ← omegaProve hi then
-          return (val, mkAppN (mkConst ``fill_load) #[o, n, off, mkNatLit s, i, v, f0, sz, ← mkEqRefl (mkNatLit s), h1, h2])
-    if s == 1 && k == 1 then
-      let c := mkAnd (leE o off) (ltE off (natAdd o n))
-      if let some h ← omegaProve (← mkArrow c (natEq off (natAdd o (wordNat i)))) then
-        let (x, hx) ← symLoad m' sz off
-        let inst ← synthInstance (mkApp (mkConst ``Decidable) c)
-        let pr := mkAppN (mkConst ``fill_ite) #[o, n, off, i, v, m', x, h, hx]
-        return (mkApp5 (mkConst ``ite [1]) wordTy c inst val x, pr)
-    want (.vars (← smallVars off)) m!"load at the edge of what a loop has stored {off} {o}"
 
 /-- Common arguments of the memory rules. -/
 def memArgs (w : WPv) (s : SegAt) (bytes : Nat) : Y (List (Name × Expr)) := do
