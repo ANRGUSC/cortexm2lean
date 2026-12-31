@@ -864,7 +864,7 @@ partial def runAll (finish : MVarId → X Unit) (g : MVarId) : X Unit := do
       if (← get).named then modify fun s => { s with named := false } else
         if let some a := wordLit? w.pc then
           let head ← isHead a
-          if head || (← testsBack a) then
+          if head || (← branches a) then
             let mut g ← nameState g .all
             if head then
               let n := (← get).arrivals.getD a 0

@@ -4,7 +4,7 @@ import CortexM.Prove.RoundWords
 
 Unrolled, a round holds the terms of all rounds before it, so every question to the arithmetic gets longer, and the contract, which says the
 same in its own words, can't be compared at that depth. This run does three things about it.
-1. At the head of a loop, and before the test that ends a round, each computed value gets a name: a new word that is equal to it (`nameState`). The equation is kept out of sight of
+1. At the head of a loop, and before each branch, each computed value gets a name: a new word that is equal to it (`nameState`). The equation is kept out of sight of
    the other tactics. What the round computes is then written with the names of the round before.
 2. The words of the contract are replaced by names and pairs of names, one round at a time, from the inside (`proveMatch`).
 3. The contract is not unfolded as a whole but evaluated from the outside in, as far as the tests of the path decide it (`evaluate`). The premise
@@ -26,10 +26,12 @@ initialize roundRecs : IO.Ref (Array Name) ← IO.mkRef #[]
 /-- Targets of jumps back, read off the code, for the image of this proof. -/
 initialize backTargets : IO.Ref (Option (Std.HashSet Nat)) ← IO.mkRef none
 
-/-- Whether the instruction at `a` jumps back under a condition. -/
-def testsBack (a : Nat) : X Bool := do
-  let some (.b c d, _) ← peek a | return false
-  return !(c matches .al) && (a + 4 + d.toNat) % 2 ^ 32 ≤ a
+/-- Whether the instruction at `a` is a test. -/
+def branches (a : Nat) : X Bool := do
+  match ← peek a with
+  | some (.b c _, _) => return !(c matches .al)
+  | some (.cbz .., _) => return true
+  | _ => return false
 
 def isHead (a : Nat) : X Bool := do
   let hs ← match ← backTargets.get with
