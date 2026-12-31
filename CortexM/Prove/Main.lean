@@ -1679,8 +1679,11 @@ elab "cm_run" : tactic => do
       let first := (← get).longTab
       let saved ← Meta.saveState
       try run first catch ex =>
+        cmLog fun _ => return s!"path end, table route {first}: {((← ex.toMessageData.toString).replace "\n" " ").take 400}"
         saved.restore
-        try run (!first) catch _ => throw ex
+        try run (!first) catch ex' =>
+          cmLog fun _ => return s!"path end, table route {!first}: {((← ex'.toMessageData.toString).replace "\n" " ").take 400}"
+          throw ex
     let saved ← Meta.saveState
     let (_, st) ← try ((runAll finish g).run cx).run {} catch ex => do
       -- an unknown number of iterations, or one that this path could not count: once more with loop summaries
