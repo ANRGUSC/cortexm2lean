@@ -421,6 +421,7 @@ empty caches. -/
 def isolated (g : MVarId) (act : MVarId → X Unit) : X Unit := do
   let saved ← Meta.saveState
   let nat := (← get).nat
+  let st ← get
   act g
   let ty ← instantiateMVars (← g.getType)
   let h ← instantiateMVars (mkMVar g)
@@ -434,7 +435,8 @@ def isolated (g : MVarId) (act : MVarId → X Unit) : X Unit := do
   setEnv env
   -- the kernel checks the theorem in one of these tasks, which also holds its error if there is one
   modifyThe Core.State fun s => { s with snapshotTasks := tasks }
-  modify fun s => { s with nat := nat }
+  -- what this path has learnt about loops is not for the next one, or the result would depend on which paths run in the other thread
+  modify fun s => { s with nat := nat, unroll := st.unroll, opens := st.opens, due := st.due, hopeless := st.hopeless, retry := st.retry, retries := st.retries, atHead := st.atHead }
   g.assign h
 
 /-- Add the constant `n` of other environments, and all that it needs. The kernel checks each of them here. -/
@@ -962,7 +964,7 @@ where
     | _ => return i
 
 /-- Lengths of lists that contracts build. -/
-macro "cm_lengths" : tactic => `(tactic| try simp only [mout_length, splice_len, slice, flat_len, bytes_length, List.length_take, List.length_drop, List.length_map, List.length_range, List.length_reverse, List.length_append, List.length_cons, List.length_nil, List.length_replicate, List.length_zipWith, List.length_zip, List.length_mapIdx, List.length_zipIdx, List.length_set, List.length_modify, List.length_ofFn])
+macro "cm_lengths" : tactic => `(tactic| try simp only [mout_length, splice_len, slice, flat_len, bytes_length, List.length_take, List.length_drop, List.length_map, List.length_range, List.length_reverse, List.length_append, List.length_cons, List.length_nil, List.length_replicate, List.length_zipWith, List.length_zip, List.length_mapIdx, List.length_zipIdx, List.length_set, List.length_modify, List.length_ofFn, List.length_dropLast])
 
 /-- Close a goal about values. -/
 partial def solveValue (g : MVarId) (depth : Nat := 0) : X Unit := do
@@ -976,8 +978,11 @@ partial def solveValue (g : MVarId) (depth : Nat := 0) : X Unit := do
   g.withContext do
     let ty ← whnfR (← instantiateMVars (← g.getType))
     -- a condition that the facts decide, or that selects a list
-    if let some c := findIte ty then
-      if !c.hasLooseBVars && !c.hasExprMVar && !ty.isAppOf ``And then
+    let usable (c : Expr) : Bool := !c.hasLooseBVars && !c.hasExprMVar && !ty.isAppOf ``And
+    -- only if the first condition can't be used: one that chooses between lists. Conditions inside values stay for later
+    let choosesList (_ : Unit) := (ty.find? fun t => t.isAppOfArity ``ite 5 && !t.getAppArgs[1]!.hasLooseBVars && t.getAppArgs[0]!.isAppOf ``List).map (·.getAppArgs[1]!)
+    if let some c := ((findIte ty).filter usable) <|> choosesList () then
+      if usable c then
         let viaFact (g : MVarId) (h : Expr) : X (Option MVarId) := g.withContext do
           -- as a rule for the condition itself: an equation `x = f x` would loop
           let hT ← instantiateMVars (← inferType h)
@@ -1047,6 +1052,10 @@ partial def solveValue (g : MVarId) (depth : Nat := 0) : X Unit := do
     if ← bitwise g then return
     if !ty.hasFVar then
       if let some h ← observing? (m := MetaM) (decideChecked ty) then g.assign h; return
+    -- the same bytes of a list, by indices that are equal numbers
+    if (ty.find? (·.isAppOfArity ``List.getD 4)).isSome then
+      if let some (_, a, b) := ty.eq? then
+        if let (some h, _) ← (sameIndex a b).run #[] then g.assign h; return
     cmLog fun _ => return s!"open: {← ppGoal g}"
     if depth > 0 then
       if let some h := (← refuteFacts.run #[]).1 then
@@ -1110,6 +1119,17 @@ partial def solveValue (g : MVarId) (depth : Nat := 0) : X Unit := do
           return true
         catch _ => saved.restore; return false : MetaM Bool)
       if ok then return
+    -- a truth value inside that the facts decide
+    if depth < 9 then
+      if let some t := ty.find? fun t => t.isAppOfArity ``Decidable.decide 2 && !t.hasLooseBVars && !t.appFn!.appArg!.hasExprMVar then
+        match (← (decideP t.appFn!.appArg!).run #[]).1 with
+        | .open_ => pure ()
+        | .yes h | .no h =>
+          let ts ← ({} : SimpTheorems).add (.stx `h .missing) #[] h
+          let cx ← read
+          let (g?, _) ← simpTarget g (cx.sctx.setSimpTheorems (cx.sctx.simpTheorems.push ts)) cx.procs
+          let some g' := g? | return
+          if (← instantiateMVars (← g'.getType)) != ty then return ← solveValue g' (depth + 1)
     -- a condition inside
     if depth < 9 then
       if let some c := findIte ty then
@@ -1133,6 +1153,18 @@ partial def solveValue (g : MVarId) (depth : Nat := 0) : X Unit := do
     if let some h := (← refuteFacts.run #[]).1 then
       g.assign (← mkFalseElim (← g.getType) h)
       return
+    -- facts that contradict each other in their conditions
+    if (ty.isConstOf ``False || !ty.hasFVar) && depth < 6 then
+      let g' ← if ty.isConstOf ``False then pure g else g.exfalso
+      if ← refuteCases g' then return
+      if g' != g then throwError "not solved: {← ppGoal g'}"
+    -- a fact with alternatives: each of them alone
+    if ty.isConstOf ``False && depth < 6 then
+      for d in (← getLCtx).decls.toList.reduceOption.reverse do
+        if d.isImplementationDetail || !(← instantiateMVars d.type).isAppOfArity ``Or 2 then continue
+        for a in ← g.cases d.fvarId do
+          if let some g ← splitFacts a.mvarId then solveValue g (depth + 1)
+        return
     -- an inequation of two words that are equal bit by bit
     if ty.isConstOf ``False then
       for d in (← getLCtx).decls.toList.reduceOption.reverse.take 4 do
@@ -1142,8 +1174,54 @@ partial def solveValue (g : MVarId) (depth : Nat := 0) : X Unit := do
         if ← bitwise m.mvarId! then
           g.assign (mkApp d.toExpr m)
           return
+    -- the facts may rule this case out
+    if depth > 0 || (← getLCtx).any fun d => !d.isImplementationDetail && (d.type.find? fun e => e.isAppOfArity ``Or 2).isSome then
+      let m ← mkFreshExprSyntheticOpaqueMVar (mkConst ``False)
+      if ← refuteCases m.mvarId! then g.assign (← mkFalseElim (← g.getType) m); return
     throwError "not solved: {← ppGoal g}"
 where
+  /-- For the goal `False`: the conditions inside of facts (under `∧`, `∨`, `¬`, `if`, `decide`) that the other facts decide are evaluated, others are tried
+  both ways, until a fact is false in each case. -/
+  refuteCases (g : MVarId) (fuel : Nat := 4) : X Bool := g.withContext do
+    let atom (e : Expr) : Bool := (e.isAppOfArity ``Eq 3 || e.isAppOfArity ``LE.le 4 || e.isAppOfArity ``LT.lt 4) && !e.hasLooseBVars && e.hasFVar
+    let mut facts : Array LocalDecl := #[]; let mut atoms : Array Expr := #[]
+    for d in ← getLCtx do
+      if d.isImplementationDetail then continue
+      let t ← instantiateMVars d.type
+      if t.isForall || t.isAppOf ``Env.Ok || t.isAppOf ``Again || !(← isProp t) then continue
+      let mut here := #[]; let mut todo := #[t]; let mut n := 0
+      while !todo.isEmpty && n < 200 do
+        let e := todo.back!; todo := todo.pop; n := n + 1
+        if let .app .. := e then
+          if e.isAppOfArity ``Decidable.decide 2 || e.isAppOfArity ``ite 5 then
+            let p := e.getAppArgs[if e.isAppOf ``ite then 1 else 0]!
+            if atom p then here := here.push p
+          else if e.isAppOfArity ``And 2 || e.isAppOfArity ``Or 2 || e.isAppOfArity ``Not 1 then
+            for p in e.getAppArgs do if atom p then here := here.push p
+          todo := todo ++ e.getAppArgs
+      if (t.not?.map atom).getD false then here := here.filter (· != t.appArg!)
+      if here.isEmpty then continue
+      facts := facts.push d
+      for p in here do unless atoms.contains p || atoms.size ≥ 12 do atoms := atoms.push p
+    if facts.isEmpty then return false
+    let cx ← read
+    let mut ts := cx.sctx.simpTheorems; let mut unknown : Option Expr := none
+    for p in atoms do
+      match (← (decideP p).run #[]).1 with
+      | .yes h | .no h => ts := ts.push (← ({} : SimpTheorems).add (.stx `h .missing) #[] h)
+      | .open_ => if unknown.isNone then unknown := some p
+    for d in facts do
+      let r := (← simp (← instantiateMVars d.type) (cx.sctx.setSimpTheorems ts) cx.procs).1
+      if r.expr.isConstOf ``False then
+        g.assign (← match r.proof? with | some p => mkEqMP p d.toExpr | none => pure (mkExpectedPropHint d.toExpr r.expr))
+        return true
+    let some p := unknown | return false
+    if fuel == 0 then return false
+    let saved ← Meta.saveState
+    let (s1, s2) ← g.byCases p `h
+    if ← refuteCases s1.mvarId (fuel - 1) then if ← refuteCases s2.mvarId (fuel - 1) then return true
+    saved.restore
+    return false
   /-- By the truth table, for goals about few input bits. -/
   truth (g : MVarId) : X Bool := g.withContext do
     let ty ← instantiateMVars (← g.getType)
@@ -1316,13 +1394,12 @@ where
     let (hj, g2) ← g2.intro `hj
     let _ := hj
     let g2 ← rwSplice g2
-    if hasFill m then return ← solveFilled g2 depth
     -- offsets that were written
     let mut offs : Array Nat := #[]
     let mut c := m
     while c.isAppOfArity ``Mm.wr 4 do
       let #[o, s, _, c'] := c.getAppArgs | break
-      let some o := natLit? o | throwError "store at an offset that is not known"
+      let some o := natLit? o | if hasFill m then break else throwError "store at an offset that is not known"
       for k in [0:(byteAt.szOf s).getD 0] do
         unless offs.contains (o + k) do offs := offs.push (o + k)
       c := c'
@@ -1361,6 +1438,7 @@ where
         return m.mvarId!
       c2 := c'
     gr ← rwSplice gr
+    if hasFill c2 then return ← solveFilled gr depth
     let gs ← script gr (← `(tactic| ((try simp only [Mm.get]); (try simp only [List.getD_cons_zero, List.getD_cons_succ, getD_flat, getD_append, getD_slice, getD_take, getD_drop, List.length_reverse, bytes_length]); first | rfl | skip)))
     for g in gs do solveValue g depth
 
@@ -1378,7 +1456,7 @@ where
   /-- Byte `j` of contents that a loop has filled, for any `j`: it is in the filled part or not. -/
   solveFilled (g : MVarId) (depth : Nat) : X Unit := do
     let gs ← script g (← `(tactic| (simp only [Mm.get, fill, gen_one, Size.bytes, getD_flat, flat_len, getD_append, getD_slice, getD_take, getD_drop, getD_bytes,
-      getD_replicate, getD_map, List.length_replicate, List.length_map, List.length_take, List.length_drop, List.length_append]; skip)))
+      getD_replicate, getD_map, getD_dropLast, getD_cons, getD_nil, List.length_dropLast, List.length_cons, List.length_nil, List.length_replicate, List.length_map, List.length_take, List.length_drop, List.length_append]; skip)))
     for g in gs do byCondition g depth
   byCondition (g : MVarId) (depth : Nat) (fuel : Nat := 64) : X Unit := g.withContext do
     let ty ← instantiateMVars (← g.getType)
@@ -1390,12 +1468,35 @@ where
       let cx ← Simp.mkContext (config := { failIfUnchanged := false }) (simpTheorems := #[ts]) (congrTheorems := ← getSimpCongrTheorems)
       let (some g, _) ← simpTarget g cx #[← Simp.getSimprocs] | return
       byCondition g depth (fuel - 1)
-    match (← (decideP c).run #[]).1 with
+    let known ← (decideP c).run #[]
+    if let .no h := known.1 then return ← useFact g h
+    -- inside one stored value: each of its bytes alone
+    if let some (j, lo, hi) := span? c then
+      let mut g := g
+      for k in [lo:hi] do
+        let (s1, s2) ← g.withContext do g.byCases (← mkEq j (mkNatLit k)) `hoff
+        let g1 ← subst s1.mvarId s1.fvarId
+        let gs ← script g1 (← `(tactic| (simp [getD_append, getD_slice, getD_take, getD_drop, getD_bytes, getD_replicate, cm_val, CC2Lean.bytes, extApp, setApp, shrApp, List.getD_cons_zero, List.getD_cons_succ, -List.getD_eq_getElem?_getD])))
+        for g' in gs do byCondition g' depth (fuel - 1)
+        g := s2.mvarId
+      if let some h ← g.withContext do return (← (omegaProve (mkConst ``False)).run #[]).1 then
+        return ← g.withContext do g.assign (← mkFalseElim (← g.getType) h)
+      let some h ← g.withContext do return (← (omegaProve (mkNot c)).run #[]).1 | throwError "offsets"
+      return ← useFact g (← g.withContext <| mkEqFalse h)
+    match known.1 with
     | .yes h | .no h => useFact g h
     | .open_ =>
       let (s1, s2) ← g.byCases c `h
       useFact s1.mvarId (← s1.mvarId.withContext <| mkEqTrue (mkFVar s1.fvarId))
       useFact s2.mvarId (← s2.mvarId.withContext <| mkEqFalse (mkFVar s2.fvarId))
+  /-- `lo ≤ j ∧ j < hi` for an unknown `j` and few values. -/
+  span? (c : Expr) : Option (Expr × Nat × Nat) := do
+    let (``And, #[a, b]) := c.getAppFnArgs | none
+    let (``LE.le, #[_, _, lo, j]) := a.getAppFnArgs | none
+    let (``LT.lt, #[_, _, j', hi]) := b.getAppFnArgs | none
+    let lo ← natEval lo; let hi ← natEval hi
+    guard (j.isFVar && j == j' && lo < hi && hi ≤ lo + 8)
+    return (j, lo, hi)
   /-- An equation of bytes that may name the same elements by different indices. -/
   leaf (g : MVarId) (depth : Nat) : X Unit := do
     let g ← oneIndex (← clean g)

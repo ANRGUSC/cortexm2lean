@@ -98,6 +98,12 @@ theorem getD_map (l : List Byte) (f : Byte → Byte) (j : Nat) : (l.map f).getD 
   · simp [h]
   · simp [h, List.getElem?_eq_none (Nat.not_lt.1 h)]
 
+theorem getD_dropLast (l : List Byte) (j : Nat) : l.dropLast.getD j 0 = if j < l.length - 1 then l.getD j 0 else 0 := by
+  rw [List.dropLast_eq_take, getD_take]
+theorem getD_cons (a : Byte) (l : List Byte) (j : Nat) : (a :: l).getD j 0 = if j = 0 then a else l.getD (j - 1) 0 := by
+  cases j <;> simp
+theorem getD_nil (j : Nat) : ([] : List Byte).getD j 0 = 0 := by simp
+
 /-- Contents of a region of a size that is not known. -/
 def mout (n : Nat) (m : Mm) : List Byte := (List.range n).map m.get
 @[cm_post] theorem mout_base (B : List Byte) : mout B.length (.base fun j => B.getD j 0) = B := map_getD_range B
@@ -131,6 +137,38 @@ theorem getD_flat (w n : Nat) (f : Nat → Nat) (j : Nat) :
         have h4 : j % w = j - w * n := by conv => lhs; rw [e, Nat.mul_add_mod, Nat.mod_eq_of_lt hlt]
         rw [h3, h4]
       · rw [ite_eq_right h2, getD_bytes, ite_eq_right (by rw [Nat.mul_succ] at h2; omega)]
+
+/-- The four bytes of a word, put together again. -/
+theorem word_of_bytes (x : Word) : (x.extractLsb' 24 8 ++ x.extractLsb' 16 8 ++ x.extractLsb' 8 8 ++ x.extractLsb' 0 8 : BitVec 32) = x := by
+  apply BitVec.eq_of_getLsbD_eq; intro i hi
+  simp only [BitVec.getLsbD_append, BitVec.getLsbD_extractLsb']
+  by_cases h0 : i < 8
+  · simp [h0]
+  · by_cases h1 : i < 16
+    · simp [h0, show i - 8 < 8 by omega, show 8 + (i - 8) = i by omega]
+    · by_cases h2 : i < 24
+      · simp [h0, show ¬ i - 8 < 8 by omega, show i - 8 - 8 < 8 by omega, show 16 + (i - 8 - 8) = i by omega]
+      · simp [h0, show ¬ i - 8 < 8 by omega, show ¬ i - 8 - 8 < 8 by omega, show i - 8 - 8 - 8 < 8 by omega, show 24 + (i - 8 - 8 - 8) = i by omega]
+
+/-! ### First occurrences: what a byte says about `List.idxOf` -/
+
+theorem idxOf_ne {l : List Byte} {c : Byte} {j : Nat} (h : ¬ l.getD j 0 = c) : l.length ≤ l.idxOf c ∨ j ≠ l.idxOf c := by
+  by_cases hl : l.idxOf c < l.length
+  · refine .inr fun e => h ?_
+    subst e
+    rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hl]
+    exact List.getElem_idxOf hl
+  · exact .inl (by omega)
+theorem idxOf_ne_zero {l : List Byte} {j : Nat} (h : 1 ≤ (l.getD j 0).toNat) : l.length ≤ l.idxOf 0#8 ∨ j ≠ l.idxOf 0#8 :=
+  idxOf_ne fun e => by rw [e] at h; exact absurd h (by decide)
+theorem idxOf_le {l : List Byte} {c : Byte} {j : Nat} (h : l.getD j 0 = c) : l.length ≤ j ∨ l.idxOf c ≤ j := by
+  by_cases hj : j < l.length
+  · refine .inr (Nat.le_of_not_lt fun hlt => ?_)
+    rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hj] at h
+    have := List.not_of_lt_findIdx (p := (· == c)) (xs := l) (i := j) (by simpa [List.idxOf] using hlt)
+    simp only [Option.getD_some] at h
+    simp [h] at this
+  · exact .inl (by omega)
 
 /-! ### Enumeration -/
 

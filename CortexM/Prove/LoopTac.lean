@@ -4,7 +4,7 @@ Loop summaries for the executor (lemmas in `Loop.lean`).
 
 At the first instruction of a loop, the plan of a summary is found by trial runs of one iteration, which are thrown away:
 1. From the state before the loop: how much each register grows, and where the iteration stores. A register that doesn't grow by a constant
-   can hold anything at the head of the loop.
+   is a function of the index, if step 2 finds one that also gives its value before the loop, or can hold anything at the head.
 2. From the state after `i` iterations: the conditions under which the run stays in the loop. Each is linear in `i` and gives a bound
    on `i`, tried as an invariant.
 3. The same with the invariants: they hold for `i + 1`, every access is inside its segment, and the values that are stored are functions
@@ -87,12 +87,17 @@ structure Store where
 structure Plan where
   /-- growth of each register per iteration; `none`: anything -/
   steps : Array (Option Nat)
+  /-- registers that don't grow but are a function of the index, such as the byte that the next iteration looks at -/
+  funs : Array (Option Expr) := #[]
   /-- for each segment -/
   stores : Array (Option Store)
   /-- the value stored in iteration `i`, as a function -/
   vals : Array (Option Expr)
   /-- what holds at the head after `i` iterations, as functions -/
   invs : Array Expr
+
+/-- Whether register `k` can hold anything at the head. -/
+def Plan.free (p : Plan) (k : Nat) : Bool := p.steps[k]!.isNone && (p.funs[k]?.join).isNone
 
 def linExpr (e : Expr) : Expr :=
   let (l, s) := (parseLin e).run {}
@@ -115,7 +120,9 @@ def Plan.state (p : Plan) (w : WPv) (i : Expr) (ts : Array Expr) (gs : Array Exp
     match p.steps[k]! with
     | some 0 => pure ()
     | some d => out := out.set! k (linExpr (wAdd rs[k]! (wMul (wordLit d) i)))
-    | none => out := out.set! k ts[t]!; t := t + 1
+    | none =>
+      if let some f := p.funs[k]?.join then out := out.set! k (mkApp f i).headBeta
+      else out := out.set! k ts[t]!; t := t + 1
   let cs := (listElems w.C).mapIdx fun k c => match p.stores[k]! with
     | none => c
     | some s => filledE s (wordNat i) gs[k]! c
@@ -123,7 +130,7 @@ def Plan.state (p : Plan) (w : WPv) (i : Expr) (ts : Array Expr) (gs : Array Exp
 
 def Plan.names (p : Plan) : Array Name := Id.run do
   let mut out := #[]
-  for k in [0:p.steps.size] do if p.steps[k]!.isNone then out := out.push (Name.mkSimple s!"t{k}")
+  for k in [0:p.steps.size] do if p.free k then out := out.push (Name.mkSimple s!"t{k}")
   return out
 
 /-- Work in the context of iteration `i`: index, flags, registers that can hold anything, and what the loop has stored, if `vals` doesn't
@@ -187,6 +194,11 @@ def boundsFrom (P i : Expr) : MetaM (Option (Array Expr)) := do
   let word (x : Expr) : MetaM Bool := return (← widthOf? x) == some 32
   match p.getAppFnArgs with
   | (``Eq, #[_, a, b]) =>
+    -- bytes before the first `b` of a list
+    if let (true, (``List.getD, #[_, l, j, _])) := (neg, a.getAppFnArgs) then
+      let some first ← idxOf? l b | return none
+      -- `i` itself, too: `i + 1` alone may be small because it wraps
+      return some #[leE j first, leE (wordNat i) first]
     unless neg && (← word a) do return none
     let some T := solveFor? (wSub a b) i | return none
     return some #[leE (wordNat i) (wordNat T)]
@@ -200,8 +212,14 @@ def boundsFrom (P i : Expr) : MetaM (Option (Array Expr)) := do
     unless lin x && lin y do return none
     let before (x : Expr) := wordNat (linExpr (x.replaceFVar i (wSub i (wordLit 1))))
     let prev := if strict then ltE (before x) (before y) else leE (before x) (before y)
-    return some #[prev, leE (wordNat x) (wordNat y)]
+    return some (#[prev, leE (wordNat x) (wordNat y)] ++ if y.containsFVar i.fvarId! then #[] else #[leE (wordNat i) (wordNat y)])
   | _ => return none
+
+/-- A literal bound on the index of at least 32. Only the run with summaries asks: from there on a summary is cheaper than the iterations. -/
+def longCount (b : Expr) : Bool :=
+  (b.find? fun e => e.isAppOfArity ``LE.le 4 && (offNat? e.appArg!).any (fun n => decide (32 ≤ n))).isSome
+where
+  offNat? (e : Expr) : Option Nat := natLit? e <|> if e.isAppOfArity ``BitVec.toNat 2 then wordLit? e.appArg! else none
 
 /-- Find a plan by trial runs. The state is as before afterwards. -/
 def planLoop (w : WPv) (h last len : Nat) : X (Option Plan) := do
@@ -236,6 +254,8 @@ def planLoop (w : WPv) (h last len : Nat) : X (Option Plan) := do
     let some p0 ← plan.get | return none
     let decided := out == 0 || (← conds.get) == 0
     let mut p := p0
+    -- registers for which the guess that they are a function of the index was wrong
+    let noFun ← IO.mkRef ([] : List Nat)
     /- registers and stores of an arrival at the head against the plan -/
     let compare (p : Plan) (i : Expr) (w1 w' : WPv) : X (Array (Option Nat)) := do
       let mut steps := p.steps
@@ -243,6 +263,9 @@ def planLoop (w : WPv) (h last len : Nat) : X (Option Plan) := do
         if let some d := p.steps[k]! then
           if a != b || d != 0 then
             unless linConst? (wSub b a) == some d do steps := steps.set! k none
+        else if let some f := p.funs[k]?.join then
+          let next ← sv (mkApp f (wAdd i (wordLit 1))).headBeta
+          unless next.expr == (← sv b).expr do noFun.modify fun l => if l.contains k then l else k :: l
       for (s?, c1, c') in p.stores.zip ((listElems w1.C).zip (listElems w'.C)) do
         let some new := newStores c1 c' | throwError "stores"
         match s?, new with
@@ -254,17 +277,27 @@ def planLoop (w : WPv) (h last len : Nat) : X (Option Plan) := do
       return steps
     -- 2. conditions
     let cands ← IO.mkRef (#[] : Array Expr)
-    for round in [0:4] do
+    for round in [0:6] do
       cands.set #[]
       let steps ← IO.mkRef p.steps
+      let funs ← IO.mkRef (p.steps.map fun _ => (none : Option Expr))
+      let seen ← IO.mkRef 0
+      -- a condition on a register that turns out to be a function of the index gives a bound in the next round
+      let data ← IO.mkRef (none : Option MessageData)
       let p1 := p
       let out ← p1.inside w false fun i _ _ w1 => do
         probe h last len (← goal w1) fun w' cs' => do
           let new ← compare p1 i w1 w'
+          -- what the register holds at the end of iteration `i - 1`, if it holds that before the loop, too
+          seen.modify (· + 1)
+          for (x, k) in w'.r.getAppArgs.zipIdx do
+            if p1.free k && !(← noFun.get).contains k && x.containsFVar i.fvarId! && outer x #[i] then
+              let f ← mkLambdaFVars #[i] (← sv (x.replaceFVar i (wSub i (wordLit 1)))).expr
+              if (← sv (mkApp f (wordLit 0)).headBeta).expr == w.r.getAppArgs[k]! then funs.modify (·.set! k (some f))
           steps.modify fun s => (s.zip new).map fun (a, b) => if a == b then a else none
           for c in cs' do
             unless c.containsFVar i.fvarId! do
-              unless outer c do throwError "a condition on data: {c}"
+              unless outer c do data.set (some m!"a condition on data: {c}")
               continue
             let some bs ← boundsFrom c i | throwError "a condition that gives no bound: {c}"
             for b in bs do
@@ -272,15 +305,24 @@ def planLoop (w : WPv) (h last len : Nat) : X (Option Plan) := do
                 let b ← mkLambdaFVars #[i] b
                 unless (← cands.get).contains b do cands.modify (·.push b)
       if out == 0 then return none
-      if (← steps.get) == p.steps then break
-      if round == 3 then throwError "registers"
-      p := { p with steps := ← steps.get }
+      let wrong ← noFun.get
+      if (List.range p1.funs.size).any fun k => (p1.funs[k]!).isSome && wrong.contains k then
+        p := { p1 with funs := p1.funs.mapIdx fun k f => if wrong.contains k then none else f }
+        continue
+      let fs ← if (← seen.get) == 1 then funs.get else pure (p.steps.map fun _ => none)
+      if (← steps.get) == p.steps && (p1.funs.any (·.isSome) || fs.all (·.isNone)) then
+        if let some m ← data.get then throwError m
+      if (← steps.get) == p.steps && (p1.funs.any (·.isSome) || fs.all (·.isNone)) then break
+      if round ≥ 4 then throwError "registers"
+      p := { p with steps := ← steps.get, funs := if (← steps.get) == p.steps then fs else #[] }
     -- a loop whose number of iterations is a literal is unrolled
-    if decided && (← cands.get).all (!·.hasFVar) then return none
+    if decided && (← cands.get).all (!·.hasFVar) && !(st.summ && (← cands.get).any longCount) then return none
     probing false
     let mut invs := #[]
     for b in ← cands.get do
-      let ((some _), _) ← (omegaProve (mkApp b (wordLit 0)).headBeta).run #[] | continue
+      let ((some _), _) ← (omegaProve (mkApp b (wordLit 0)).headBeta).run #[] |
+        cmLog fun _ => return s!"loop {h}: not true at the start: {← ppExpr b}"
+        continue
       invs := invs.push b
     -- 3. invariants and values
     for _ in [0:invs.size + 1] do
@@ -296,8 +338,10 @@ def planLoop (w : WPv) (h last len : Nat) : X (Option Plan) := do
             unless (← bad.get).isEmpty do return
             if let (none, _) ← (omegaProve (noWrap i)).run #[] then throwError "the index may wrap"
             unless (← compare p1 i w1 w') == p1.steps do throwError "registers"
-            for (d, x) in p1.steps.zip w'.r.getAppArgs do
-              if d.isNone then unless outer x #[i] do throwError "a register depends on its value before"
+            let wrong ← noFun.get
+            unless (List.range p1.funs.size).all fun k => (p1.funs[k]!).isNone || !wrong.contains k do throwError "a register is no function of the index"
+            for (x, k) in w'.r.getAppArgs.zipIdx do
+              if p1.free k then unless outer x #[i] do throwError "a register depends on its value before"
             let mut vs := #[]
             for (c1, c') in (listElems w1.C).zip (listElems w'.C) do
               match newStores c1 c' with
@@ -311,16 +355,19 @@ def planLoop (w : WPv) (h last len : Nat) : X (Option Plan) := do
       if b.isEmpty then
         let some vs ← vals.get | throwError "no way back"
         return some { p1 with vals := vs }
+      cmLog fun _ => return s!"loop {h}: not kept: {← b.mapM fun e => return toString (← ppExpr e)}"
       invs := invs.filter (!b.contains ·)
     throwError "invariants"
   let r ← tryCatchRuntimeEx (do let r ← act; return Except.ok r) fun ex => return .error (← ex.toMessageData.toString)
-  saved.restore; set st
+  -- the trial may only wait for a case split that the run makes at its next step: ask again after it
+  let split := (← get).want matches some (.cond _)
+  saved.restore; set { st with retry := split }
   match r with
   | .ok p =>
     if let some p := p then
       cmLog fun _ => return s!"loop {h}: steps {p.steps} invariants {← p.invs.mapM fun e => return toString (← ppExpr e)}"
     return p
-  | .error m => modify fun s => { s with hopeless := h :: s.hopeless }
+  | .error m => unless split do modify fun s => { s with hopeless := h :: s.hopeless }
                 cmLog fun _ => return s!"loop {h}: no summary: {m}"
                 return none
 
@@ -364,7 +411,13 @@ def startLoop (g : MVarId) (w : WPv) (h : Nat) : X (Option MVarId) := g.withCont
   let p? ← planLoop w h last len
   let t1 ← IO.monoMsNow
   cmLog fun _ => return s!"plan {h} {last} {t1 - t0} ms"
-  let some p := p? | modify fun s => { s with unroll := (h, last) :: s.unroll }; return none
+  let some p := p? | do
+    -- after a failure that is none, the loop is asked again at its next iteration or after the split
+    let n := (← get).retries.getD h 0
+    if (← get).retry then modify fun s => { s with retries := s.retries.insert h (n + 1) }
+    if (← get).hopeless.contains h || !(← get).retry || n ≥ 4 then modify fun s => { s with unroll := (h, last) :: s.unroll }
+    modify fun s => { s with retry := false }
+    return none
   let cs := listElems w.C
   let act : Y MVarId := do
     let S ← p.inside w true fun i fl ts w1 => do
@@ -378,7 +431,7 @@ def startLoop (g : MVarId) (w : WPv) (h : Nat) : X (Option MVarId) := g.withCont
     let m ← mkFreshExprSyntheticOpaqueMVar stepTy
     let z := wordLit 0
     let rs := w.r.getAppArgs
-    let any := (rs.zip p.steps).filterMap fun (x, d) => if d.isNone then some x else none
+    let any := rs.zipIdx.filterMap fun (x, k) => if p.free k then some x else none
     let hs ← p.invs.mapM fun b => do
       let some h ← omegaProve (mkApp b z).headBeta | throwError "invariant at the start"
       return h
