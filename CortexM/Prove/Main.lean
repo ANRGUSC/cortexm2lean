@@ -1131,8 +1131,10 @@ def asItStands (g : MVarId) : MetaM Bool := g.withContext do
   | some (true, h) => g.assign h; return true
   | _ => return false
 
-/-- Goal at the return address: result, contract, unchanged regions. With `table` at least one of its goals has to close by `asItStands`. -/
-def postGoal (table : Bool) : TacticM Unit := do
+/-- Goal at the return address: result, contract, unchanged regions. With `table` at least one of its goals has to close by `asItStands`.
+With `steps` the contract is unfolded in steps that the proof names. Otherwise the kernel has to find them, and for a contract that calls itself
+it may evaluate a condition on unknown numbers instead. -/
+def postGoal (table : Bool) (steps : Bool := false) : TacticM Unit := do
   let g ← getMainGoal
   let some w := wp? (noMData (← instantiateMVars (← g.getType))) | throwError "not a WP goal"
   let qa := w.Q.getAppArgs
@@ -1209,9 +1211,14 @@ def postGoal (table : Bool) : TacticM Unit := do
     if open_.length == left.length then throwError "no goal about a long table"
     if open_.isEmpty then return
     setGoals open_
-  evalTactic (← `(tactic| any_goals simp [-BitVec.toInt_setWidth, -BitVec.toInt_srem, -BitVec.toInt_add, -BitVec.toInt_sub, -BitVec.toInt_ushiftRight, hi_append, lo_append, -BitVec.setWidth_and, -BitVec.setWidth_or, -BitVec.setWidth_xor, -BitVec.toNat_setWidth, -BitVec.toNat_append, -BitVec.toNat_and, -BitVec.toNat_or, -BitVec.toNat_xor, -BitVec.toNat_not, -BitVec.toNat_shiftLeft, -BitVec.toNat_ushiftRight, -BitVec.toNat_add, -BitVec.toNat_sub, -BitVec.toNat_neg, -BitVec.toNat_mul, -BitVec.extractLsb'_toNat, linAdd, linSub, litFirst, msbLit, extApp, setApp, shrApp, -List.getD_eq_getElem?_getD, -List.headD_eq_head?_getD, List.getD_cons_zero, List.getD_cons_succ, $[$ids:ident],*, cm_val, cm_post, slice, le]))
+  if steps then
+    evalTactic (← `(tactic| any_goals simp -implicitDefEqProofs [-BitVec.toInt_setWidth, -BitVec.toInt_srem, -BitVec.toInt_add, -BitVec.toInt_sub, -BitVec.toInt_ushiftRight, hi_append, lo_append, -BitVec.setWidth_and, -BitVec.setWidth_or, -BitVec.setWidth_xor, -BitVec.toNat_setWidth, -BitVec.toNat_append, -BitVec.toNat_and, -BitVec.toNat_or, -BitVec.toNat_xor, -BitVec.toNat_not, -BitVec.toNat_shiftLeft, -BitVec.toNat_ushiftRight, -BitVec.toNat_add, -BitVec.toNat_sub, -BitVec.toNat_neg, -BitVec.toNat_mul, -BitVec.extractLsb'_toNat, linAdd, linSub, litFirst, msbLit, extApp, setApp, shrApp, -List.getD_eq_getElem?_getD, -List.headD_eq_head?_getD, List.getD_cons_zero, List.getD_cons_succ, $[$ids:ident],*, cm_val, cm_post, slice, le]))
+  else
+    evalTactic (← `(tactic| any_goals simp [-BitVec.toInt_setWidth, -BitVec.toInt_srem, -BitVec.toInt_add, -BitVec.toInt_sub, -BitVec.toInt_ushiftRight, hi_append, lo_append, -BitVec.setWidth_and, -BitVec.setWidth_or, -BitVec.setWidth_xor, -BitVec.toNat_setWidth, -BitVec.toNat_append, -BitVec.toNat_and, -BitVec.toNat_or, -BitVec.toNat_xor, -BitVec.toNat_not, -BitVec.toNat_shiftLeft, -BitVec.toNat_ushiftRight, -BitVec.toNat_add, -BitVec.toNat_sub, -BitVec.toNat_neg, -BitVec.toNat_mul, -BitVec.extractLsb'_toNat, linAdd, linSub, litFirst, msbLit, extApp, setApp, shrApp, -List.getD_eq_getElem?_getD, -List.headD_eq_head?_getD, List.getD_cons_zero, List.getD_cons_succ, $[$ids:ident],*, cm_val, cm_post, slice, le]))
 
 elab "cm_post" : tactic => postGoal false
+/-- `cm_post` for the run by rounds. -/
+elab "cm_post_rounds" : tactic => postGoal false true
 /-- `cm_post` for a path that reads a long table of the image, or for one that `cm_post` and `cm_solve` leave open. -/
 elab "cm_post_table" : tactic => postGoal true
 
@@ -2024,7 +2031,7 @@ elab "cm_run" : tactic => do
      if (← get).rounds then
        let g ← nameState g true
        let g0 := g
-       let (gs, _) ← Elab.runTactic g (← `(tactic| cm_strict (cm_post <;> cm_rounds <;> cm_solve)))
+       let (gs, _) ← Elab.runTactic g (← `(tactic| cm_strict (cm_post_rounds <;> cm_rounds <;> cm_solve)))
        if (← IO.getEnv "CMONE").isSome then g0.withContext do
          let e ← instantiateMVars (mkMVar g0)
          let lctx ← getLCtx
