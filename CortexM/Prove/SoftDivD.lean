@@ -37,13 +37,13 @@ theorem WP.udiv32 (hE : E.Ok img G) {t : Word} (hc : HasCode img t udivCode) {j 
     · show sp - 20#32 = _
       rw [hsp, BitVec.sub_eq_add_neg, off]; simp only [Seg.at, BitVec.ofNat_add, BitVec.add_assoc]; rfl
     simp only [↓reduceIte, mwb, List.length_cons, List.length_nil, List.map]
-    rw [upd13]
+    rw [upd13, show t + 2 = t + 2#32 from rfl]
     refine WP.ex hE (step 1 _ rfl 2#32 rfl) (EX.alu ?_)
-    show WP E G (upd _ 7 (sp - 20#32 + 12#32)) _ _ _ _ _
-    rw [upd7]
+    show WP E G (upd _ 7 (sp - 20#32 + 12#32)) _ f _ _ _
+    rw [upd7, show t + 2#32 + 2 = t + 4#32 from BitVec.add_assoc ..]
     refine WP.ex hE (i := .addSp 4294967284#32) (len := 2) (step 2 _ rfl 4#32 rfl) (EX.addSp ?_)
     show WP E G (upd _ 13 (sp - 20#32 + 4294967284#32)) _ _ _ _ _
-    rw [upd13]
+    rw [upd13, show t + 4#32 + 2 = t + 6#32 from BitVec.add_assoc ..]
     have e1 : sp - 20#32 + 12#32 = g.at o + 24#32 := by
       rw [hsp, BitVec.sub_eq_add_neg, BitVec.add_assoc, off]; rfl
     have e2 : sp - 20#32 + 4294967284#32 = g.at o := by
@@ -51,7 +51,7 @@ theorem WP.udiv32 (hE : E.Ok img G) {t : Word} (hc : HasCode img t udivCode) {j 
     rw [e1, e2]
     exact main
   -- the routine
-  generalize hc' : wrl C[j] (o + 12) [a4, a5, a6, a7, lr] = c' at main ⊢
+  generalize hc' : wrl C[j] (o + 12) [a4, a5, a6, a7, lr] = c'
   obtain ⟨p, s', hp, hT, hq, hr⟩ := divides (D := d) (N := n) rfl rfl hdp (r2 := a2) (r3 := a3) (r4 := a4) (r5 := a5) (r6 := a6)
     (s0 := c'.load .w o) (s1 := c'.load .w (o + 4)) (s2 := c'.load .w (o + 8)) (f := f)
   have F : Frame G C j g o (g.at o) := ⟨hG, hj, rfl, by omega, align⟩

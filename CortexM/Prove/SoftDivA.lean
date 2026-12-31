@@ -367,6 +367,14 @@ theorem asr_neg {x : Word} (h : x.msb = true) : x.sshiftRight 31 = 4294967295#32
   simp only [↓reduceIte, Int.shiftRight_eq_div_pow]
   rw [show (4294967295#32).toInt = -1 by decide]; omega
 
+theorem shr1 {m : Word} : (m >>> 1).toNat = m.toNat / 2 := by rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
+theorem sub_fits {x m h : Word} (hm : m.toNat = 2 * h.toNat) (hx : x.toNat < m.toNat) (g : h.toNat ≤ x.toNat) :
+    (x - h).toNat = x.toNat - h.toNat ∧ (x - h).toNat < h.toNat := by
+  have := x.isLt; have := h.isLt
+  have e : (x - h).toNat = x.toNat - h.toNat := by rw [BitVec.toNat_sub]; omega
+  exact ⟨e, by omega⟩
+theorem sub_wraps {x h : Word} (g : x.toNat < h.toNat) (h31 : h.toNat < 2 ^ 31) : 2 ^ 31 ≤ (x - h).toNat := by
+  rw [BitVec.toNat_sub]; omega
 theorem mi_zero {a : Word} : Cond.mi.holds (subFlags a 0#32 (a - 0#32)) = a.msb := by
   simp only [Cond.holds, subFlags, BitVec.sub_zero]
 
