@@ -37,10 +37,28 @@ void flip_bytes(uint8_t *p, uint32_t n, uint8_t k) { for (uint32_t i = 0; i < n;
 uint32_t any_over(uint8_t a, uint8_t b, uint8_t c, uint8_t d) { return ((a + 412u) | (b + 312u) | (c + 462u) | (d + 502u)) & 512; }
 /* A loop that the data ends: every byte before the first 0 changes. */
 void flip_text(uint8_t *s) { while (*s) { *s = *s ^ 0x55; s++; } }
-/* Counts the byte up until it is stop, and returns what it was told to return then. The number of rounds is not known. */
-uint32_t count_to(volatile uint8_t *t, volatile uint8_t *done, uint8_t stop, uint8_t value) {
-  do { *t = *t + 1; if (*t == stop) *done = value; } while (*done == 0);
-  return *done;
+/* A lamp's record in memory: mode, channel, brightness, spare. The brightness is at its maximum 255 and is lowered one notch at a time to the night level,
+   which takes 20 ms a notch. Returns the milliseconds. The only count of the notches is the byte in the record, which nothing else changes. */
+uint32_t dim_lamp(volatile uint8_t *lamp, uint8_t night) {
+  uint32_t ms = 0;
+  do { ms += 20; lamp[2] = lamp[2] - 1; } while (lamp[2] != night);
+  return ms;
+}
+/* Seats an usher: the first of ten seats that is free (0) gets the guest's ticket. Returns the seat, or 10 if the row is full. The loop is left in a
+   round that depends on the row, and what is done after it is another path for each round. */
+uint32_t usher(uint8_t *row, uint8_t ticket) {
+  uint32_t s = 0;
+  while (s < 10 && row[s] != 0) s++;
+  if (s < 10) row[s] = ticket;
+  return s;
+}
+/* A walker tosses a coin four times: heads is a step east, tails a step north and the number of the toss goes into the diary. Both ways of the
+   branch come back to it. */
+void walk(volatile uint8_t *place, uint8_t tosses) {
+  for (int i = 0; i < 4; i++) {
+    if (tosses >> i & 1) place[0] = place[0] + 1;
+    else { place[1] = place[1] + 1; place[2] = i; }
+  }
 }
 /* Seconds, given as four little-endian bytes, in microseconds as eight. No wide multiply is used: the factor 1000000 is
    15 * 65536 + 16960, and the product is put together from 16-bit halves with their carry, as a core without a wide multiply does. */
