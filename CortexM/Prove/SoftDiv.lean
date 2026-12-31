@@ -44,6 +44,8 @@ def udivCode : List (Option Instr) := instrs% udivWords
 
 section
 variable {a b : Word}
+theorem eq_of_sub {a b : Word} (e : a - b = 0#32) : a = b := by
+  have := congrArg (· + b) e; simpa [BitVec.sub_add_cancel] using this
 theorem ls_iff : Cond.ls.holds (subFlags a b (a - b)) = decide (a.toNat ≤ b.toNat) := by
   simp only [Cond.holds, subFlags, BitVec.le_def]
   by_cases h : a = b
@@ -51,7 +53,7 @@ theorem ls_iff : Cond.ls.holds (subFlags a b (a - b)) = decide (a.toNat ≤ b.to
   · have h1 : a.toNat ≠ b.toNat := fun e => h (BitVec.eq_of_toNat_eq e)
     have h2 : (a - b == 0) = false := by
       rw [beq_eq_false_iff_ne]; intro e
-      exact h (by have := congrArg (· + b) e; simpa using this)
+      exact h (eq_of_sub e)
     rw [h2, Bool.or_false, ← decide_not]
     exact decide_eq_decide.2 (by omega)
 theorem hi_iff : Cond.hi.holds (subFlags a b (a - b)) = !decide (a.toNat ≤ b.toNat) := by
@@ -63,7 +65,7 @@ theorem eq_iff : Cond.eq.holds (subFlags a b (a - b)) = decide (a = b) := by
   by_cases h : a = b
   · subst h; simp
   · rw [decide_eq_false h, beq_eq_false_iff_ne]; intro e
-    exact h (by have := congrArg (· + b) e; simpa using this)
+    exact h (eq_of_sub e)
 theorem ne_iff : Cond.ne.holds (subFlags a b (a - b)) = !decide (a = b) := by rw [← eq_iff]; rfl
 theorem msb_small {x : Word} (h : x.toNat < 2 ^ 31) : x.msb = false := by
   rw [BitVec.msb_eq_decide]; exact decide_eq_false (by simp only [Nat.reduceSub]; omega)
@@ -117,7 +119,10 @@ theorem stay4 (h : Stay q r a0 a1 a3 m c 0x14c#32 (sub1 m.toNat v)) : Stay q r a
   refine .go 2 rfl ?_
   by_cases hc : m.toNat ≤ 2 * x.toNat + 1
   · obtain ⟨h1, h2⟩ := step_yes hm hv hc
-    exact .br false rfl rfl h2 (.go 3 rfl (h _ _ _ _ _ _ h1 (sub1_lt hv)))
+    refine .br false rfl rfl h2 ?_
+    refine .br true rfl rfl rfl ?_
+    refine .go 2 rfl ?_
+    exact h _ _ _ _ _ _ h1 (sub1_lt hv)
   · obtain ⟨h1, h2⟩ := step_no hm hv hc
     exact .br true rfl rfl h2 (h _ _ _ _ _ _ h1 (sub1_lt hv))
 theorem take4 (h : Stay q r a0 a1 a3 m c 0x14c#32 (sub1 m.toNat v)) : Take q r a0 a1 a3 m c 0x17a#32 v := by
@@ -125,7 +130,9 @@ theorem take4 (h : Stay q r a0 a1 a3 m c 0x14c#32 (sub1 m.toNat v)) : Take q r a
   refine .go 3 rfl ?_
   by_cases hc : m.toNat ≤ 2 * x.toNat + 1
   · obtain ⟨h1, h2⟩ := step_yes hm hv hc
-    exact .br false rfl rfl h2 (.go 2 rfl (h _ _ _ _ _ _ h1 (sub1_lt hv)))
+    refine .br false rfl rfl h2 ?_
+    refine .go 2 rfl ?_
+    exact h _ _ _ _ _ _ h1 (sub1_lt hv)
   · obtain ⟨h1, h2⟩ := step_no hm hv hc
     exact .br true rfl rfl h2 (h _ _ _ _ _ _ h1 (sub1_lt hv))
 theorem stay3 (h : Stay q r a0 a1 a3 m c 0x162#32 (sub1 m.toNat v)) (h' : Take q r a0 a1 a3 m c 0x17a#32 (sub1 m.toNat v)) :
@@ -193,6 +200,431 @@ theorem rounds (n : Nat) (hc : c.toNat = 4 * (n + 1)) (h : ∀ c', Stay q r a0 a
       rw [← subs_add, show 4 + 4 * (n + 1) = 4 * (n + 1 + 1) by omega]
       exact h c'
 end
+
+/-! ### The steps before the loop -/
+
+theorem mask_toNat {S : Word} {s : Nat} (hs : S.toNat = s) (h : s < 32) : (S &&& 31#32).toNat = s := by
+  rw [BitVec.toNat_and, hs]; exact (Nat.and_two_pow_sub_one_eq_mod s 5).trans (Nat.mod_eq_of_lt h)
+
+/-- From the last block on: quotient bits below, remainder above. -/
+theorem last {d n s A : Nat} {R one x S r2 r4 r6 s0 s1 s2 : Word} {f : Flags} {x0 : Nat} (hd : 0 < d) (hs : S.toNat = s) (h32 : s < 32)
+    (h1 : one.toNat = 2 ^ s) (hx0 : x0 < d * 2 ^ s) (hx : x.toNat = subs (d * 2 ^ s) s x0) (hR : R.toNat = 2 ^ s * A)
+    (hn : n = d * R.toNat + x0) : Gives (n / d) (n % d) (0x134#32, ⟨R, one - 1#32, r2, S, r4, x, r6, s0, s1, s2, f⟩) := by
+  have hq : x0 / d < 2 ^ s := (Nat.div_lt_iff_lt_mul hd).2 (by rw [Nat.mul_comm]; exact hx0)
+  rw [subs_eq d s x0 hd hx0] at hx
+  have hp := Nat.two_pow_pos s
+  have hm : (one - 1#32).toNat = 2 ^ s - 1 := by
+    have := one.isLt
+    rw [BitVec.toNat_sub]; simp only [BitVec.toNat_ofNat]; omega
+  refine .go 7 rfl ⟨_, _, .inr (.inr rfl), .refl, ?_, ?_⟩
+  · show (R ||| ((one - 1#32) &&& x)).toNat = _
+    have e : ((one - 1#32) &&& x).toNat = x0 / d := by
+      rw [BitVec.toNat_and, hm, Nat.and_comm, Nat.and_two_pow_sub_one_eq_mod, hx, Nat.mul_add_mod, Nat.mod_eq_of_lt hq]
+    rw [BitVec.toNat_or, e, hR, ← Nat.two_pow_add_eq_or_of_lt hq, hn, Nat.mul_add_div hd, hR]
+  · show (x >>> ((S &&& 31#32).toNat % 256)).toNat = _
+    rw [mask_toNat hs h32, Nat.mod_eq_of_lt (by omega), BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, hx, Nat.mul_add_div hp,
+      Nat.div_eq_of_lt hq, Nat.add_zero, hn, Nat.mul_add_mod]
+
+section
+variable {a0 a1 a3 m : Word} (hm : m.toNat < 2 ^ 31) {v : Nat} {r6 : Word}
+include hm
+/-- The first of up to three single steps; the value is in r2. -/
+theorem single1 (h : ∀ (r2 x s0 s1 s2 : Word) (f : Flags), x.toNat = sub1 m.toNat v → Gives q r (0x100#32, ⟨a0, a1, r2, a3, m, x, r6, s0, s1, s2, f⟩))
+    (x r5 s0 s1 s2 : Word) (f : Flags) (hx : x.toNat = v) (hv : v < m.toNat) : Gives q r (0xf6#32, ⟨a0, a1, x, a3, m, r5, r6, s0, s1, s2, f⟩) := by
+  subst hx
+  refine .go 3 rfl ?_
+  by_cases hc : m.toNat ≤ 2 * x.toNat + 1
+  · obtain ⟨h1, h2⟩ := step_yes hm hv hc
+    rw [← step_sub] at h1 h2
+    refine .br false rfl rfl h2 ?_
+    refine .go 1 rfl ?_
+    exact h _ _ _ _ _ _ h1
+  · obtain ⟨h1, h2⟩ := step_no hm hv hc
+    rw [← step_sub] at h2
+    refine .br true rfl rfl h2 ?_
+    exact h _ _ _ _ _ _ h1
+theorem single2 (h : ∀ (r2 x s0 s1 s2 : Word) (f : Flags), x.toNat = sub1 m.toNat v → Gives q r (0x11c#32, ⟨a0, a1, r2, a3, m, x, r6, s0, s1, s2, f⟩))
+    (r2 x s0 s1 s2 : Word) (f : Flags) (hx : x.toNat = v) (hv : v < m.toNat) : Gives q r (0x112#32, ⟨a0, a1, r2, a3, m, x, r6, s0, s1, s2, f⟩) := by
+  subst hx
+  refine .go 3 rfl ?_
+  by_cases hc : m.toNat ≤ 2 * x.toNat + 1
+  · obtain ⟨h1, h2⟩ := step_yes hm hv hc
+    rw [← step_sub] at h1 h2
+    refine .br false rfl rfl h2 ?_
+    refine .go 1 rfl ?_
+    exact h _ _ _ _ _ _ h1
+  · obtain ⟨h1, h2⟩ := step_no hm hv hc
+    rw [← step_sub] at h2
+    refine .br true rfl rfl h2 ?_
+    exact h _ _ _ _ _ _ h1
+theorem single3 (h : ∀ (r2 x s0 s1 s2 : Word) (f : Flags), x.toNat = sub1 m.toNat v → Gives q r (0x12e#32, ⟨a0, a1, r2, a3, m, x, r6, s0, s1, s2, f⟩))
+    (r2 x s0 s1 s2 : Word) (f : Flags) (hx : x.toNat = v) (hv : v < m.toNat) : Gives q r (0x124#32, ⟨a0, a1, r2, a3, m, x, r6, s0, s1, s2, f⟩) := by
+  subst hx
+  refine .go 3 rfl ?_
+  by_cases hc : m.toNat ≤ 2 * x.toNat + 1
+  · obtain ⟨h1, h2⟩ := step_yes hm hv hc
+    rw [← step_sub] at h1 h2
+    refine .br false rfl rfl h2 ?_
+    refine .go 1 rfl ?_
+    exact h _ _ _ _ _ _ h1
+  · obtain ⟨h1, h2⟩ := step_no hm hv hc
+    rw [← step_sub] at h2
+    refine .br true rfl rfl h2 ?_
+    exact h _ _ _ _ _ _ h1
 end
+
+set_option maxHeartbeats 2000000 in
+/-- `s` steps from the value `x`, which is below the shifted divisor `m`. -/
+theorem steps {d n s A : Nat} {R one x S m r5 r6 s0 s1 s2 : Word} {f : Flags} (hd : 0 < d) (hs : S.toNat = s) (h32 : s < 32)
+    (h1 : one.toNat = 2 ^ s) (hm : m.toNat = d * 2 ^ s) (h31 : m.toNat < 2 ^ 31) (hx : x.toNat < m.toNat) (hR : R.toNat = 2 ^ s * A)
+    (hn : n = d * R.toNat + x.toNat) : Gives (n / d) (n % d) (0xea#32, ⟨R, one, x, S, m, r5, r6, s0, s1, s2, f⟩) := by
+  have fin : ∀ (r2 r4 y r6 s0 s1 s2 : Word) (f : Flags), y.toNat = subs m.toNat s x.toNat →
+      Gives (n / d) (n % d) (0x134#32, ⟨R, one - 1#32, r2, S, r4, y, r6, s0, s1, s2, f⟩) :=
+    fun _ _ _ _ _ _ _ _ hy => last hd hs h32 h1 (by rw [← hm]; exact hx) (by rw [← hm]; exact hy) hR hn
+  -- after the single steps
+  have mid : ∀ (c y r6 s0 s1 s2 : Word) (f : Flags), c.toNat = s - s % 4 → y.toNat = subs m.toNat (s % 4) x.toNat →
+      Gives (n / d) (n % d) (0x130#32, ⟨R, one - 1#32, c, S, m, y, r6, s0, s1, s2, f⟩) := by
+    intro c y r6 s0 s1 s2 f hc hy
+    have hyl : subs m.toNat (s % 4) x.toNat < m.toNat := subs_lt _ hx
+    refine .go 1 rfl ?_
+    by_cases h4 : 4 ≤ s
+    · refine .br true rfl rfl (cs_iff.trans (decide_eq_true (by rw [hs]; exact h4))) ?_
+      refine .go 3 rfl ?_
+      refine rounds h31 (s / 4 - 1) (hc.trans (by omega)) (fun c' => ?_) y _ _ _ _ _ hy hyl
+      intro z r6 s0 s1 s2 f hz _
+      refine fin _ _ _ _ _ _ _ _ ?_
+      rw [hz, ← subs_add, show s % 4 + 4 * (s / 4 - 1 + 1) = s by omega]
+    · refine .br false rfl rfl (cs_iff.trans (decide_eq_false (by rw [hs]; exact h4))) ?_
+      refine fin _ _ _ _ _ _ _ _ ?_
+      rw [hy, Nat.mod_eq_of_lt (by omega)]
+  have h3 : (3#32 &&& S).toNat = s % 4 := by
+    rw [BitVec.toNat_and, hs, Nat.and_comm]; exact Nat.and_two_pow_sub_one_eq_mod s 2
+  have sub : ∀ k, k ≤ s → s < 2 ^ 32 → (S - BitVec.ofNat 32 k).toNat = s - k := by
+    intro k hk h; rw [BitVec.toNat_sub, hs]; simp only [BitVec.toNat_ofNat]; omega
+  have is3 : ∀ k, k < 4 → s % 4 = k → 3#32 &&& S = BitVec.ofNat 32 k := fun k hk e =>
+    BitVec.eq_of_toNat_eq (h3.trans (by rw [BitVec.toNat_ofNat]; omega))
+  have not3 : ∀ k, k < 4 → s % 4 ≠ k → 3#32 &&& S ≠ BitVec.ofNat 32 k := fun k hk e e' =>
+    e (h3.symm.trans (by rw [e', BitVec.toNat_ofNat]; omega))
+  refine .go 2 rfl ?_
+  by_cases h0 : s = 0
+  · subst h0
+    refine .br true rfl rfl (eq_iff.trans (decide_eq_true (BitVec.eq_of_toNat_eq hs))) ?_
+    refine .go 2 rfl ?_
+    exact fin _ _ _ _ _ _ _ _ rfl
+  refine .br false rfl rfl (eq_iff.trans (decide_eq_false fun e : S = 0#32 => h0 (by rw [← hs, e]; rfl))) ?_
+  refine .go 2 rfl ?_
+  by_cases c0 : s % 4 = 0
+  · refine .br true rfl rfl (beq_iff_eq.2 (is3 0 (by omega) c0)) ?_
+    refine .go 3 rfl ?_
+    exact mid _ _ _ _ _ _ _ (hs.trans (by rw [c0]; rfl)) (by rw [c0]; rfl)
+  refine .br false rfl rfl (beq_eq_false_iff_ne.2 (not3 0 (by omega) c0)) ?_
+  refine single1 h31 ?_ _ _ _ _ _ _ rfl hx
+  intro r2 y s0 s1 s2 f hy
+  have hyl : sub1 m.toNat x.toNat < m.toNat := sub1_lt hx
+  refine .go 1 rfl ?_
+  by_cases c1 : s % 4 = 1
+  · refine .br false rfl rfl (ne_iff.trans (congrArg (!·) (decide_eq_true (is3 1 (by omega) c1)))) ?_
+    refine .go 2 rfl ?_
+    exact mid _ _ _ _ _ _ _ ((sub 1 (by omega) (by omega)).trans (by rw [c1])) (by rw [c1]; exact hy)
+  refine .br true rfl rfl (ne_iff.trans (congrArg (!·) (decide_eq_false (not3 1 (by omega) c1)))) ?_
+  refine single2 h31 ?_ _ _ _ _ _ _ hy hyl
+  intro r2 y s0 s1 s2 f hy
+  have hyl' := sub1_lt hyl
+  refine .go 1 rfl ?_
+  by_cases c2 : s % 4 = 2
+  · refine .br false rfl rfl (ne_iff.trans (congrArg (!·) (decide_eq_true (is3 2 (by omega) c2)))) ?_
+    refine .go 2 rfl ?_
+    exact mid _ _ _ _ _ _ _ ((sub 2 (by omega) (by omega)).trans (by rw [c2])) (by rw [c2]; exact hy)
+  refine .br true rfl rfl (ne_iff.trans (congrArg (!·) (decide_eq_false (not3 2 (by omega) c2)))) ?_
+  refine single3 h31 ?_ _ _ _ _ _ _ hy hyl'
+  intro r2 y s0 s1 s2 f hy
+  have c3 : s % 4 = 3 := by omega
+  refine .go 1 rfl ?_
+  exact mid _ _ _ _ _ _ _ ((sub 3 (by omega) (by omega)).trans (by rw [c3])) (by rw [c3]; exact hy)
+
+end
+
+
+theorem ge_zero {a : Word} : Cond.ge.holds (subFlags a 0#32 (a - 0#32)) = !a.msb := by
+  simp only [Cond.holds, subFlags, BitVec.sub_zero]; cases a.msb <;> simp
+
+theorem one_shl {k : Nat} (hk : k < 32) : (1#32 <<< k).toNat = 2 ^ k := by
+  have := Nat.pow_lt_pow_right (a := 2) (by omega) hk
+  rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq]; simp only [BitVec.toNat_ofNat]
+  rw [Nat.mod_eq_of_lt (a := 1) (by omega), Nat.one_mul, Nat.mod_eq_of_lt this]
+theorem asr_pos {x : Word} (h : x.msb = false) : x.sshiftRight 31 = 0#32 := by
+  apply BitVec.eq_of_toInt_eq
+  rw [BitVec.toInt_sshiftRight, BitVec.toInt_eq_msb_cond, h]
+  have : x.toNat < 2 ^ 31 := by
+    rw [BitVec.msb_eq_decide] at h; have := of_decide_eq_false h; simp only [Nat.reduceSub] at this; omega
+  simp only [Bool.false_eq_true, ↓reduceIte, Int.shiftRight_eq_div_pow, BitVec.toInt_zero]; omega
+theorem asr_neg {x : Word} (h : x.msb = true) : x.sshiftRight 31 = 4294967295#32 := by
+  apply BitVec.eq_of_toInt_eq
+  rw [BitVec.toInt_sshiftRight, BitVec.toInt_eq_msb_cond, h]
+  have : 2 ^ 31 ≤ x.toNat := by
+    rw [BitVec.msb_eq_decide] at h; have := of_decide_eq_true h; simp only [Nat.reduceSub] at this; omega
+  have hx := x.isLt
+  simp only [↓reduceIte, Int.shiftRight_eq_div_pow]
+  rw [show (4294967295#32).toInt = -1 by decide]; omega
+
+section
+variable {d n s : Nat} {D N : Word} (hD : D.toNat = d) (hd : 0 < d)
+include hD hd
+
+/-- The shifted divisor was above 2^31: one step has been done with half of it. `Z` is the quotient bit of that step. -/
+theorem half {S' one' m' one y Z a3 r6 s1 : Word} {f : Flags} {b : Nat} (hs : 1 ≤ s) (h32 : s < 32) (hS : S'.toNat = s - 1)
+    (hone' : one'.toNat = 2 ^ (s - 1)) (hone : one.toNat = 2 ^ s) (hm : m'.toNat = d * 2 ^ (s - 1)) (h31 : m'.toNat < 2 ^ 31) (hb : b < 2)
+    (hZ : Z.toNat = 2 ^ (s - 1) * b) (hy : y.toNat < m'.toNat) (hn : n = d * (2 ^ s + 2 ^ (s - 1) * b) + y.toNat) :
+    Gives (n / d) (n % d) (0xe0#32, ⟨Z, D, y, a3, m', one, r6, S', s1, one', f⟩) := by
+  have e2 : 2 ^ s = 2 ^ (s - 1) * 2 := by rw [← Nat.pow_succ]; congr 1; omega
+  have hR : (Z ||| one).toNat = 2 ^ (s - 1) * (2 + b) := by
+    have : 2 ^ (s - 1) * b < 2 ^ s := by rw [e2]; exact Nat.mul_lt_mul_of_pos_left hb (Nat.two_pow_pos _)
+    rw [BitVec.or_comm, BitVec.toNat_or, hZ, hone]
+    have := Nat.two_pow_add_eq_or_of_lt this 1
+    rw [Nat.mul_one] at this
+    rw [← this, e2, Nat.mul_add]
+  have hn' : n = d * (Z ||| one).toNat + y.toNat := by rw [hR, hn, e2, Nat.mul_add]
+  refine .go 4 rfl ?_
+  by_cases c : d ≤ y.toNat
+  · refine .br false rfl rfl (cc_iff.trans (congrArg (!·) (decide_eq_true (by rw [hD]; exact c)))) ?_
+    exact steps hd hS (by omega) hone' hm h31 hy hR hn'
+  · refine .br true rfl rfl (cc_iff.trans (congrArg (!·) (decide_eq_false (by rw [hD]; exact c)))) ?_
+    refine .go 1 rfl ⟨_, _, .inl rfl, .refl, ?_, ?_⟩
+    · show (Z ||| one).toNat = _
+      rw [hn', Nat.mul_add_div hd, Nat.div_eq_of_lt (by omega), Nat.add_zero]
+    · show y.toNat = _
+      rw [hn', Nat.mul_add_mod, Nat.mod_eq_of_lt (by omega)]
+
+/-- After the first subtraction. -/
+theorem after {R0 S m one x s0 s1 s2 : Word} {f : Flags} (h32 : s < 32) (hS : S.toNat = s) (hone : one.toNat = 2 ^ s) (hm : m.toNat = d * 2 ^ s)
+    (hn : n = d * 2 ^ s + x.toNat) (up : x.toNat < d * 2 ^ s) :
+    Gives (n / d) (n % d) (0x74#32, ⟨R0, D, N, S, m, one, x, s0, s1, s2, f⟩) := by
+  refine .go 1 rfl ?_
+  by_cases c : d ≤ x.toNat
+  · refine .br true rfl rfl (cs_iff.trans (decide_eq_true (by rw [hD]; exact c))) ?_
+    refine .go 1 rfl ?_
+    by_cases big : m.toNat < 2 ^ 31
+    · refine .br false rfl rfl (show (m - 0#32).msb = false by rw [BitVec.sub_zero]; exact msb_small big) ?_
+      refine .go 3 rfl ?_
+      refine .br true rfl rfl rfl ?_
+      exact steps (A := 1) hd hS h32 hone hm big (by omega) (by rw [hone, Nat.mul_one]) (by rw [hone]; exact hn)
+    · refine .br true rfl rfl (show (m - 0#32).msb = true by rw [BitVec.sub_zero]; exact msb_large (by omega)) ?_
+      have hNl := m.isLt; have hxl := x.isLt
+      have hs : 1 ≤ s := by
+        rcases Nat.eq_zero_or_pos s with h | h
+        · subst h; simp only [Nat.pow_zero, Nat.mul_one] at *; omega
+        · exact h
+      have e2 : 2 ^ s = 2 ^ (s - 1) * 2 := by rw [← Nat.pow_succ]; congr 1; omega
+      have hS' : (S - 1#32).toNat = s - 1 := by rw [BitVec.toNat_sub, hS]; simp only [BitVec.toNat_ofNat]; omega
+      have hk : (31#32 &&& (S - 1#32)).toNat % 256 = s - 1 := by
+        rw [BitVec.and_comm, mask_toNat hS' (by omega)]; omega
+      have hone' : (1#32 <<< ((31#32 &&& (S - 1#32)).toNat % 256)).toNat = 2 ^ (s - 1) := by rw [hk]; exact one_shl (by omega)
+      have hm2 : m.toNat = 2 * (d * 2 ^ (s - 1)) := by rw [hm, e2, ← Nat.mul_assoc, Nat.mul_comm]
+      have hm' : (m >>> 1).toNat = d * 2 ^ (s - 1) := by
+        rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, hm2]; omega
+      refine .go 14 rfl ?_
+      by_cases g : (m >>> 1).toNat ≤ x.toNat
+      · have hx1 : (x - m >>> 1).toNat = x.toNat - (m >>> 1).toNat := by rw [BitVec.toNat_sub]; omega
+        have hmsb : (x - m >>> 1).msb = false := msb_small (by omega)
+        refine .br true rfl rfl (ge_zero.trans (congrArg (!·) hmsb)) ?_
+        refine half hD hd (b := 1) hs h32 hS' hone' hone hm' (by omega) (by omega) ?_ ?_ ?_
+        · show ((1#32 <<< ((31#32 &&& (S - 1#32)).toNat % 256)) &&& ~~~((x - m >>> 1).sshiftRight 31)).toNat = _
+          rw [asr_pos hmsb, show ~~~(0#32) = BitVec.allOnes 32 by decide, BitVec.and_allOnes, hone', Nat.mul_one]
+        · show (x - m >>> 1).toNat < _
+          omega
+        · show n = _ + (x - m >>> 1).toNat
+          rw [hx1, Nat.mul_one, Nat.mul_add, ← hm']; omega
+      · have hmsb : (x - m >>> 1).msb = true := msb_large (by rw [BitVec.toNat_sub]; omega)
+        refine .br false rfl rfl (ge_zero.trans (congrArg (!·) hmsb)) ?_
+        refine .go 1 rfl ?_
+        refine half hD hd (b := 0) hs h32 hS' hone' hone hm' (by omega) (by omega) ?_ (by omega) ?_
+        · show ((1#32 <<< ((31#32 &&& (S - 1#32)).toNat % 256)) &&& ~~~((x - m >>> 1).sshiftRight 31)).toNat = _
+          rw [asr_neg hmsb, show ~~~(4294967295#32) = 0#32 by decide, BitVec.and_zero]; rfl
+        · rw [Nat.mul_zero, Nat.add_zero]; exact hn
+  · refine .br false rfl rfl (cs_iff.trans (decide_eq_false (by rw [hD]; exact c))) ?_
+    refine .go 3 rfl ⟨_, _, .inr (.inl rfl), .refl, ?_, ?_⟩
+    · show one.toNat = _
+      rw [hn, Nat.mul_add_div hd, Nat.div_eq_of_lt (by omega), Nat.add_zero, hone]
+    · show x.toNat = _
+      rw [hn, Nat.mul_add_mod, Nat.mod_eq_of_lt (by omega)]
+end
+
+/-! ### The search for the shift -/
+
+/-- `a` is `n` shifted right by `sh`; the divisor fits into it, but not `2 ^ k` times. -/
+def At (n d sh : Nat) (a : Word) (k : Nat) : Prop := a.toNat = n / 2 ^ sh ∧ d ≤ a.toNat ∧ a.toNat < d * 2 ^ k
+theorem shr_toNat (a : Word) (w : Nat) : (a >>> w).toNat = a.toNat / 2 ^ w := by rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
+theorem At.yes {n d sh : Nat} {a : Word} (w : Nat) (h : At n d sh a (w + w)) (c : d ≤ (a >>> w).toNat) : At n d (sh + w) (a >>> w) w := by
+  refine ⟨?_, c, ?_⟩
+  · rw [shr_toNat, h.1, Nat.div_div_eq_div_mul, ← Nat.pow_add]
+  · rw [shr_toNat, Nat.div_lt_iff_lt_mul (Nat.two_pow_pos w), Nat.mul_assoc, ← Nat.pow_add]; exact h.2.2
+theorem At.no {n d sh k : Nat} {a : Word} (w : Nat) (h : At n d sh a k) (c : ¬ d ≤ (a >>> w).toNat) : At n d sh a w := by
+  refine ⟨h.1, h.2.1, ?_⟩
+  rw [shr_toNat] at c
+  exact (Nat.div_lt_iff_lt_mul (Nat.two_pow_pos w)).1 (Nat.lt_of_not_le c)
+
+section
+variable {d n : Nat} {D N : Word} (hD : D.toNat = d) (hN : N.toNat = n) (hd : 0 < d)
+include hD hN hd
+
+theorem ls_t {a : Word} (h : d ≤ a.toNat) : Cond.ls.holds (subFlags D a (D - a)) = true := ls_iff.trans (decide_eq_true (hD ▸ h))
+theorem ls_f {a : Word} (h : ¬ d ≤ a.toNat) : Cond.ls.holds (subFlags D a (D - a)) = false := ls_iff.trans (decide_eq_false (hD ▸ h))
+theorem hi_f {a : Word} (h : d ≤ a.toNat) : Cond.hi.holds (subFlags D a (D - a)) = false := hi_iff.trans (congrArg (!·) (decide_eq_true (hD ▸ h)))
+theorem hi_t {a : Word} (h : ¬ d ≤ a.toNat) : Cond.hi.holds (subFlags D a (D - a)) = true := hi_iff.trans (congrArg (!·) (decide_eq_false (hD ▸ h)))
+
+theorem found {h1 h2 h3 h4 h5 r6 a : Word} {f : Flags} {s : Nat} (h32 : s < 32) (hs : (h2 + h1 + h3 + h4 + h5).toNat = s) (h : At n d s a 1) :
+    Gives (n / d) (n % d) (0x5e#32, ⟨h4, D, N, h3, h5, 1#32, r6, h3, h2, h1, f⟩) := by
+  obtain ⟨ha, hlo, hup⟩ := h
+  have hp := Nat.two_pow_pos s
+  rw [ha] at hlo hup
+  have lo : d * 2 ^ s ≤ n := (Nat.le_div_iff_mul_le hp).1 hlo
+  have up : n < 2 * (d * 2 ^ s) := by
+    have := (Nat.div_lt_iff_lt_mul hp).1 hup
+    rwa [Nat.pow_one, Nat.mul_comm d 2, Nat.mul_assoc] at this
+  have hNl := N.isLt
+  have h256 : (h2 + h1 + h3 + h4 + h5).toNat % 256 = s := by omega
+  have hm : (D <<< ((h2 + h1 + h3 + h4 + h5).toNat % 256)).toNat = d * 2 ^ s := by
+    rw [h256, BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, hD]; exact Nat.mod_eq_of_lt (by omega)
+  have hx : (N - D <<< ((h2 + h1 + h3 + h4 + h5).toNat % 256)).toNat = n - d * 2 ^ s := by rw [BitVec.toNat_sub, hN, hm]; omega
+  refine .go 11 rfl ?_
+  exact after hD hd h32 hs (by rw [h256]; exact one_shl h32) hm (by rw [hx]; omega) (by rw [hx]; omega)
+
+theorem fifth {h1 h2 h3 h4 a r5 s0 : Word} {f : Flags} {s : Nat} (h32 : s < 31) (hs : (h2 + h1 + h3 + h4).toNat = s) (h : At n d s a 2) :
+    Gives (n / d) (n % d) (0x50#32, ⟨h4, D, N, h3, a, r5, 0#32, s0, h2, h1, f⟩) := by
+  refine .go 5 rfl ?_
+  by_cases c : d ≤ (a >>> 1).toNat
+  · refine .br true rfl rfl (ls_t hD hN hd c) ?_
+    exact found hD hN hd (by omega) (by rw [BitVec.toNat_add, hs]; simp only [BitVec.toNat_ofNat]; omega) (h.yes 1 c)
+  · refine .br false rfl rfl (ls_f hD hN hd c) ?_
+    refine .go 1 rfl ?_
+    exact found hD hN hd (s := s) (by omega) (by rw [BitVec.toNat_add, hs]; simp only [BitVec.toNat_ofNat]; omega) (h.no 1 c)
+
+theorem fourth {h1 h2 h3 a r0 r5 s0 : Word} {f : Flags} {s : Nat} (h32 : s < 29) (hs : (h2 + h1 + h3).toNat = s) (h : At n d s a 4) {k : Word}
+    (hk : k = 0x42#32 ∨ k = 0xa4#32) : Gives (n / d) (n % d) (k, ⟨r0, D, N, h3, a, r5, 0#32, s0, h2, h1, f⟩) := by
+  have yes := fun (c : d ≤ (a >>> 2).toNat) r5 s0 f => fifth hD hN hd (h1 := h1) (h2 := h2) (h3 := h3) (h4 := 2#32) (r5 := r5) (s0 := s0) (f := f)
+    (by omega) (by rw [BitVec.toNat_add, hs]; simp only [BitVec.toNat_ofNat]; omega) (h.yes 2 c)
+  have no := fun (c : ¬ d ≤ (a >>> 2).toNat) r5 s0 f => fifth hD hN hd (h1 := h1) (h2 := h2) (h3 := h3) (h4 := 0#32) (r5 := r5) (s0 := s0) (f := f)
+    (by omega) (by rw [BitVec.toNat_add, hs]; simp only [BitVec.toNat_ofNat]; omega) (h.no 2 c)
+  rcases hk with rfl | rfl
+  · refine .go 3 rfl ?_
+    by_cases c : d ≤ (a >>> 2).toNat
+    · refine .br true rfl rfl (ls_t hD hN hd c) ?_
+      refine .go 2 rfl ?_
+      refine .br true rfl rfl (ls_t hD hN hd c) ?_
+      refine .go 1 rfl ?_
+      exact yes c _ _ _
+    · refine .br false rfl rfl (ls_f hD hN hd c) ?_
+      refine .go 1 rfl ?_
+      refine .br true rfl rfl (hi_t hD hN hd c) ?_
+      exact no c _ _ _
+  · refine .go 3 rfl ?_
+    by_cases c : d ≤ (a >>> 2).toNat
+    · refine .br false rfl rfl (hi_f hD hN hd c) ?_
+      refine .go 2 rfl ?_
+      refine .br true rfl rfl (ls_t hD hN hd c) ?_
+      refine .go 1 rfl ?_
+      exact yes c _ _ _
+    · refine .br true rfl rfl (hi_t hD hN hd c) ?_
+      refine .go 1 rfl ?_
+      refine .br true rfl rfl (hi_t hD hN hd c) ?_
+      exact no c _ _ _
+
+theorem third {h1 h2 a r0 r5 s0 s1 : Word} {f : Flags} {s : Nat} (h32 : s < 25) (hs : (h2 + h1).toNat = s) (h : At n d s a 8) :
+    Gives (n / d) (n % d) (0x34#32, ⟨r0, D, N, h2, a, r5, 0#32, s0, s1, h1, f⟩) := by
+  refine .go 4 rfl ?_
+  by_cases c : d ≤ (a >>> 4).toNat
+  · refine .br true rfl rfl (ls_t hD hN hd c) ?_
+    refine .go 2 rfl ?_
+    refine .br false rfl rfl (hi_f hD hN hd c) ?_
+    refine .go 1 rfl ?_
+    exact fourth hD hN hd (h1 := h1) (h2 := h2) (h3 := 4#32) (by omega) (by rw [BitVec.toNat_add, hs]; simp only [BitVec.toNat_ofNat]; omega) (h.yes 4 c) (.inr rfl)
+  · refine .br false rfl rfl (ls_f hD hN hd c) ?_
+    refine .go 1 rfl ?_
+    refine .br false rfl rfl (ls_f hD hN hd c) ?_
+    exact fourth hD hN hd (h1 := h1) (h2 := h2) (h3 := 0#32) (s := s) (by omega) (by rw [BitVec.toNat_add, hs]; simp only [BitVec.toNat_ofNat]; omega) (h.no 4 c) (.inl rfl)
+
+theorem second {h1 a r0 r3 r5 s0 s1 : Word} {f : Flags} {s : Nat} (h32 : s < 17) (hs : h1.toNat = s) (h : At n d s a 16) {k : Word}
+    (hk : k = 0x26#32 ∨ k = 0x8c#32) : Gives (n / d) (n % d) (k, ⟨r0, D, N, r3, a, r5, 0#32, s0, s1, h1, f⟩) := by
+  have yes := fun (c : d ≤ (a >>> 8).toNat) r0 r5 s0 s1 f => third hD hN hd (h1 := h1) (h2 := 8#32) (r0 := r0) (r5 := r5) (s0 := s0) (s1 := s1) (f := f)
+    (by omega) (by rw [BitVec.toNat_add, hs]; simp only [BitVec.toNat_ofNat]; omega) (h.yes 8 c)
+  have no := fun (c : ¬ d ≤ (a >>> 8).toNat) r0 r5 s0 s1 f => third hD hN hd (h1 := h1) (h2 := 0#32) (r0 := r0) (r5 := r5) (s0 := s0) (s1 := s1) (f := f)
+    (by omega) (by rw [BitVec.toNat_add, hs]; simp only [BitVec.toNat_ofNat]; omega) (h.no 8 c)
+  rcases hk with rfl | rfl
+  · refine .go 3 rfl ?_
+    by_cases c : d ≤ (a >>> 8).toNat
+    · refine .br true rfl rfl (ls_t hD hN hd c) ?_
+      refine .go 2 rfl ?_
+      refine .br true rfl rfl (ls_t hD hN hd c) ?_
+      refine .go 1 rfl ?_
+      exact yes c _ _ _ _ _
+    · refine .br false rfl rfl (ls_f hD hN hd c) ?_
+      refine .go 1 rfl ?_
+      refine .br true rfl rfl (hi_t hD hN hd c) ?_
+      exact no c _ _ _ _ _
+  · refine .go 3 rfl ?_
+    by_cases c : d ≤ (a >>> 8).toNat
+    · refine .br false rfl rfl (hi_f hD hN hd c) ?_
+      refine .go 2 rfl ?_
+      refine .br true rfl rfl (ls_t hD hN hd c) ?_
+      refine .go 1 rfl ?_
+      exact yes c _ _ _ _ _
+    · refine .br true rfl rfl (hi_t hD hN hd c) ?_
+      refine .go 1 rfl ?_
+      refine .br true rfl rfl (hi_t hD hN hd c) ?_
+      exact no c _ _ _ _ _
+
+/-- The routine, after its prologue. -/
+theorem divides {r2 r3 r4 r5 r6 s0 s1 s2 : Word} {f : Flags} :
+    Gives (n / d) (n % d) (0x6#32, ⟨N, D, r2, r3, r4, r5, r6, s0, s1, s2, f⟩) := by
+  refine .go 2 rfl ?_
+  by_cases c : d ≤ n
+  · refine .br true rfl rfl (cs_iff.trans (decide_eq_true (by rw [hD, hN]; exact c))) ?_
+    have h : At n d 0 N (16 + 16) := ⟨by rw [hN, Nat.pow_zero, Nat.div_one], by rw [hN]; exact c, by have := N.isLt; omega⟩
+    refine .go 5 rfl ?_
+    by_cases c' : d ≤ (N >>> 16).toNat
+    · refine .br true rfl rfl (ls_t hD hN hd c') ?_
+      refine .go 3 rfl ?_
+      refine .br false rfl rfl (hi_f hD hN hd c') ?_
+      refine .go 1 rfl ?_
+      exact second hD hN hd (h1 := 16#32) (by omega) (by decide) (h.yes 16 c') (.inr rfl)
+    · refine .br false rfl rfl (ls_f hD hN hd c') ?_
+      refine .go 2 rfl ?_
+      refine .br false rfl rfl (ls_f hD hN hd c') ?_
+      exact second hD hN hd (h1 := 0#32) (s := 0) (by omega) (by decide) (h.no 16 c') (.inl rfl)
+  · refine .br false rfl rfl (cs_iff.trans (decide_eq_false (by rw [hD, hN]; exact c))) ?_
+    refine .go 2 rfl ⟨_, _, .inl rfl, .refl, ?_, ?_⟩
+    · show (0#32).toNat = _
+      rw [Nat.div_eq_of_lt (by omega)]; rfl
+    · show N.toNat = _
+      rw [hN, Nat.mod_eq_of_lt (by omega)]
+end
+
+/-! ### The call -/
+
+variable {E : Env} {img : Image} {G : List Seg} {C : List Mm} {Q : (Reg → Word) → List Mm → Prop}
+
+set_option maxHeartbeats 1000000 in
+/-- A call of the routine at `t` with a divisor that isn't 0. `o` is the offset of the stack pointer in its segment `j`, less the 32 bytes that
+the routine uses. The rest of the run may use only what the routine promises: quotient, remainder and the saved registers. -/
+theorem WP.udiv32 (hE : E.Ok img G) {t : Word} (hc : HasCode img t udivCode) {j o : Nat} {g : Seg} {c : Mm} {n d a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 sp lr a15 ret : Word}
+    {f : Flags} (hd : d ≠ 0#32) (hG : G[j]? = some g) (hC : C[j]? = some c) (hsp : sp = g.at (o + 32)) (room : o + 32 ≤ g.2)
+    (align : (g.1.toNat + o) % 4 = 0) (hlr : lr.getLsbD 0 = true) (hret : lr &&& 0xFFFFFFFE#32 = ret)
+    (h : ∀ (r2 r3 w0 w1 w2 : Word) (f : Flags), WP E G (regs (n / d) (n % d) r2 r3 a4 a5 a6 a7 a8 a9 a10 a11 a12 sp lr a15) ret f 0
+      (C.set j (.wr (o + 8) .w w2 (.wr (o + 4) .w w1 (.wr o .w w0
+        (.wr (o + 28) .w lr (.wr (o + 24) .w a7 (.wr (o + 20) .w a6 (.wr (o + 16) .w a5 (.wr (o + 12) .w a4 c))))))))) Q) :
+    WP E G (regs n d a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 sp lr a15) t f 0 C Q := by
+  obtain ⟨hj, rfl⟩ := List.getElem?_eq_some_iff.1 hC
+  have at0 : ∀ k i, udivCode[k]? = some (some i) → instr img (t + BitVec.ofNat 32 (2 * k)) = some (i, 2) := hc
+  have hdp : 0 < d.toNat := by
+    rcases Nat.eq_zero_or_pos d.toNat with e | e
+    · exact absurd (BitVec.eq_of_toNat_eq e) hd
+    · exact e
+  -- prologue
+  have i0 := at0 0 _ rfl
+  rw [show t + BitVec.ofNat 32 (2 * 0) = t by simp] at i0
+  refine WP.ex hE i0 (EX.stm hE hG hC (off := o + 12) ?_ (by simp only [List.length_cons, List.length_nil]; omega) (by omega) ?_)
+  · show sp - 20#32 = _
+    sorry
+  sorry
 
 end CortexM.Prove
