@@ -1131,6 +1131,13 @@ def asItStands (g : MVarId) : MetaM Bool := g.withContext do
   | some (true, h) => g.assign h; return true
   | _ => return false
 
+/-- What `simp` unfolds a definition with, in steps that the proof names: for one that calls itself, copies of its equations that are not
+known to hold by evaluation. -/
+def unfoldings (n : Name) : MetaM (Array Name) := do
+  let some es ← getEqnsFor? n | return #[n]
+  if es.size < 2 && !(← isRecursiveDefinition n) then return #[n]
+  es.mapM fun e => do mkAuxLemma [] (← getConstInfo e).type (mkConst e)
+
 /-- Goal at the return address: result, contract, unchanged regions. With `table` at least one of its goals has to close by `asItStands`.
 With `steps` the contract is unfolded in steps that the proof names. Otherwise the kernel has to find them, and for a contract that calls itself
 it may evaluate a condition on unknown numbers instead. -/
@@ -1143,7 +1150,8 @@ def postGoal (table : Bool) (steps : Bool := false) : TacticM Unit := do
   let nd := (listElems imgV.value.getAppArgs[4]!).size
   let v ← getConstInfoDefn cE.constName!
   let defs ← ownDefs v.value.getAppArgs[1]!.constName!
-  let ids := (#[cE.constName!] ++ defs).map fun n => mkIdent n
+  let mut ids := (#[cE.constName!] ++ defs).map fun n => mkIdent n
+  if steps then ids := (← (#[cE.constName!] ++ defs).mapM unfoldings).flatten.map mkCIdent
   -- explicit outputs
   let ((outs, ho), (ret, hr), h0, hs) ← g.withContext do
     let hE ← findOk w.E
