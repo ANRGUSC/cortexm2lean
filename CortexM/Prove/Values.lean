@@ -10,6 +10,11 @@ def cmLog (s : Unit → Lean.MetaM String) : Lean.MetaM Unit := do
   if let some f := ← IO.getEnv "CMLOG" then
     let h ← IO.FS.Handle.mk f .append
     h.putStrLn (← s ()); h.flush
+/-- DIAG (measurement only): one line of plain words and numbers on stderr from a thread of its own, so that a run that is cut off still shows it. -/
+def cmDiagLine (s : String) : IO Unit := do
+  let t ← IO.asTask (prio := .dedicated) (IO.eprintln s)
+  let _ ← IO.wait t
+initialize cmDiagCount : IO.Ref Nat ← IO.mkRef 0
 open CortexM.Machine
 
 theorem WP.cast {E G r pc f it C Q r' f' C'} (hr : r = r') (hf : f = f') (hC : C = C')

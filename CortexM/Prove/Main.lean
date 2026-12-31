@@ -630,9 +630,12 @@ def joinCall (cont : MVarId → X Unit) (g : MVarId) (w : WPv) (a len : Nat) (d 
   unless ← leafRoutine t do
     modify fun s => { s with noJoin := t :: s.noJoin }
     return false
+  cmDiagLine s!"diag call attempt starts at {← IO.monoMsNow} ms after {(← get).steps} steps"
   let saved ← Meta.saveState
   let giveUp (why : MessageData) : X Unit := do
     cmLog fun _ => return s!"call not joined: {← why.toString}"
+    cmDiagLine s!"diag call not joined at {← IO.monoMsNow} ms after {(← get).steps} steps"
+    cmDiagLine ((← why.toString).take 80)
     saved.restore
     set { st with noJoin := t :: st.noJoin }
   let x := w.r.getAppArgs[0]!
@@ -688,6 +691,7 @@ def joinCall (cont : MVarId → X Unit) (g : MVarId) (w : WPv) (a len : Nat) (d 
         unless ← isDefEq (← inferType pf) (← k.getType) do throwError "call: the paths do not fit the theorem about the rest"
         k.assign pf
     cmLog fun _ => return s!"call joined: {ks.size} paths, result {if same then "equal" else "leading zeros"}"
+    cmDiagLine s!"diag call joined with {ks.size} paths at {← IO.monoMsNow} ms after {(← get).steps} steps"
     pure (some rest)
   catch ex =>
     if (← (← read).failed.get).isSome then throw ex
@@ -1780,9 +1784,12 @@ elab "cm_run" : tactic => do
        let xs ← g.withContext exponents
        if xs.isEmpty then return #[g]
        return (← splitFor g (.vars xs)).getD #[g] : X (Array MVarId))
+     let tF ← IO.monoMsNow
      for g in gs do
       let (gs, _) ← Elab.runTactic g (← `(tactic| cm_strict (cm_post <;> cm_solve)))
       unless gs.isEmpty do throwError "open goals"
+     let k ← cmDiagCount.modifyGet fun n => (n + 1, n + 1)
+     if k % 5 == 1 then cmDiagLine s!"diag path number {k} ends at {← IO.monoMsNow} ms after {(← get).steps} steps and its goals took {(← IO.monoMsNow) - tF} ms"
     let saved ← Meta.saveState
     let (_, st) ← try ((runAll finish g).run cx).run {} catch ex => do
       -- an unknown number of iterations, or one that this path could not count: once more with loop summaries
