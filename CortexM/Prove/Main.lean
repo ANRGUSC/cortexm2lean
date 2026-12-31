@@ -995,6 +995,21 @@ where
 /-- Lengths of lists that contracts build. -/
 macro "cm_lengths" : tactic => `(tactic| try simp only [mout_length, splice_len, slice, flat_len, bytes_length, List.length_take, List.length_drop, List.length_map, List.length_range, List.length_reverse, List.length_append, List.length_cons, List.length_nil, List.length_replicate, List.length_zipWith, List.length_zip, List.length_mapIdx, List.length_zipIdx, List.length_set, List.length_modify, List.length_ofFn, List.length_dropLast])
 
+/-- DEBUG: the kernel's time for one goal. -/
+def debugKernel (g : MVarId) : MetaM Unit := g.withContext do
+  if (← IO.getEnv "CMLOG").isSome then
+    let v ← instantiateMVars (mkMVar g)
+    let ty ← instantiateMVars (← g.getType)
+    let used := (v.getUsedConstants.filter fun c => (`CortexM.Prove).isPrefixOf c).map fun c => c.getString!
+    let hd (e : Expr) : String := match e.getAppFn.constName? with | some n => n.getString! | none => "var"
+    let sides := match ty.eq? with | some (_, a, b) => s!"{hd a} {hd b}" | none => hd ty
+    let t0 ← IO.monoMsNow
+    let n ← v.numObjs
+    cmLog fun _ => return s!"goal kernel {t0} sides {sides} size {n} uses {used.toList.take 14}"
+    let r := Kernel.check (← getEnv) (← getLCtx) v
+    let ok := match r with | .ok _ => 1 | .error _ => 0
+    cmLog fun _ => return s!"goal done {ok} ms {(← IO.monoMsNow) - t0}"
+
 /-- Close a goal about values. -/
 partial def solveValue (g : MVarId) (depth : Nat := 0) : X Unit := do
   cmLog fun _ => return s!"{← IO.monoMsNow} value {depth} {((toString (← ppExpr (← instantiateMVars (← g.getType)))).replace "\n" " ").take 160}"
@@ -1036,7 +1051,9 @@ partial def solveValue (g : MVarId) (depth : Nat := 0) : X Unit := do
             return
     match ty.getAppFnArgs with
     | (``And, _) =>
-      for g in ← g.constructor do solveValue g depth
+      for g in ← g.constructor do
+        solveValue g depth
+        debugKernel g
       return
     | (``Eq, #[α, a, b]) =>
       if ← (do try withReducible g.refl; return true catch _ => return false : MetaM Bool) then return
@@ -1588,14 +1605,7 @@ elab "cm_solve" : tactic => do
       let some img := ok | throwError "no image"
       let cx ← unsafe mkCx img
       ((solveValue g).run cx).run' {}
-      if (← IO.getEnv "CMLOG").isSome then -- DEBUG
-        let v ← instantiateMVars (mkMVar g)
-        let ty ← instantiateMVars (← g.getType)
-        let used := (v.getUsedConstants.filter fun c => (`CortexM.Prove).isPrefixOf c).map fun c => c.getString!
-        let sides := match ty.eq? with | some (_, a, b) => s!"{a.getAppFn.constName?.map Name.getString!} {b.getAppFn.constName?.map Name.getString!}" | none => "other"
-        cmLog fun _ => return s!"goal kernel {← IO.monoMsNow} sides {sides} size {← v.numObjs} uses {used.toList.take 14}"
-        let r := Kernel.check (← getEnv) (← getLCtx) v
-        cmLog fun _ => return s!"goal done {match r with | .ok _ => 1 | .error _ => 0}"
+      debugKernel g
   setGoals []
 
 /-- One step, for debugging. -/
