@@ -82,18 +82,24 @@ python3 examples/functions/run.py                    # all example functions, al
     exit was open, the loop has a summary, and no bound of 64 iterations follows from the facts, where the bounds of the loops that this path has unrolled before are multiplied. The second run also summarises loops with a
     literal count of 32 or more. The search is limited: 4 trial runs for a branch in the first run, at most 6 attempts to classify the registers, a loop is asked again at most 4 times on a path if a trial waits for a case split, and for one trial
     four times as many steps as the loop has instructions. The last message of a proof says how many summaries it used.
-11. `joinCall` in `Main.lean`: the paths of a called routine meet again at its return. A branching routine that is called twice multiplies its
-    paths with themselves and with everything after it: a count of leading zeros in software has one path for each count, 32 or 33. So a call of
-    a small routine without loops, calls and memory accesses other than its own `push` and `pop` (`leafRoutine`: at most 64 instructions, checked
-    on the image) is first run to its return as an attempt. If the paths end in states that differ only in the result, in the registers r1 to r3
+11. `otherRun` and `joinCall` in `Main.lean`: a second way for functions with many paths. A branching routine that is called twice multiplies its
+    paths with themselves and with everything after it: a count of leading zeros in software has one path for each count, 32 or 33. Paths are
+    always proved one by one first. When 16 of them have ended (`pathsFirst`) and the function has called a small routine without loops, calls and
+    memory accesses other than its own `push` and `pop` (`leafRoutine`: at most 64 instructions, checked on the image), the whole goal is tried
+    once more from its start in a run of its own, which joins the paths of such a routine at its return. If that run has the proof, it is
+    the proof. If a goal stays open in it, or after 90 seconds (`otherSeconds`), nothing is left of it, and the proof path by path goes on where
+    it was. So a function that is proved path by path is still proved that way, as long as the time is enough for both.
+    The join: if the paths of the routine end in states that differ only in the result, in the registers r1 to r3
     and r12 and in the flags, and the result is on every path the same value, or on every path the count of leading zeros of the argument
     (`BitVec.clz`, the value of the CLZ instruction, which ARMv6-M does not have), the rest of the function is proved once, for that result and for
     any values of those registers and flags, as a theorem of its own, and each path of the routine ends with it. That the result is the count
     is proved on each path from its facts: they bound the argument between two neighbouring powers of two (`clz_of_range`), or below 1
     (`clz_of_zero`); a path that leaves the highest bit open is proved in two cases. The argument has a name of its own while the routine
-    runs, so that what a path learns about it replaces no fact of the caller. If any of this fails, the state from before the call is restored,
-    the routine is remembered, and the call is run as before. For the linear solver an or of such a count with a field above it is a sum
-    (code without the instruction adds 32 with an or). Example `all_short`: three calls of such a routine, 26 s; without the rule the time limit.
+    runs, so that what a path learns about it replaces no fact of the caller. If the paths don't fit, this call is run path by path in that run too.
+    For the linear solver an or of such a count with a field above it is a sum (code without the instruction adds 32 with an or).
+    Example `all_short`: three calls of such a routine, about a minute; without the join the time limit. The join forgets what each path knew about
+    the result and what it left in r1 to r3 and r12, so it can't prove everything: `spare_pair` and `spare_lanes` need the value on each path,
+    `two_gears` reads r1 after the call, and `two_prices` gets a 64-bit result, whose upper half is in r1. These four are proved path by path.
 
 Nothing in the rules or tactics names a function. If a step has no rule or a goal stays open, there is no theorem, and
 the tool reports the cause.
@@ -129,6 +135,8 @@ is not in this repository. For a function in that file no proof is tried: the ru
 
 ## Limits
 
+- The attempt with joined paths (step 11) costs a function that is proved path by path up to 90 seconds of its five minutes, if it has at least 16 paths
+  and calls such a routine. A function that is proved path by path in more than about 200 seconds can reach the time limit because of it.
 - The paths of a called routine are joined only for the two kinds of result in step 11. A routine whose result is another function of its
   argument (a table of cases, a division), that reads or writes memory, loops, calls, or has more than 64 instructions keeps one path for
   each of its ways, and a routine that takes its argument in another register than r0 can only be joined if all its paths return one value.

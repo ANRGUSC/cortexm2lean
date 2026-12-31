@@ -78,7 +78,7 @@ unsafe def mkCx (imgE : Expr) : MetaM Cx := do
       sctx := sctx.setSimpTheorems (sctx.simpTheorems.push (← ({} : SimpTheorems).add (.fvar d.fvarId) #[] d.toExpr))
   let mut own : Simp.Simprocs := {}
   for n in #[``divLt, ``divLe, ``linAdd, ``linSub, ``linNeg, ``litFirst, ``msbLit, ``extApp, ``setApp, ``shrApp, ``maskLit, ``andMasks, ``orMask] do own ← own.add n true
-  return { image, imgE, sctx, procs := #[procs, own], failed := ← IO.mkRef none, running := ← IO.mkRef none, asked := ← IO.mkRef {}, stat := ← IO.mkRef {}, ends := ← IO.mkRef 0, other := ← IO.mkRef none }
+  return { image, imgE, sctx, procs := #[procs, own], failed := ← IO.mkRef none, running := ← IO.mkRef none, asked := ← IO.mkRef {}, stat := ← IO.mkRef {}, ends := ← IO.mkRef 0, other := ← IO.mkRef none, hold := ← IO.mkRef none }
 
 /-- Names of the definitions that a contract is made of. -/
 partial def ownDefs (n : Name) : MetaM (Array Name) := do
@@ -769,11 +769,12 @@ def pathEnd : X Unit := do
   cmLog fun _ => return s!"{← IO.monoMsNow} path {n} ends"
   if n < pathsFirst || !(← get).called.any (·.2) then return
   let some act ← cx.other.modifyGet fun a => (a, none) | return
-  act cx.failed
+  act cx.failed cx.hold
 
 /-- Run all paths, and `finish` each goal at the return address. After a split, each path is a theorem of its own. -/
 partial def runAll (finish : MVarId → X Unit) (g : MVarId) : X Unit := do
   if (← get).steps > (← read).maxSteps then throwError "step limit"
+  if let some t ← (← read).hold.get then IO.wait t
   if let some ex ← (← read).failed.get then throw ex
   let ty := (← instantiateMVars (← g.getType)).consumeMData
   match wp? ty with
@@ -833,7 +834,7 @@ def otherSeconds : Nat := 90
 
 /-- `run` in a thread, with the states of Lean as they are here, as another way to prove `g`. If it succeeds, the theorem goes to `found` and
 the path that asked ends with an error. If not, or after `otherSeconds`, nothing is left of it. -/
-def otherRun (g : MVarId) (run : MetaM Unit) (found : IO.Ref (Option Proved)) : MetaM (IO.Ref (Option Exception) → MetaM Unit) := do
+def otherRun (g : MVarId) (run : MetaM Unit) (found : IO.Ref (Option Proved)) : MetaM (IO.Ref (Option Exception) → IO.Ref (Option (Task Unit)) → MetaM Unit) := do
   let mc ← readThe Meta.Context; let ms ← getThe Meta.State
   let body (_ : Unit) : CoreM Proved := do
     let h ← (do run; instantiateMVars (mkMVar g) : MetaM Expr).run' mc ms
@@ -841,10 +842,11 @@ def otherRun (g : MVarId) (run : MetaM Unit) (found : IO.Ref (Option Proved)) : 
   let stop ← IO.CancelToken.new
   -- started from the state of now, not from that of the path that asks
   let f ← Core.wrapAsync body (some stop)
-  return fun failed => do
+  return fun failed hold => do
     let t0 ← IO.monoMsNow
     cmLog fun _ => return s!"{t0} the other run starts"
     let t ← EIO.asTask (f ()) .dedicated
+    hold.set (some (t.map fun _ => ()))
     -- the clock has a thread of its own: whoever asks must block in `wait`, or it would hold a worker that the run needs for its own thread
     let _ ← IO.asTask (prio := .dedicated) do
       while !(← IO.hasFinished t) do
@@ -1925,7 +1927,7 @@ elab "cm_run" : tactic => do
       unless gs.isEmpty do throwError "open goals"
     let found : IO.Ref (Option Proved) ← IO.mkRef none
     -- first without loop summaries, then once more with them
-    let runs (join : Bool) (stat : IO.Ref LoopStat) (other : Option (IO.Ref (Option Exception) → MetaM Unit)) : MetaM ES := do
+    let runs (join : Bool) (stat : IO.Ref LoopStat) (other : Option (IO.Ref (Option Exception) → IO.Ref (Option (Task Unit)) → MetaM Unit)) : MetaM ES := do
       let run (summ : Bool) (cx : Cx) : MetaM ES := do
         return (← ((if join then isolated g (runAll finish) else runAll finish g).run cx).run { summ }).2
       let saved ← Meta.saveState

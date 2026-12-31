@@ -98,7 +98,7 @@ __attribute__((noinline)) static uint32_t lz(uint32_t x) {
    ARMv6-M only: there the routine has branches. On ARMv7-M it has IT blocks, one path, and the final goal about three nested choices stays open. */
 uint32_t all_short(uint32_t a, uint32_t b, uint32_t c) { return lz(a) >= 16 && lz(b) >= 16 && lz(c) >= 16; }
 /* The next four call a small branching routine whose five paths may not be joined at its return (docs/proofs.md, step 11): the join would lose
-   what the goal needs, so each has to be proved path by path. Each has 25 or 27 paths, more than are run before the join is tried. */
+   what the goal needs, so each has to be proved path by path. On ARMv6-M each has 25 or 27 paths, more than are run before the join is tried. */
 /* Unused high bits of a word below 16, by comparing: one path for each count. */
 __attribute__((noinline)) static uint32_t spare(uint32_t x) {
   if (x >= 8) return 28;

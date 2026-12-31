@@ -50,7 +50,9 @@ structure Cx where
   ends : IO.Ref Nat
   /-- another way to prove the whole goal, tried once when there are many paths. It throws if it has the proof, and stops when the run that
   asks for it has failed -/
-  other : IO.Ref (Option (IO.Ref (Option Exception) → MetaM Unit))
+  other : IO.Ref (Option (IO.Ref (Option Exception) → IO.Ref (Option (Task Unit)) → MetaM Unit))
+  /-- that run, once it has started. The paths of this one wait for it: there are two cores -/
+  hold : IO.Ref (Option (Task Unit))
 
 structure Site where
   i : Instr
