@@ -845,9 +845,11 @@ def otherRun (g : MVarId) (run : MetaM Unit) (found : IO.Ref (Option Proved)) : 
     let t0 ← IO.monoMsNow
     cmLog fun _ => return s!"{t0} the other run starts"
     let t ← EIO.asTask (f ()) .dedicated
-    while !(← IO.hasFinished t) do
-      if (← IO.monoMsNow) > t0 + 1000 * otherSeconds || (← failed.get).isSome then stop.set
-      IO.sleep 20
+    -- the clock has a thread of its own: whoever asks must block in `wait`, or it would hold a worker that the run needs for its own thread
+    let _ ← IO.asTask (prio := .dedicated) do
+      while !(← IO.hasFinished t) do
+        if (← IO.monoMsNow) > t0 + 1000 * otherSeconds || (← failed.get).isSome then stop.set
+        IO.sleep 20
     match ← IO.wait t with
     | .ok r =>
       cmLog fun _ => return s!"{← IO.monoMsNow} the other run has a proof"
