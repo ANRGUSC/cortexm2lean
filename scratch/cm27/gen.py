@@ -31,6 +31,20 @@ C = {
  'chase_bad': ('chase', CE, 'true', 'c1 == e1 && e1 == e'),
  'flipback_bad': ('flipback', LF, 'f.toNat != l.toNat', ANY),
 }
+UP = (LF[0], LF[1], [R, B], '[9], [[2]]')
+lt = 'l.toNat < f.toNat'; u3 = '3 * (f.toNat - l.toNat)'
+C2 = {
+ 'climb_ok': ('climb', UP, lt, f'o.ret.toNat == {u3} && {end}'),
+ 'climb_equal_bad': ('climb', UP, 'l.toNat ≤ f.toNat', f'o.ret.toNat == {u3} && {end}'),
+ 'climb_above_ok': ('climb', UP, 'true', end),
+ 'climb_above_bad': ('climb', UP, 'true', f'o.ret.toNat == (if {lt} then {u3} else if l.toNat == f.toNat then 768 else {u3}) && {end}'),
+ 'climb_255_bad': ('climb', UP, lt, f'o.ret.toNat == (if f.toNat - l.toNat == 255 then 764 else {u3}) && {end}'),
+ 'climb_last_bad': ('climb', UP, lt, f'o.ret.toNat == {u3} && m == [f.setWidth 8 - 1]'),
+ 'climb_count_ok': ('climb', UP, 'true', f'o.ret.toNat == (if {lt} then {u3} else 3 * (256 + f.toNat - l.toNat)) && {end}'),
+ 'climb2_bad': ('climb2', UP, lt, ANY),
+ 'alias_reg_bad': ('alias', (TK[0], TK[1], TK[2], '[0, 9], [[2, 0, 0, 0]]'), 't.length == 4 && k.toNat == 0 && (t.getD 0 0).toNat < n.toNat', ANY),
+}
+C.update(C2)
 for n, (f, (p, q, sig, w), pre, post) in C.items():
     (D / f'{n}.json').write_text(json.dumps({'params': sig, 'returns': 'u32'}))
     (D / f'{n}.lean').write_text(f'''import CC2Lean
@@ -47,3 +61,4 @@ theorem witness : ∃ i, contract.pre i = true := ⟨⟨{w}⟩, by decide⟩
 end {n}
 ''')
 (D / 'names.json').write_text(json.dumps({n: v[0] for n, v in C.items()}, indent=0))
+(D / 'names2.json').write_text(json.dumps({n: v[0] for n, v in C2.items()}, indent=0))
