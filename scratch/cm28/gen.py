@@ -19,6 +19,9 @@ C += 'struct two { h a[3000]; h z[64]; }; static const struct two pair __attribu
 rise = [(3*j+1)%256 for j in range(200)]; risebad = rise[:]; risebad[111] ^= 4
 C += tab('b', 'rise', rise) + tab('b', 'risebad', risebad) + tab('b', 'ram64', [(7*k+3)%256 for k in range(64)], '', '.data') + tab('b', 'ram8', [(7*k+3)%256 for k in range(3000)], '', '.data')
 C += tab('b', 'cnt', [5*k%16 for k in range(100)]) + tab('b', 'odd', [(7*k+3)%251 for k in range(1200)])
+page = [3*k%8 for k in range(19)]; pagebad = page[:]; pagebad[7] ^= 2; pageout = page[:]; pageout[7] = 200
+wave = [(3*j+1)%256 for j in range(704)]; wavebad = wave[:]; wavebad[300] ^= 1
+for n_, v_ in (('page', page), ('pagebad', pagebad), ('pageout', pageout), ('wave', wave), ('wavebad', wavebad)): C += tab('b', n_, v_)
 F = {}   # name: (params, C body, pre, post, tables read in python: model)
 def f(n, ps, body, post, model=None, pre='true'): F[n] = (ps, body, pre, post, model)
 R = 'o.ret.toNat == '
@@ -57,6 +60,13 @@ f('r_shift', 2, 'return x<60?y<<cnt[(x*x)>>6]:0;', R + 'if x < 60 then (y*2^(x*x
 f('r_odd', 1, 'return x<70?odd[(x*x)>>3]:0;', R + 'if x < 70 then (7*(x*x/8)+3)%251 else 0', lambda x: (7*(x*x//8)+3)%251 if x < 70 else 0)
 f('r_chain', 1, 'return x<70?odd[cnt[(x*x)>>6]*(x+3)]:0;', R + 'if x < 70 then (7*((x*x/64*5%16)*(x+3))+3)%251 else 0', lambda x: (7*((x*x//64*5%16)*(x+3))+3)%251 if x < 70 else 0)
 f('r_cube', 1, 'return x<20?odd[x*x*x>>3]:0;', R + 'if x < 20 then (7*(x*x*x/8)+3)%251 else 0', lambda x: (7*(x*x*x//8)+3)%251 if x < 20 else 0)
+V = R + 'if x < 4864 then (3*(64*((x/256*3)%8) + x%256) + 1)%256 else 1'
+vm = lambda x: (3*(64*((x//256*3)%8) + x%256) + 1)%256 if x < 4864 else 1
+f('v_ok', 1, 'return x<4864?wave[page[x>>8]*64u+(x&255)]:1;', V, vm)
+f('v_point_bad', 1, 'return x<4864?wave[page[x>>8]*64u+(x&255)]:1;', R + '(if x < 4864 then (3*(64*((x/256*3)%8) + x%256) + 1)%256 else 1) + (if x = 4321 then 1 else 0)')
+f('v_first_bad', 1, 'return x<4864?wave[pagebad[x>>8]*64u+(x&255)]:1;', V)
+f('v_second_bad', 1, 'return x<4864?wavebad[page[x>>8]*64u+(x&255)]:1;', V)
+f('v_out_bad', 1, 'return x<4864?wave[pageout[x>>8]*64u+(x&255)]:1;', '(x/256 == 7 || ' + V + ')')
 ARC = lambda n: R + f'if x < {n} then (x*x/8+5)%4096 else 7'
 arcm = lambda x: (x*x//8+5)%4096 if x < 3000 else 7
 f('a_ok', 1, 'return x<3000?arc[x]:7;', ARC(3000), arcm)
