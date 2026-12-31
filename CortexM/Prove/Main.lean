@@ -78,7 +78,7 @@ unsafe def mkCx (imgE : Expr) : MetaM Cx := do
       sctx := sctx.setSimpTheorems (sctx.simpTheorems.push (← ({} : SimpTheorems).add (.fvar d.fvarId) #[] d.toExpr))
   let mut own : Simp.Simprocs := {}
   for n in #[``divLt, ``divLe, ``linAdd, ``linSub, ``linNeg, ``litFirst, ``msbLit, ``extApp, ``setApp, ``shrApp, ``maskLit, ``andMasks, ``orMask] do own ← own.add n true
-  return { image, imgE, sctx, procs := #[procs, own], failed := ← IO.mkRef none, ends := ← IO.mkRef 0, other := ← IO.mkRef none }
+  return { image, imgE, sctx, procs := #[procs, own], failed := ← IO.mkRef none, running := ← IO.mkRef none, asked := ← IO.mkRef {}, stat := ← IO.mkRef {}, ends := ← IO.mkRef 0, other := ← IO.mkRef none }
 
 /-- Names of the definitions that a contract is made of. -/
 partial def ownDefs (n : Name) : MetaM (Array Name) := do
@@ -449,19 +449,11 @@ partial def adopt (srcs : Array Environment) (n : Name) : CoreM Unit := do
   | .defnInfo v => addDecl (.defnDecl v)
   | _ => throwError "constant {n}"
 
-/-- A path in a thread of its own. `task` is dropped when its theorems are in the main thread, and with it the thread's environment. -/
-structure Job where
-  task : IO.Ref (Option (Task (Except Exception (Expr × Environment))))
-  proof : IO.Ref (Option Expr)
-
-/-- The one path that runs in a thread. Many at once would keep all their environments until the main thread asks for them. -/
-initialize running : IO.Ref (Option Job) ← IO.mkRef none
-
 /-- Wait for the thread, have the kernel check its theorems here, and let go of its environment. -/
-def Job.collect (j : Job) : CoreM Unit := do
+def Job.collect (cx : Cx) (j : Job) : CoreM Unit := do
   let some t ← j.task.get | return
   j.task.set none
-  running.set none
+  cx.running.set none
   match ← IO.wait t with
   | .ok (h, env) =>
     for c in h.getUsedConstants do adopt #[env] c
@@ -471,21 +463,21 @@ def Job.collect (j : Job) : CoreM Unit := do
 /-- Stop the thread of a run that has failed and wait until it has: its theorems, its error and its memory are not for the next run. -/
 def stopThread (cx : Cx) (ex : Exception) : CoreM Unit := do
   cx.failed.modify (·.or (some ex))
-  if let some j ← running.get then
+  if let some j ← cx.running.get then
     if let some t ← j.task.get then discard <| IO.wait t
     j.task.set none
-  running.set none
+  cx.running.set none
 
 /-- Prove `g` in a thread of its own if none is running, otherwise here. The result is the action that waits for the proof and assigns
 `g`. The thread leaves out the kernel; `adopt` has the kernel check its theorems in the main thread. A thread starts no other one. -/
 def forked (g : MVarId) (act : MVarId → X Unit) : X (X Unit) := do
   let here : X (X Unit) := do isolated g act; return pure ()
   if (← get).inThread then return ← here
-  if let some j ← running.get then
+  let cx ← read; let es ← get
+  if let some j ← cx.running.get then
     let some t ← j.task.get | throwError "path without a thread"
     unless ← IO.hasFinished t do return ← here
-    j.collect
-  let cx ← read; let es ← get
+    j.collect cx
   let mc ← readThe Meta.Context; let ms ← getThe Meta.State
   let body (_ : Unit) : CoreM (Expr × Environment) := do
     let run : MetaM (Expr × Environment) := do
@@ -493,11 +485,11 @@ def forked (g : MVarId) (act : MVarId → X Unit) : X (X Unit) := do
       return (← instantiateMVars (mkMVar g), ← getEnv)
     try withOptions (fun o => o.setBool `debug.skipKernelTC true) (run.run' mc ms)
     catch ex => cx.failed.modify (·.or (some ex)); throw ex
-  let f ← Core.wrapAsync body none
+  let f ← Core.wrapAsync body (← readThe Core.Context).cancelTk?
   let j : Job := { task := ← IO.mkRef (some (← EIO.asTask (f ()))), proof := ← IO.mkRef none }
-  running.set (some j)
+  cx.running.set (some j)
   return do
-    j.collect
+    j.collect cx
     let some h ← j.proof.get | throwError "path without a proof"
     g.assign h
 
@@ -770,17 +762,14 @@ def joinCall (cont : MVarId → X Unit) (g : MVarId) (w : WPv) (a len : Nat) (d 
 def pathsFirst : Nat := 16
 
 /-- At the end of a path. In a function that calls a routine whose paths could be joined, the paths multiply; after `pathsFirst` of them the other
-way is tried, once. If it fails, the run goes on here as if nothing had happened. -/
+way is tried, once. If it fails, this path goes on as if nothing had happened. Whichever thread gets here asks: the long branch may be in either. -/
 def pathEnd : X Unit := do
   let cx ← read
   let n ← cx.ends.modifyGet fun n => (n + 1, n + 1)
   cmLog fun _ => return s!"{← IO.monoMsNow} path {n} ends"
-  let st ← get
-  if cx.join || st.inThread || n < pathsFirst || !st.called.any (·.2) then return
+  if n < pathsFirst || !(← get).called.any (·.2) then return
   let some act ← cx.other.modifyGet fun a => (a, none) | return
-  -- the thread's theorems belong to this run
-  if let some j ← running.get then j.collect
-  act
+  act cx.failed
 
 /-- Run all paths, and `finish` each goal at the return address. After a split, each path is a theorem of its own. -/
 partial def runAll (finish : MVarId → X Unit) (g : MVarId) : X Unit := do
@@ -830,39 +819,47 @@ partial def runAll (finish : MVarId → X Unit) (g : MVarId) : X Unit := do
       if let some a := wordLit? w.pc then
         let n := (← get).opens.getD a 0 + 1
         modify fun s => { s with opens := s.opens.insert a n, due := if s.summ then none else some a }
-        loopStat.modify fun s => { s with opens := max s.opens n }
+        (← read).stat.modify fun s => { s with opens := max s.opens n }
       -- the processor has a second core
       let joins ← new.pop.mapM fun g => forked g (runAll finish)
       if let some g := new.back? then isolated g (runAll finish)
       for j in joins do j
 
+/-- The theorem of a run in a thread, with the environment that has its parts and the tasks in which the kernel checks them. -/
+abbrev Proved := Expr × Environment × Array (Language.SnapshotTask Language.SnapshotTree)
+
+/-- Seconds for `otherRun`. A function that is proved path by path loses at most this time by the attempt. -/
+def otherSeconds : Nat := 90
+
 /-- `run` in a thread, with the states of Lean as they are here, as another way to prove `g`. If it succeeds, the theorem goes to `found` and
-the run that asked ends with an error. If not, nothing is left of it. -/
-def otherRun (g : MVarId) (run : MetaM Unit) (found : IO.Ref (Option (Expr × Environment × Array (Language.SnapshotTask Language.SnapshotTree)))) : MetaM (MetaM Unit) := do
+the path that asked ends with an error. If not, or after `otherSeconds`, nothing is left of it. -/
+def otherRun (g : MVarId) (run : MetaM Unit) (found : IO.Ref (Option Proved)) : MetaM (IO.Ref (Option Exception) → MetaM Unit) := do
   let mc ← readThe Meta.Context; let ms ← getThe Meta.State
-  let body (_ : Unit) : CoreM (Expr × Environment × Array (Language.SnapshotTask Language.SnapshotTree)) := do
+  let body (_ : Unit) : CoreM Proved := do
     let h ← (do run; instantiateMVars (mkMVar g) : MetaM Expr).run' mc ms
     return (h, ← getEnv, (← get).snapshotTasks)
+  let stop ← IO.CancelToken.new
   -- started from the state of now, not from that of the path that asks
-  let f ← Core.wrapAsync body none
-  return do
-    let stat ← loopStat.get; let ask ← asked.get
-    cmLog fun _ => return s!"{← IO.monoMsNow} the other run starts"
-    asked.set {}
-    match ← IO.wait (← EIO.asTask (f ()) .dedicated) with
+  let f ← Core.wrapAsync body (some stop)
+  return fun failed => do
+    let t0 ← IO.monoMsNow
+    cmLog fun _ => return s!"{t0} the other run starts"
+    let t ← EIO.asTask (f ()) .dedicated
+    while !(← IO.hasFinished t) do
+      if (← IO.monoMsNow) > t0 + 1000 * otherSeconds || (← failed.get).isSome then stop.set
+      IO.sleep 20
+    match ← IO.wait t with
     | .ok r =>
       cmLog fun _ => return s!"{← IO.monoMsNow} the other run has a proof"
       found.set (some r)
       throwError "proved by the other run"
     | .error ex =>
       cmLog fun _ => return s!"{← IO.monoMsNow} the other run fails: {← ex.toMessageData.toString}"
-      loopStat.set stat; asked.set ask
 
 /-- Case split on the shape of the input, given by the parameters. -/
 elab "cm_shape" : tactic => do
   startEnv.set (some (← getEnv))
-  codeCache.set {}; loopStat.set {}; asked.set {}
-  running.set none
+  codeCache.set {}
   tableLits.set {}
   let g ← getMainGoal
   let ty ← instantiateMVars (← g.getType)
@@ -1924,36 +1921,39 @@ elab "cm_run" : tactic => do
      for g in gs do
       let (gs, _) ← Elab.runTactic g (← `(tactic| cm_strict (cm_post <;> cm_solve)))
       unless gs.isEmpty do throwError "open goals"
-    let found ← IO.mkRef none
+    let found : IO.Ref (Option Proved) ← IO.mkRef none
     -- first without loop summaries, then once more with them
-    let runs (join : Bool) (other : Option (MetaM Unit)) : MetaM ES := do
+    let runs (join : Bool) (stat : IO.Ref LoopStat) (other : Option (IO.Ref (Option Exception) → MetaM Unit)) : MetaM ES := do
       let run (summ : Bool) (cx : Cx) : MetaM ES := do
         return (← ((if join then isolated g (runAll finish) else runAll finish g).run cx).run { summ }).2
       let saved ← Meta.saveState
-      let cx := { (← unsafe mkCx imgE) with join }
+      let cx := { (← unsafe mkCx imgE) with join, stat }
       cx.other.set other
       try run false cx catch ex => do
+        if (← found.get).isSome then stopThread cx ex; throw ex
         -- an unknown number of iterations, or one that this path could not count
-        let again ← if (← found.get).isSome then pure false else (anyLoop.run cx).run' {}
-        if again || join then stopThread cx ex
-        unless again do throw ex
+        unless ← (anyLoop.run cx).run' {} do throw ex
+        stopThread cx ex
+        if (← found.get).isSome then throw ex
         cmLog fun _ => return s!"with loop summaries, since: {← ex.toMessageData.toString}"
         saved.restore
-        let cx' := { (← unsafe mkCx imgE) with join }
+        let cx' := { (← unsafe mkCx imgE) with join, stat }
         cx'.other.set (← cx.other.get)
         try run true cx' catch ex => do
-          if join then stopThread cx' ex
+          if (← found.get).isSome then stopThread cx' ex
           throw ex
     let saved ← Meta.saveState
-    let other ← otherRun g (discard <| runs true none) found
-    let st ← try runs false (some other) catch ex => do
+    let stat ← IO.mkRef {}
+    let stat' ← IO.mkRef {}
+    let other ← otherRun g (discard <| runs true stat' none) found
+    let st ← try runs false stat (some other) catch ex => do
       let some (h, env, tasks) ← found.get | throw ex
       saved.restore
       setEnv env
       modifyThe Core.State fun s => { s with snapshotTasks := s.snapshotTasks ++ tasks }
       g.assign h
       pure {}
-    let ls ← loopStat.get
+    let ls ← (if (← found.get).isSome then stat' else stat).get
     logInfo m!"loops: {ls.used.length} summaries, {ls.trials} trial runs, at most {ls.opens} open conditions at one branch of a path"
     let t1 ← IO.monoMsNow
     if (← IO.getEnv "CMSTAT").isSome then
