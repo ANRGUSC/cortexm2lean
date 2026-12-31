@@ -796,7 +796,8 @@ theorem le4_end (b0 b1 b2 b3 : Byte) : b0.toNat + 256 * (b1.toNat + 256 * (b2.to
   have := tn_app (b3 ++ b2 ++ b1) b0; have := tn_app (b3 ++ b2) b1; have := tn_app b3 b2
   simp only [Nat.reducePow] at *; omega
 
-/-- `omegaProve` after groups of four bytes were replaced by words, if the bytes do not occur alone. -/
+/-- `omegaProve` after groups of four bytes were replaced by words. A group stays as it is when one of its bytes also occurs alone,
+as in code that loads a word byte by byte or multiplies its halves: a word of its own would know nothing about that byte. -/
 def omegaWords (p : Expr) : Y (Option Expr) := do
   -- `x` as `b.toNat + 256 * r`
   let digit (x : Expr) : Option (Expr × Expr) :=
@@ -834,15 +835,33 @@ def omegaWords (p : Expr) : Y (Option Expr) := do
         | _ => false)
       | _ => false)
     | _ => false
-  let rec go (e : Expr) (fuel : Nat) (k : Expr → Y (Option Expr)) : Y (Option Expr) := do
-    match fuel, e.find? four with
+  -- whether a byte of the word `w` also occurs outside of it (code that loads byte by byte, or uses halves of a word)
+  let lone (e w : Expr) : Bool :=
+    let abc := w.getAppArgs[4]!; let ab := abc.getAppArgs[4]!
+    let bs := #[ab.getAppArgs[4]!, ab.getAppArgs[5]!, abc.getAppArgs[5]!, w.getAppArgs[5]!]
+    ((e.replace fun t => if t == w then some (mkNatLit 0) else none).find? fun t => bs.contains t).isSome
+  let rec go (e : Expr) (fuel : Nat) (strict : Bool) (keep : Array Expr) (k : Expr → Y (Option Expr)) : Y (Option Expr) := do
+    let w? := e.find? fun t => four t && !keep.contains t
+    match fuel, w? with
     | fuel + 1, some w =>
+      -- a word of its own would know nothing about its bytes
+      if strict && lone e w then return ← go e fuel strict (keep.push w) k
       let ty ← inferType w
       withLocalDeclD `W ty fun x => do
-        let some h ← go (e.replace fun t => if t == w then some x else none) fuel k | return none
+        let some h ← go (e.replace fun t => if t == w then some x else none) fuel strict keep k | return none
         return some (mkApp (← mkLambdaFVars #[x] h) w)
     | _, _ => k e
-  let some h ← go q 20 omegaProve | return none
+  let anyLone : Bool := Id.run do
+    let mut seen : Array Expr := #[]
+    for _ in [0:20] do
+      let some w := q.find? fun t => four t && !seen.contains t | break
+      if lone q w then return true
+      seen := seen.push w
+    return false
+  -- words whose bytes occur alone stay as they are; if that fails, every group of four as before
+  let h? ← if anyLone then go q 20 true #[] omegaProve else pure none
+  let h? ← if h?.isSome then pure h? else go q 20 false #[] omegaProve
+  let some h := h? | return none
   return some (mkApp4 (mkConst ``Eq.mpr [0]) p q pr (mkExpectedPropHint h q))
 
 theorem all_getD {l : List Byte} {P : Byte → Prop} (h : ∀ x ∈ l, P x) (h0 : P 0) (i : Nat) : P (l.getD i 0) := by
