@@ -272,13 +272,17 @@ where
       (`r', r'), (`f', f'), (`C', C'), (`hr, hr), (`hf, hf), (`hC, hC), (`h, m)])
     return some m.mvarId!
 
-/-- Facts without variables say nothing. -/
-def dropClosed (g : MVarId) : MetaM MVarId := g.withContext do
+/-- Facts without variables: a true one says nothing and goes, a false one ends the path (`none`). -/
+def dropClosed (g : MVarId) : MetaM (Option MVarId) := g.withContext do
   let mut g := g
   for d in (← getLCtx).decls.toList.reduceOption.reverse do
     if d.isImplementationDetail then continue
     let t ← instantiateMVars d.type
     if !t.hasFVar && !t.hasMVar && (← isProp t) then
+      if t != mkConst ``True then
+        if let some h ← observing? (if t.isConstOf ``False then return mkConst ``not_false else decideChecked (mkNot t)) then
+          g.withContext do g.assign (← mkFalseElim (← g.getType) (mkApp h d.toExpr))
+          return none
       if let some g' ← observing? (g.clear d.fvarId) then g := g'
   return g
 
@@ -351,7 +355,8 @@ def splitFor (g : MVarId) (wt : Want) : X (Option (Array MVarId)) := g.withConte
               continue
             | _ => pure ()
             let (s1, s2) ← g.byCases p `h
-            if let some a ← absorb s1.mvarId s1.fvarId then out := out.push (← dropClosed a)
+            if let some a ← absorb s1.mvarId s1.fvarId then
+              if let some a ← dropClosed a then out := out.push a
             g := s2.mvarId
           -- the rest is impossible
           g.withContext do
@@ -442,26 +447,56 @@ partial def adopt (srcs : Array Environment) (n : Name) : CoreM Unit := do
   | .defnInfo v => addDecl (.defnDecl v)
   | _ => throwError "constant {n}"
 
-/-- Prove `g` in a thread of its own. The result is the action that waits for the proof and assigns `g`. The thread leaves out the
-kernel. Its theorems reach the main thread, however deep it was started, and `adopt` has the kernel check them there. -/
+/-- A path in a thread of its own. `task` is dropped when its theorems are in the main thread, and with it the thread's environment. -/
+structure Job where
+  task : IO.Ref (Option (Task (Except Exception (Expr × Environment))))
+  proof : IO.Ref (Option Expr)
+
+/-- The one path that runs in a thread. Many at once would keep all their environments until the main thread asks for them. -/
+initialize running : IO.Ref (Option Job) ← IO.mkRef none
+
+/-- Wait for the thread, have the kernel check its theorems here, and let go of its environment. -/
+def Job.collect (j : Job) : CoreM Unit := do
+  let some t ← j.task.get | return
+  j.task.set none
+  running.set none
+  match ← IO.wait t with
+  | .ok (h, env) =>
+    for c in h.getUsedConstants do adopt #[env] c
+    j.proof.set (some h)
+  | .error e => throw e
+
+/-- Stop the thread of a run that has failed and wait until it has: its theorems, its error and its memory are not for the next run. -/
+def stopThread (cx : Cx) (ex : Exception) : CoreM Unit := do
+  cx.failed.modify (·.or (some ex))
+  if let some j ← running.get then
+    if let some t ← j.task.get then discard <| IO.wait t
+    j.task.set none
+  running.set none
+
+/-- Prove `g` in a thread of its own if none is running, otherwise here. The result is the action that waits for the proof and assigns
+`g`. The thread leaves out the kernel; `adopt` has the kernel check its theorems in the main thread. A thread starts no other one. -/
 def forked (g : MVarId) (act : MVarId → X Unit) : X (X Unit) := do
+  let here : X (X Unit) := do isolated g act; return pure ()
+  if (← get).inThread then return ← here
+  if let some j ← running.get then
+    let some t ← j.task.get | throwError "path without a thread"
+    unless ← IO.hasFinished t do return ← here
+    j.collect
   let cx ← read; let es ← get
   let mc ← readThe Meta.Context; let ms ← getThe Meta.State
-  let body (_ : Unit) : CoreM (Expr × Array Environment) := do
-    let run : MetaM (Expr × Array Environment) := do
-      let (_, es) ← ((isolated g act).run cx).run { es with envs := some #[] }
-      return (← instantiateMVars (mkMVar g), (es.envs.getD #[]).push (← getEnv))
+  let body (_ : Unit) : CoreM (Expr × Environment) := do
+    let run : MetaM (Expr × Environment) := do
+      let _ ← ((isolated g act).run cx).run { es with inThread := true }
+      return (← instantiateMVars (mkMVar g), ← getEnv)
     try withOptions (fun o => o.setBool `debug.skipKernelTC true) (run.run' mc ms)
     catch ex => cx.failed.modify (·.or (some ex)); throw ex
   let f ← Core.wrapAsync body none
-  let t ← EIO.asTask (f ())
+  let j : Job := { task := ← IO.mkRef (some (← EIO.asTask (f ()))), proof := ← IO.mkRef none }
+  running.set (some j)
   return do
-    let (h, envs) ← match ← IO.wait t with
-      | .ok r => pure r
-      | .error e => throw e
-    match (← get).envs with
-    | some es => modify fun s => { s with envs := some (es ++ envs) }
-    | none => for c in h.getUsedConstants do adopt envs c
+    j.collect
+    let some h ← j.proof.get | throwError "path without a proof"
     g.assign h
 
 /-- Run all paths, and `finish` each goal at the return address. After a split, each path is a theorem of its own. -/
@@ -542,6 +577,7 @@ partial def runAll (finish : MVarId → X Unit) (g : MVarId) : X Unit := do
 elab "cm_shape" : tactic => do
   startEnv.set (some (← getEnv))
   codeCache.set {}; loopStat.set {}; asked.set {}
+  running.set none
   let g ← getMainGoal
   let ty ← instantiateMVars (← g.getType)
   let (any, sig) ← match_expr ty with
@@ -1436,6 +1472,10 @@ elab "cm_step" : tactic => do
     IO.eprintln s!"{← ppExpr w.pc} {t1 - t0} ms"
     replaceMainGoal ((r.getD #[]).toList ++ (← getGoals).drop 1)
 
+/-- Run a tactic so that its error is thrown. Otherwise it is logged and the goal is admitted, and a path in a thread of its own
+loses the message. -/
+elab "cm_strict " t:tactic : tactic => Tactic.withoutRecover (evalTactic t)
+
 elab "cm_run" : tactic => do
   let g ← getMainGoal
   let some w := wp? (noMData (← instantiateMVars (← g.getType))) | throwError "not a WP goal"
@@ -1451,14 +1491,13 @@ elab "cm_run" : tactic => do
        if xs.isEmpty then return #[g]
        return (← splitFor g (.vars xs)).getD #[g] : X (Array MVarId))
      for g in gs do
-      let (gs, _) ← Elab.runTactic g (← `(tactic| first | (cm_post <;> cm_solve)))  -- `first`: an error is an error, not a `sorry`
+      let (gs, _) ← Elab.runTactic g (← `(tactic| cm_strict (cm_post <;> cm_solve)))
       unless gs.isEmpty do throwError "open goals"
     let saved ← Meta.saveState
     let (_, st) ← try ((runAll finish g).run cx).run {} catch ex => do
       -- an unknown number of iterations, or one that this path could not count: once more with loop summaries
-      unless (← loopStat.get).opens ≥ 2 || (← loopStat.get).trials ≥ 1 do throw ex
-      -- threads of the first run stop at their next step
-      cx.failed.modify (·.or (some ex))
+      unless ← (anyLoop.run cx).run' {} do throw ex
+      stopThread cx ex
       cmLog fun _ => return s!"with loop summaries, since: {← ex.toMessageData.toString}"
       saved.restore
       let cx ← unsafe mkCx imgE
