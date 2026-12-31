@@ -490,6 +490,8 @@ partial def runAll (finish : MVarId → X Unit) (g : MVarId) : X Unit := do
           if let some g ← startLoop g w a then
             modify fun s => { s with atHead := true }
             return ← runAll finish g
+    else if let (some _, some a) := ((← get).due, wordLit? w.pc) then
+      if ← summaryDue g w a then throwError "a loop with a summary"
     -- the lemma about the instruction must outlive a failed step
     if let some a := wordLit? w.pc then discard <| site a
     let saved ← Meta.saveState
@@ -527,6 +529,10 @@ partial def runAll (finish : MVarId → X Unit) (g : MVarId) : X Unit := do
             pure new
     if let #[g] := new then runAll finish g
     else
+      if let some a := wordLit? w.pc then
+        let n := (← get).opens.getD a 0 + 1
+        modify fun s => { s with opens := s.opens.insert a n, due := if s.summ then none else some a }
+        loopStat.modify fun s => { s with opens := max s.opens n }
       -- the processor has a second core
       let joins ← new.pop.mapM fun g => forked g (runAll finish)
       if let some g := new.back? then isolated g (runAll finish)
@@ -535,7 +541,7 @@ partial def runAll (finish : MVarId → X Unit) (g : MVarId) : X Unit := do
 /-- Case split on the shape of the input, given by the parameters. -/
 elab "cm_shape" : tactic => do
   startEnv.set (some (← getEnv))
-  codeCache.set {}; loopUsed.set false
+  codeCache.set {}; loopStat.set {}; asked.set {}
   let g ← getMainGoal
   let ty ← instantiateMVars (← g.getType)
   let (any, sig) ← match_expr ty with
@@ -1448,13 +1454,15 @@ elab "cm_run" : tactic => do
       let (gs, _) ← Elab.runTactic g (← `(tactic| first | (cm_post <;> cm_solve)))  -- `first`: an error is an error, not a `sorry`
       unless gs.isEmpty do throwError "open goals"
     let saved ← Meta.saveState
-    let (_, st) ← try ((runAll finish g).run cx).run { summ := true } catch ex => do
-      -- what a summary leaves open may be closed for each number of iterations alone
-      unless ← loopUsed.get do throw ex
-      cmLog fun _ => return s!"without loop summaries, since: {← ex.toMessageData.toString}"
+    let (_, st) ← try ((runAll finish g).run cx).run {} catch ex => do
+      -- an unknown number of iterations, or one that this path could not count: once more with loop summaries
+      unless (← loopStat.get).opens ≥ 2 || (← loopStat.get).trials ≥ 1 do throw ex
+      cmLog fun _ => return s!"with loop summaries, since: {← ex.toMessageData.toString}"
       saved.restore
       let cx ← unsafe mkCx imgE
-      ((runAll finish g).run cx).run {}
+      ((runAll finish g).run cx).run { summ := true }
+    let ls ← loopStat.get
+    logInfo m!"loops: {ls.used.length} summaries, {ls.trials} trial runs, at most {ls.opens} open conditions at one branch of a path"
     let t1 ← IO.monoMsNow
     if (← IO.getEnv "CMSTAT").isSome then
       IO.eprintln s!"steps {st.steps} splits {st.paths} omega {st.omegas} ms {t1 - t0}"

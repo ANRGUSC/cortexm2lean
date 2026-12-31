@@ -9,14 +9,26 @@ At the first instruction of a loop, the plan of a summary is found by trial runs
    on `i`, tried as an invariant.
 3. The same with the invariants: they hold for `i + 1`, every access is inside its segment, and the values that are stored are functions
    of `i` and of what is known before the loop.
-If one of these fails, the loop is unrolled as before. A plan is only a guess: `startLoop` and `closeLoop` prove what they claim with `count_up`.
+The rule is the last resort: a run goes without it first. It is used when that run fails, or when a path comes back to a loop whose exit was open, the
+loop has a plan and nothing bounds its iterations by `unrollLimit`. If a step above fails, the loop is unrolled. A plan is only a guess: `startLoop` and `closeLoop` prove what they claim with `count_up`.
 -/
 namespace CortexM.Prove
 open Lean Meta Elab Tactic CortexM.Machine
 
 initialize codeCache : IO.Ref (Std.HashMap Nat (Option (Instr × Nat))) ← IO.mkRef {}
-/-- Whether a summary was used in this proof. -/
-initialize loopUsed : IO.Ref Bool ← IO.mkRef false
+/-- What the proof did about loops, for its last message. -/
+structure LoopStat where
+  /-- heads at which a summary was used -/
+  used : List Nat := []
+  trials : Nat := 0
+  /-- how often one path left the same branch open, at most -/
+  opens : Nat := 0
+  deriving Inhabited
+initialize loopStat : IO.Ref LoopStat ← IO.mkRef {}
+/-- A loop with at most so many iterations is unrolled, one path for each, as long as that works. -/
+def unrollLimit : Nat := 64
+/-- Trial runs so far for a branch, in the run without summaries. A few are enough. -/
+initialize asked : IO.Ref (Std.HashMap Nat Nat) ← IO.mkRef {}
 
 def peek (a : Nat) : X (Option (Instr × Nat)) := do
   if let some r := (← codeCache.get)[a]? then return r
@@ -24,15 +36,22 @@ def peek (a : Nat) : X (Option (Instr × Nat)) := do
   codeCache.modify (·.insert a r)
   return r
 
-/-- The last of the next instructions that jumps back to `h`. -/
-def lastBranch? (h : Nat) : X (Option Nat) := do
-  let mut a := h; let mut last := none
-  for _ in [0:64] do
+/-- The last of the next instructions that jumps back to `h`, and the number of instructions up to it. A body that calls a function, or that
+has more than a few branches, has no summary: this is known before any trial run. -/
+def lastBranch? (h : Nat) : X (Option (Nat × Nat)) := do
+  let mut a := h; let mut last : Option (Nat × Nat × Nat) := none; let mut branches := 0
+  for n in [1:65] do
     let some (i, len) ← peek a | break
-    if let .b _ d := i then
-      if (a + 4 + d.toNat) % 2 ^ 32 == h then last := some a
+    match i with
+    | .b _ d =>
+      branches := branches + 1
+      if (a + 4 + d.toNat) % 2 ^ 32 == h then last := some (a, n, branches)
+    | .cbz .. => branches := branches + 1
+    | .bl .. | .blx .. | .tb .. => break
+    | _ => pure ()
     a := a + len
-  return last
+  let some (e, n, k) := last | return none
+  return if k ≤ 4 then some (e, n) else none
 
 /-- The loops that the goal is in: the newest hypothesis, first and last instruction. -/
 def insideLoop? (g : MVarId) : MetaM (Option (LocalDecl × Nat × Nat)) := do
@@ -106,8 +125,9 @@ def Plan.inside {α} [Inhabited α] (p : Plan) (w : WPv) (known : Bool) (k : Exp
 
 /-- One iteration in all ways. `back` sees the states that arrive at the head again, with the conditions on the way. Returns the number
 of ways out. -/
-partial def probe (h last : Nat) (g : MVarId) (back : WPv → Array Expr → X Unit) : X Nat := do
-  let fuel ← IO.mkRef 256
+partial def probe (h last len : Nat) (g : MVarId) (back : WPv → Array Expr → X Unit) : X Nat := do
+  -- each instruction on a few paths
+  let fuel ← IO.mkRef (4 * len)
   let rec go (g : MVarId) (first : Bool) (conds : Array Expr) : X Nat := do
     let some w := wp? (← instantiateMVars (← g.getType)).consumeMData | throwError "not a state"
     let some a := wordLit? w.pc | return 1
@@ -169,7 +189,7 @@ def boundsFrom (P i : Expr) : MetaM (Option (Array Expr)) := do
   | _ => return none
 
 /-- Find a plan by trial runs. The state is as before afterwards. -/
-def planLoop (w : WPv) (h last : Nat) : X (Option Plan) := do
+def planLoop (w : WPv) (h last len : Nat) : X (Option Plan) := do
   let lctx ← getLCtx
   let outer (e : Expr) (ok : Array Expr := #[]) : Bool := !e.hasMVar && !e.hasAnyFVar fun f => !lctx.contains f && !ok.contains (.fvar f)
   let goal (w : WPv) : X MVarId := return (← mkFreshExprSyntheticOpaqueMVar w.expr).mvarId!
@@ -181,7 +201,7 @@ def planLoop (w : WPv) (h last : Nat) : X (Option Plan) := do
     probing true
     let plan ← IO.mkRef (none : Option Plan)
     let conds ← IO.mkRef 0
-    let out ← probe h last (← goal w) fun w' cs' => do
+    let out ← probe h last len (← goal w) fun w' cs' => do
       conds.modify (· + cs'.size)
       let mut steps := (w.r.getAppArgs.zip w'.r.getAppArgs).map fun (a, b) => if a == b then some 0 else linConst? (wSub b a)
       let mut stores := #[]
@@ -224,7 +244,7 @@ def planLoop (w : WPv) (h last : Nat) : X (Option Plan) := do
       let steps ← IO.mkRef p.steps
       let p1 := p
       let out ← p1.inside w false fun i _ _ w1 => do
-        probe h last (← goal w1) fun w' cs' => do
+        probe h last len (← goal w1) fun w' cs' => do
           let new ← compare p1 i w1 w'
           steps.modify fun s => (s.zip new).map fun (a, b) => if a == b then a else none
           for c in cs' do
@@ -254,7 +274,7 @@ def planLoop (w : WPv) (h last : Nat) : X (Option Plan) := do
       let vals ← IO.mkRef (none : Option (Array (Option Expr)))
       discard <| p1.inside w false fun i _ _ w1 => do
         withLocalDeclsDND (invs.map fun b => (`hinv, (mkApp b i).headBeta)) fun _ => do
-          probe h last (← goal w1) fun w' _ => do
+          probe h last len (← goal w1) fun w' _ => do
             for b in invs do
               if let (none, _) ← (omegaProve (mkApp b (wAdd i (wordLit 1))).headBeta).run #[] then
                 unless (← bad.get).contains b do bad.modify (·.push b)
@@ -285,7 +305,8 @@ def planLoop (w : WPv) (h last : Nat) : X (Option Plan) := do
     if let some p := p then
       cmLog fun _ => return s!"loop {h}: steps {p.steps} invariants {← p.invs.mapM fun e => return toString (← ppExpr e)}"
     return p
-  | .error m => cmLog fun _ => return s!"loop {h}: no summary: {m}"
+  | .error m => modify fun s => { s with hopeless := h :: s.hopeless }
+                cmLog fun _ => return s!"loop {h}: no summary: {m}"
                 return none
 
 /-- `Same` for contents that agree one by one, `hs` proves `∀ j, a.get j = b.get j`. -/
@@ -321,9 +342,14 @@ def convE (w : WPv) (r' C' hr hC h : Expr) : MetaM Expr :=
 def startLoop (g : MVarId) (w : WPv) (h : Nat) : X (Option MVarId) := g.withContext do
   let some it ← getBitVecValue? w.it | return none
   unless w.r.isAppOfArity ``regs 16 && it.2.toNat == 0 do return none
-  let some last ← lastBranch? h | return none
-  if (← get).unroll.contains (h, last) then return none
-  let some p ← planLoop w h last | modify fun s => { s with unroll := (h, last) :: s.unroll }; return none
+  let some (last, len) ← lastBranch? h | return none
+  if (← get).unroll.contains (h, last) || (← get).hopeless.contains h then return none
+  let t0 ← IO.monoMsNow
+  loopStat.modify fun s => { s with trials := s.trials + 1 }
+  let p? ← planLoop w h last len
+  let t1 ← IO.monoMsNow
+  cmLog fun _ => return s!"plan {h} {last} {t1 - t0} ms"
+  let some p := p? | modify fun s => { s with unroll := (h, last) :: s.unroll }; return none
   let cs := listElems w.C
   let act : Y MVarId := do
     let S ← p.inside w true fun i fl ts w1 => do
@@ -361,13 +387,30 @@ def startLoop (g : MVarId) (w : WPv) (h : Nat) : X (Option MVarId) := g.withCont
   let (m, _) ← act.run #[]
   let mut names := [`i, `again, `fl] ++ p.names.toList ++ p.invs.toList.map fun _ => `hinv
   let (_, g) ← m.introN names.length names
-  loopUsed.set true
+  loopStat.modify fun s => { s with used := h :: s.used }
   return some g
 where
   instantiateForall' (e : Expr) (xs : Array Expr) (n : Nat) : MetaM Expr := do
     let mut e ← instantiateForall e xs
     for _ in [0:n] do e := e.bindingBody!
     return e
+
+/-- In the run without summaries: this path is at the head of a loop again after a condition in it was open, so the number of iterations is
+not known. Whether the loop has a summary and may take more than `unrollLimit` iterations. If not, the run goes on as before. -/
+def summaryDue (g : MVarId) (w : WPv) (h : Nat) : X Bool := g.withContext do
+  let some b := (← get).due | return false
+  let some (last, len) ← lastBranch? h | return false
+  unless h ≤ b && b ≤ last && w.r.isAppOfArity ``regs 16 do return false
+  modify fun s => { s with due := none }
+  let n := (← asked.get).getD b 0
+  if n ≥ 4 then return false
+  asked.modify (·.insert b (n + 1))
+  loopStat.modify fun s => { s with trials := s.trials + 1 }
+  let some p ← planLoop w h last len | return false
+  for v in p.invs do
+    let (``LE.le, #[_, _, _, m]) := (mkApp v (wordLit 0)).headBeta.getAppFnArgs | continue
+    if let (some _, _) ← (omegaProve (leE m (mkNatLit unrollLimit))).run #[] then return false
+  return true
 
 /-- One store on top of the filled part `fill off (s * i) (gen s v) f0`: the filled part of the next iteration, with the proof. -/
 def grow? (c i : Expr) : Y (Option (Expr × Expr)) := do

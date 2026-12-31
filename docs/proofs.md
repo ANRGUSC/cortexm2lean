@@ -35,7 +35,7 @@ python3 examples/functions/run.py                    # all example functions, al
 2. `Rules.lean`: one lemma per instruction form about `WP`, proved once from the machine model.
 3. `Exec.lean`, `Drive.lean`: a tactic that applies the lemmas from the entry to the return address. It keeps values in a
    linear normal form, shows each access to be inside a segment with `omega`, and splits the path at a condition that the
-   facts don't decide. A loop with a literal number of iterations is unrolled, and so is any loop that step 9 can't summarise. What the
+   facts don't decide. Loops are unrolled, unless step 9 is needed and applies. What the
    conditions of a loop say about its counter is kept as one lower and one upper bound. After a split, each path is a theorem of its own,
    and the paths of a split run on both cores: a path in a thread of its own leaves out the kernel, and the main thread has the kernel check
    every theorem it hands back. The first path that fails stops the others and its error is the one reported.
@@ -61,8 +61,9 @@ python3 examples/functions/run.py                    # all example functions, al
    of the loop: registers that grow by a constant per iteration, other registers that can hold anything, at most one store per
    segment and iteration, each next to the last one, and bounds on `i` read off the condition to stay in the loop. `fill off n g f`
    describes what such a loop has stored: `n` bytes from `off` on are a function `g` of the index, the others are as before. A trial run is
-   only a guess: the claims are proved with the lemmas of `Loop.lean`, and the kernel checks them. If a proof with summaries fails, the
-   function is tried once more without them, inside the same time limit.
+   only a guess: the claims are proved with the lemmas of `Loop.lean`, and the kernel checks them. Summaries are the last resort: a function is first
+   run without them, and once more with them, inside the same time limit, if that fails or if a path comes back to a loop whose
+   exit was open, the loop has a summary, and no bound of 64 iterations follows from the facts. The last message of a proof says how many summaries it used.
 
 Nothing in the rules or tactics names a function. If a step has no rule or a goal stays open, there is no theorem, and
 the tool reports the cause.
@@ -97,7 +98,7 @@ inputs written by hand for four functions of the development side; like the cont
 ## Limits
 
 - A loop with an unknown number of iterations has a summary if its registers and stores have the shape in step 9, it stays inside a
-  stretch of at most 64 instructions, calls nothing, and is left by a comparison that is linear in the index. Fills, copies and bytewise changes in
+  stretch of at most 64 instructions with at most 4 branches, calls nothing, and is left by a comparison that is linear in the index. Fills, copies and bytewise changes in
   place are of this kind (`fill_from`, `invert_into`, `flip_bytes` in the examples, for buffers of any length). There is no summary for a value that is built up over the
   iterations (a sum, a checksum), for a loop that data ends (a search for a terminator), for stores from high to low addresses, for several stores to one
   segment in one iteration, or for a load of what the same loop has stored.
