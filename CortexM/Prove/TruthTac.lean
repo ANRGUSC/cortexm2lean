@@ -1,4 +1,5 @@
 import CortexM.Prove.Truth
+import CortexM.Prove.Blocks
 import CortexM.Prove.Start
 import Lean
 /-! Reads a goal about few input bits as truth tables, see `Truth.lean`. -/
@@ -216,6 +217,8 @@ where
         TM.push { k := .ite, args := #[c, x, y], e, prop := false }
     | (``cond, #[_, b, x, y]) => viaEq e (← mkAppM ``cond_ite #[b, x, y])
     | (``Bool.toNat, #[b]) => viaEq e (← mkAppM ``tn_boolNat #[b])
+    | (``Int.toNat, #[y]) =>
+      if y.isAppOfArity ``BitVec.toInt 2 then viaEq e (← mkAppM ``tn_toInt_toNat #[y.appArg!]) else unfold e
     | (``List.getD, #[_, l, i, d]) =>
       if !l.hasFVar && !d.hasFVar && (← closedNat? i).isNone then
         let f := mkLambda `i .default (mkConst ``Nat) (mkApp4 e.getAppFn (mkConst ``Nat) l (.bvar 0) d)
@@ -334,9 +337,11 @@ where
       let r ← rProp (← mkEq p q)
       TM.push { k := .cast (← mkAppM ``propext #[← mkAppM ``Iff.intro #[← mkAppM ``propext #[], ← mkAppM ``Eq.to_iff #[]]]), args := #[r], e, prop := true }
     | (``LT.lt, #[t, _, a, b]) =>
-      if ← isNat t then binN .plt a b e else if (← isBV? t).isSome then same e (← mkAppM ``LT.lt #[← toN a, ← toN b]) else throwError "order {e}"
+      if ← isNat t then binN .plt a b e else if (← isBV? t).isSome then same e (← mkAppM ``LT.lt #[← toN a, ← toN b])
+      else if (← whnfR t).isConstOf ``Int then intOrder e a b true else throwError "order {e}"
     | (``LE.le, #[t, _, a, b]) =>
-      if ← isNat t then binN .ple a b e else if (← isBV? t).isSome then same e (← mkAppM ``LE.le #[← toN a, ← toN b]) else throwError "order {e}"
+      if ← isNat t then binN .ple a b e else if (← isBV? t).isSome then same e (← mkAppM ``LE.le #[← toN a, ← toN b])
+      else if (← whnfR t).isConstOf ``Int then intOrder e a b false else throwError "order {e}"
     | (``GT.gt, #[_, _, a, b]) => same e (← mkAppM ``LT.lt #[b, a])
     | (``GE.ge, #[_, _, a, b]) => same e (← mkAppM ``LE.le #[b, a])
     | (``ite, #[_, p, inst, a, b]) => viaEq e (mkApp4 (mkConst ``itep) p a b inst)
@@ -388,6 +393,23 @@ where
   same' (e e' h : Expr) : TM Nat := do
     let r ← rProp e'
     TM.push { k := .cast h, args := #[r], e, prop := true }
+  /-- A signed value of a word against an integer literal. -/
+  intOrder (e a b : Expr) (isLt : Bool) : TM Nat := do
+    let (x, c, left) ← (match a.isAppOfArity ``BitVec.toInt 2, b.isAppOfArity ``BitVec.toInt 2, a.int?, b.int? with
+      | true, _, _, some c => pure (a.appArg!, c, true)
+      | _, true, some c, _ => pure (b.appArg!, c, false)
+      | _, _, _, _ => throwError "order {e}" : TM (Expr × Int × Bool))
+    let some w ← isBV? (← inferType x) | throwError "order {e}"
+    if w == 0 || c + 2 ^ (w - 1) < 0 then throwError "order {e}"
+    let n := (c + 2 ^ (w - 1)).toNat
+    let wE := (if left then a else b).appFn!.appArg!
+    let hw ← mkDecideProof (← mkAppM ``Ne #[wE, mkNatLit 0])
+    let intTy := mkConst ``Int
+    let nE := mkNatLit n
+    let hn := mkApp2 (mkConst ``Eq.refl [1]) intTy (← mkAppOptM ``Nat.cast #[some intTy, none, some nE])
+    let lem := match left, isLt with
+      | true, true => ``tint_lt_lit | true, false => ``tint_le_lit | false, true => ``lit_lt_tint | false, false => ``lit_le_tint
+    viaEq e (mkAppN (mkConst lem) #[wE, hw, x, if left then b else a, nE, hn])
 end
 
 /-- Value of a node: tables, the same as an expression, the proof. -/
@@ -403,15 +425,880 @@ def tRfl : Expr := mkApp2 (mkConst ``Eq.refl [1]) (mkConst ``Bool) (mkConst ``tr
 
 def trimL (l : List Nat) : List Nat := (l.reverse.dropWhile (· == 0)).reverse
 
+/-! ### Tables at an index of many bits: the block rule of `Blocks.lean` -/
+
+/-- A number of the node graph as `c + ch * (t / 2 ^ o) + cl * (t % 2 ^ o) + cr * R`, where `t` is the only input and `R` the
+value of the table node `r`, whose index the low bits do not reach. `rm` bounds `R`. A guess: it is proved afterwards. -/
+structure Aff where
+  c : Nat := 0
+  ch : Nat := 0
+  cl : Nat := 0
+  cr : Nat := 0
+  r : Option Nat := none
+  rm : Nat := 0
+  deriving Inhabited
+
+def sizeBytes? (sz : Expr) : Option Nat :=
+  match sz.constName? with
+  | some ``Size.b => some 1 | some ``Size.h => some 2 | some ``Size.w => some 4 | _ => none
+
+/-- The shape `fun n => (img.rom.read sz (BitVec.ofNat 32 n + k)).toNat` of a table of the image: `img`, `sz`, `k`. -/
+def romTable? (f : Expr) : Option (Expr × Expr × Expr) :=
+  match f with
+  | .lam _ _ b _ =>
+    match b.getAppFnArgs with
+    | (``BitVec.toNat, #[_, rd]) =>
+      match rd.getAppFnArgs with
+      | (``Mem.read, #[m, sz, a]) =>
+        match m.getAppFnArgs, a.getAppFnArgs with
+        | (``Image.rom, #[img]), (``HAdd.hAdd, #[_, _, _, _, i, k]) =>
+          if i.isAppOfArity ``BitVec.ofNat 2 && i.appArg! == .bvar 0 && !k.hasLooseBVars && !img.hasLooseBVars && (sizeBytes? sz).isSome then
+            some (img, sz, k) else none
+        | _, _ => none
+      | _ => none
+    | _ => none
+  | _ => none
+
+/-- The guess for every node, for blocks of `2 ^ o` assignments of `N` input bits. -/
+def affOf (st : TSt) (N o : Nat) : Array (Option Aff) := Id.run do
+  let two := 2 ^ o
+  let ub (f : Aff) : Nat := f.c + f.ch * (2 ^ (N - o) - 1) + f.cl * (two - 1) + f.cr * f.rm
+  let isConst (f : Aff) : Bool := f.ch == 0 && f.cl == 0 && f.cr == 0
+  let isAtom (f : Aff) : Bool := f.c == 0 && f.ch == two && f.cl == 1 && f.cr == 0
+  let scale (m : Nat) (f : Aff) : Aff := { f with c := m * f.c, ch := m * f.ch, cl := m * f.cl, cr := m * f.cr }
+  let modk (k : Nat) (f : Aff) : Option Aff :=
+    if ub f < 2 ^ k then some f else if isAtom f && k == o then some { cl := 1 } else none
+  let mut out : Array (Option Aff) := #[]
+  for i in [0:st.nodes.size] do
+    let n := st.nodes[i]!
+    let arg (j : Nat) : Option Aff := (out[n.args[j]!]?).getD none
+    let r : Option Aff :=
+      if n.prop then none else
+      match n.k with
+      | .lit k => some { c := k }
+      | .atom _ => some { ch := two, cl := 1 }
+      | .add =>
+        match arg 0, arg 1 with
+        | some x, some y =>
+          if x.cr != 0 && y.cr != 0 && x.r != y.r then none
+          else some { c := x.c + y.c, ch := x.ch + y.ch, cl := x.cl + y.cl, cr := x.cr + y.cr, r := x.r <|> y.r, rm := max x.rm y.rm }
+        | _, _ => none
+      | .mul =>
+        match arg 0, arg 1 with
+        | some x, some y => if isConst x then some (scale x.c y) else if isConst y then some (scale y.c x) else none
+        | _, _ => none
+      | .mod k => (arg 0).bind (modk k)
+      | .div k =>
+        match arg 0 with
+        | some x => if isAtom x && k == o then some { ch := 1 } else if isConst x then some { c := x.c / 2 ^ k } else none
+        | none => none
+      | .and =>
+        match arg 0, arg 1 with
+        | some x, some y => if isConst y then (log2? (y.c + 1)).bind fun k => modk k x else none
+        | _, _ => none
+      | .cast _ => arg 0
+      | .same => arg 0
+      | .tab f _ _ _ _ =>
+        match arg 0, romTable? f with
+        | some x, some (_, sz, _) =>
+          if x.cl != 0 || x.cr != 0 then none else some { cr := 1, r := some i, rm := 2 ^ (8 * (sizeBytes? sz).getD 4) - 1 }
+        | _, _ => none
+      | _ => none
+    out := out.push r
+  return out
+
+/-- Linear arithmetic over the given facts only. -/
+def omegaFacts (facts : Array Expr) (goal : Expr) : MetaM (Option Expr) := do
+  let saved ← saveState
+  try
+    let tys ← facts.mapM fun f => do instantiateMVars (← inferType f)
+    let ty ← tys.foldrM (fun t ty => mkArrow t ty) goal
+    let m ← mkFreshExprMVar ty
+    let known := (← getLCtx).getFVarIds
+    let (_, g) ← m.mvarId!.introN facts.size
+    let g? ← g.withContext g.falseOrByContra
+    if let some g := g? then
+      let new ← g.withContext do return (← getLCtx).foldl (init := []) fun l d => if known.contains d.fvarId then l else d.toExpr :: l
+      g.withContext do Lean.Elab.Tactic.Omega.omega new g {}
+    return some (mkAppN (← instantiateMVars m) facts)
+  catch ex =>
+    saved.restore
+    if (← IO.getEnv "CMSYNC").isSome then
+      cmLog fun _ => return s!"omega over facts: {((← ex.toMessageData.toString).replace "\n" " ").take 500}"
+    return none
+
+/-- For linear arithmetic: a remainder that changes nothing is said so. The node facts `l = r % m` (a node before its
+arguments) are read from the arguments up; where `r < m` follows from the facts read so far, `r % m = r` joins them. A chain of
+several remainders with a product in between is otherwise beyond `omega`, which eliminates exactly only at coefficient one. -/
+def modFree (base nf : Array Expr) : MetaM (Array Expr) := do
+  let mut below := base
+  let mut extra := #[]
+  for f in nf.reverse do
+    below := below.push f
+    let ty ← instantiateMVars (← inferType f)
+    let some (α, _, r) := ty.eq? | continue
+    unless α.isConstOf ``Nat do continue
+    let (``HMod.hMod, #[_, _, _, _, x, m]) := r.getAppFnArgs | continue
+    if let some h ← omegaFacts below (← mkAppM ``LT.lt #[x, m]) then
+      let same := mkExpectedPropHint (← mkAppM ``Nat.mod_eq_of_lt #[h]) (← mkEq r x)
+      below := below.push same
+      extra := extra.push same
+  return nf ++ extra
+
+/-- A theorem of its own. With `CMSYNC` the kernel's check is waited for and its time is logged. -/
+def auxThm (what : String) (ty h : Expr) : MetaM Expr := do
+  let r ← mkAuxTheorem ty h (zetaDelta := true)
+  if (← IO.getEnv "CMSYNC").isSome then
+    let t0 ← IO.monoMsNow
+    let _ ← IO.wait (← getEnv).checked
+    cmLog fun _ => return s!"kernel {(← IO.monoMsNow) - t0} ms {what}"
+  return r
+
+/-- A closed number, computed by the kernel's evaluator. -/
+def kernelNat (e : Expr) : MetaM Nat := do
+  match ← quickWhnf e with
+  | .ok r =>
+    match r.rawNatLit? <|> r.nat? with
+    | some n => return n
+    | none => throwError "block: no number"
+  | .error _ => throwError "block: evaluation failed"
+
+/-- `F 0`, .., `F (n - 1)` for a closed `F` with values below `2 ^ 64`, a stretch at a time. -/
+def evalVals (F : Expr) (n : Nat) (step : Nat := 512) : MetaM (Array Nat) := do
+  let mut out := #[]
+  let mut j := 0
+  while j < n do
+    let m := min step (n - j)
+    let v ← kernelNat (mkApp3 (mkConst ``packVals) F (mkRawNatLit j) (mkRawNatLit m))
+    for i in [0:m] do out := out.push ((v >>> (64 * i)) % 2 ^ 64)
+    j := j + m
+  return out
+
+/-- `∀ j, j < n → Q j` from stretches of `step` indices. `part j0 m` proves `∀ i, i < m → Q (j0 + i)`. -/
+def uptoParts (Q : Expr) (n step : Nat) (part : Nat → Nat → MetaM Expr) : MetaM Expr := do
+  let mut h := mkApp (mkConst ``upto_zero) Q
+  let mut j := 0
+  while j < n do
+    let m := min step (n - j)
+    let p ← part j m
+    h := mkAppN (mkConst ``upto_more) #[Q, mkRawNatLit j, mkRawNatLit m, h, p]
+    j := j + m
+  return h
+
+/-- The bytes `[k, k + len)` of the image as one number, with the proof of `Packed img k len T`, a theorem of its own. -/
+def packedTable (imgE k : Expr) (len : Nat) : MetaM (Expr × Expr) := do
+  let code := mkApp (mkConst ``Image.code) imgE
+  let kN := mkApp2 (mkConst ``BitVec.toNat) (mkNatLit 32) k
+  let room ← kernelNat (mkApp3 (mkConst ``roomAt) code kN (mkRawNatLit len))
+  if room < len || len == 0 then throwError "block: the table is not inside one piece of the image"
+  let T ← kernelNat (mkApp3 (mkConst ``packAt) code kN (mkRawNatLit len))
+  let TE := mkRawNatLit T
+  match ← quickWhnf (mkApp4 (mkConst ``packOk) code kN (mkRawNatLit len) TE) with
+  | .ok r => unless r.isConstOf ``Bool.true do throwError "block: the table is not inside one piece of the image"
+  | .error _ => throwError "block: evaluation failed"
+  let stmt := mkApp4 (mkConst ``Packed) imgE k (mkRawNatLit len) TE
+  let rfl' := mkApp2 (mkConst ``Eq.refl [1]) (mkConst ``Bool) (mkConst ``true)
+  let prf := mkAppN (mkConst ``packed_of) #[imgE, k, mkRawNatLit len, TE, rfl', rfl']
+  let h ← auxThm "packed" stmt prf
+  return (TE, h)
+
+/-- The equations of the nodes below `root` that linear arithmetic can use: what a node equals in terms of its
+arguments where that is not visible in the term, and the bound of a value read from a table. Tables are not entered. -/
+partial def nodeFacts (st : TSt) (root : Nat) : MetaM (Array Expr) := do
+  let mut out := #[]
+  let mut seen : Std.HashSet Nat := {}
+  let mut todo := #[root]
+  while !todo.isEmpty do
+    let i := todo.back!
+    todo := todo.pop
+    if seen.contains i then continue
+    seen := seen.insert i
+    let n := st.nodes[i]!
+    if n.prop then
+      todo := todo ++ n.args
+      continue
+    let ce (j : Nat) : Expr := st.nodes[n.args[j]!]!.e
+    match n.k with
+    | .tab f _ _ _ _ =>
+      if let some (_, sz, _) := romTable? f then
+        let body := (mkApp f (ce 0)).headBeta
+        let rd := body.appArg!
+        if let #[m, szE, addr] := rd.getAppArgs then
+          out := out.push (mkExpectedPropHint (mkApp3 (mkConst ``read_lt) m szE addr)
+            (← mkAppM ``LT.lt #[n.e, mkNatLit (2 ^ (8 * (sizeBytes? sz).getD 4))]))
+    | .cast h =>
+      out := out.push h
+      todo := todo.push n.args[0]!
+    | .same =>
+      out := out.push (mkExpectedPropHint (← mkEqRefl n.e) (← mkEq n.e (ce 0)))
+      todo := todo.push n.args[0]!
+    | .ite =>
+      -- a conditional value is an unknown for linear arithmetic: its two cases
+      if let #[α, c, inst, x, y] := n.e.getAppArgs then
+        out := out.push (mkAppN (mkConst ``ite_imp_pos) #[α, c, inst, x, y])
+        out := out.push (mkAppN (mkConst ``ite_imp_neg) #[α, c, inst, x, y])
+      todo := todo ++ n.args
+    | .and =>
+      if let .lit c := st.nodes[n.args[1]!]!.k then
+        if let some k := log2? (c + 1) then
+          let rhs ← mkAppM ``HMod.hMod #[ce 0, mkNatLit (2 ^ k)]
+          out := out.push (mkExpectedPropHint (mkApp2 (mkConst ``Nat.and_two_pow_sub_one_eq_mod) (ce 0) (mkNatLit k)) (← mkEq n.e rhs))
+      todo := todo ++ n.args
+    | _ =>
+      -- a factor or a summand that is a number, but not written as one: linear arithmetic needs the number
+      if (n.k matches .add | .mul | .sub) && n.args.size == 2 then
+        let args := n.e.getAppArgs
+        if args.size == 6 then
+          let litOf (j : Nat) : Option Nat := match st.nodes[n.args[j]!]!.k with | .lit k => some k | _ => none
+          let plain (x : Expr) : Bool := (x.nat? <|> x.rawNatLit?).isSome
+          let a' := match litOf 0 with | some k => if plain args[4]! then args[4]! else mkNatLit k | none => args[4]!
+          let b' := match litOf 1 with | some k => if plain args[5]! then args[5]! else mkNatLit k | none => args[5]!
+          if a' != args[4]! || b' != args[5]! then
+            let e' := mkAppN n.e.getAppFn (((args.extract 0 4).push a').push b')
+            out := out.push (mkExpectedPropHint (← mkEqRefl n.e) (← mkEq n.e e'))
+      todo := todo ++ n.args
+  return out
+
+/-- Bit planes of the values: plane `b` has bit `j` set when bit `b` of `vs[j]` is set. -/
+def planesOf (vs : Array Nat) : List Nat := Id.run do
+  let w := vs.foldl (fun w v => max w (if v == 0 then 0 else v.log2 + 1)) 1
+  let mut out := []
+  for b in (List.range w).reverse do
+    let mut p := 0
+    for j in (List.range vs.size).reverse do
+      p := 2 * p + (if vs[j]!.testBit b then 1 else 0)
+    out := p :: out
+  return out
+
+/-- A fact about a word as a fact about its number, for linear arithmetic: `(x >>> c).toNat ≤ n`, `n ≤ (x >>> c).toNat`
+(also with `<`) and `x >>> c = v` become facts about `x.toNat / 2 ^ c`; `x.toNat ≤ n` and `n ≤ x.toNat` stay. Gives the word `x`,
+the upper and the lower bound of `x.toNat` that the fact implies, and the proof of the fact in the new form. -/
+def wordFact (h : Expr) : MetaM (Option (Expr × Option Nat × Option Nat × Expr)) := do
+  let ty ← instantiateMVars (← inferType h)
+  let lit (e : Expr) : Option Nat := e.nat? <|> e.rawNatLit?
+  let word (e : Expr) : Option (Expr × Option Nat) :=
+    if e.isAppOfArity ``BitVec.toNat 2 then
+      match e.appArg!.getAppFnArgs with
+      | (``HShiftRight.hShiftRight, #[_, cTy, _, _, y, c]) => if cTy.isConstOf ``Nat then (lit c).map fun cn => (y, some cn) else none
+      | _ => some (e.appArg!, none)
+    else none
+  match ty.getAppFnArgs with
+  | (``Eq, #[α, l, r]) =>
+    let (``HShiftRight.hShiftRight, #[_, cTy, _, _, y, c]) := l.getAppFnArgs | return none
+    unless cTy.isConstOf ``Nat && (← isBV? α).isSome && !r.hasFVar do return none
+    let some cn := lit c | return none
+    let some n ← closedNat? (← mkAppM ``BitVec.toNat #[r]) | return none
+    let stmt ← mkEq (← mkAppM ``HDiv.hDiv #[← mkAppM ``BitVec.toNat #[y], ← mkAppM ``HPow.hPow #[mkNatLit 2, mkNatLit cn]]) (mkNatLit n)
+    return some (y, some ((n + 1) * 2 ^ cn - 1), some (n * 2 ^ cn), mkExpectedPropHint (← mkAppM ``shr_eq #[h]) stmt)
+  | (``LE.le, #[_, _, l, r]) | (``LT.lt, #[_, _, l, r]) =>
+    let isLe := ty.isAppOf ``LE.le
+    match word l, lit r, lit l, word r with
+    | some (y, c?), some n, _, _ =>
+      if !isLe && n == 0 then return none
+      let hi := if isLe then n else n - 1
+      match c? with
+      | some cn => return some (y, some ((hi + 1) * 2 ^ cn - 1), none, ← mkAppM (if isLe then ``shr_le else ``shr_lt) #[h])
+      | none => return some (y, some hi, none, h)
+    | _, _, some n, some (y, c?) =>
+      let lo := if isLe then n else n + 1
+      match c? with
+      | some cn => return some (y, none, some (lo * 2 ^ cn), ← mkAppM (if isLe then ``shr_ge else ``shr_gt) #[h])
+      | none => return some (y, none, some lo, h)
+    | _, _, _, _ => return none
+  | _ => return none
+
+/-- Truth tables for values that are read from a table of the image at an index of many bits (`TV.blk`).
+There is one input `t` of `N` bits, `a` is the assignment with `hN : a < 2 ^ N` and `hat : a / 2 ^ 0 % 2 ^ N = t`.
+For a table node whose index is `q0 + S * (base (t / 2 ^ o) + t % 2 ^ o)`, where `base` may read a first table at an
+index that depends on `t / 2 ^ o` only, every node above it that is a function of its value alone gets its tables here:
+the answer maps such nodes (those that other nodes use) to their tables, and the nodes below are not needed any more. -/
+def blockVals (st : TSt) (N : Nat) (a hN hat : Expr) (hyps : Array Expr) (roots : Array Nat) : MetaM (Std.HashMap Nat TVal) := do
+  let mut out : Std.HashMap Nat TVal := {}
+  if st.atoms.size != 1 then return out
+  let at_ := st.atoms[0]!
+  let t := at_.e
+  unless t.isAppOfArity ``BitVec.toNat 2 do return out
+  let x := t.appArg!
+  let natTy := mkConst ``Nat
+  let need0 : Std.HashSet Nat := Id.run do
+    let mut need : Std.HashSet Nat := {}
+    for r in roots do need := need.insert r
+    for i in (List.range st.nodes.size).reverse do
+      if need.contains i then for j in st.nodes[i]!.args do need := need.insert j
+    return need
+  -- what the facts say about the size of the input
+  let mut U := 2 ^ N - 1
+  let mut facts : Array Expr := #[mkExpectedPropHint at_.h (← mkAppM ``LT.lt #[t, mkNatLit (2 ^ N)])]
+  for h in hyps do
+    let some (y, up?, _, prf) ← wordFact h | continue
+    unless y == x do continue
+    facts := facts.push prf
+    if let some u := up? then U := min U u
+  let two (k : Nat) : MetaM Expr := mkAppM ``HPow.hPow #[mkNatLit 2, mkNatLit k]
+  let mut cands : Array Nat := #[]
+  for n in st.nodes do
+    match n.k with
+    | .div k => if 0 < k && k < N && !cands.contains k then cands := cands.push k
+    | .mod k => if 0 < k && k < N && !cands.contains k then cands := cands.push k
+    | _ => pure ()
+  if 8 < N && !cands.contains 8 then cands := cands.push 8
+  let tRfl' := mkApp2 (mkConst ``Eq.refl [1]) (mkConst ``Bool) (mkConst ``true)
+  let mut planned : Std.HashSet Nat := {}
+  for o in cands do
+    let aff := affOf st N o
+    for ti in [0:st.nodes.size] do
+      unless need0.contains ti do continue
+      if planned.contains ti then continue
+      let .tab f _ _ _ _ := st.nodes[ti]!.k | continue
+      let idxN := st.nodes[ti]!.args[0]!
+      let some ix := aff[idxN]! | continue
+      if ix.cl == 0 || (ix.cr == 0 && ix.ch == 0) then continue
+      let S := ix.cl
+      if ix.cr % S != 0 || ix.ch % S != 0 then continue
+      let some (imgE, szE, kE) := romTable? f | continue
+      let bytes := (sizeBytes? szE).getD 4
+      let q0 := ix.c % S; let d' := ix.c / S; let A' := ix.cr / S; let B' := ix.ch / S
+      let saved ← saveState
+      try
+        let H := min (2 ^ (N - o)) (U / 2 ^ o + 1)
+        cmLog fun _ => return s!"{← IO.monoMsNow} tt: block: start, table node {ti}"
+        let xh ← mkAppM ``HDiv.hDiv #[t, ← two o]
+        let xl ← mkAppM ``HMod.hMod #[t, ← two o]
+        let cond ← mkAppM ``LT.lt #[xh, mkNatLit H]
+        let some hH ← omegaFacts facts cond | throwError "block: bound of the high part"
+        let idxE := st.nodes[idxN]!.e
+        -- `A' * R + B' * h + d'`, the first entry of the block
+        let lin (R hv : Expr) : MetaM Expr := do
+          let s ← mkMul (mkNatLit B') hv
+          let s ← if A' == 0 then pure s else mkAdd (← mkMul (mkNatLit A') R) s
+          mkAdd s (mkNatLit d')
+        let full (R : Expr) : MetaM Expr := do
+          mkAdd (mkNatLit q0) (← mkMul (mkNatLit S) (← mkAdd (← lin R xh) xl))
+        -- the first table
+        let mut rd1 : Expr → Expr := id
+        let mut i1v := mkNatLit 0
+        let mut e3 : Option Expr := none
+        let mut p1 := 0; let mut q1 := 0
+        let mut rE := mkNatLit 0
+        if A' != 0 then
+          let some ri := ix.r | throwError "block: first table"
+          let .tab f1 _ _ _ _ := st.nodes[ri]!.k | throwError "block: first table"
+          let some (img1, sz1, k1) := romTable? f1 | throwError "block: first table"
+          unless img1 == imgE do throwError "block: first table"
+          let i1 := st.nodes[ri]!.args[0]!
+          let some a1 := aff[i1]! | throwError "block: first index"
+          p1 := a1.ch; q1 := a1.c
+          let len1 := a1.ch * (H - 1) + a1.c + (sizeBytes? sz1).getD 4
+          let (T1, hP1) ← packedTable imgE k1 len1
+          let len1E := mkRawNatLit len1
+          rd1 := fun i => mkAppN (mkConst ``rdT) #[imgE, k1, len1E, T1, sz1, i]
+          i1v ← mkAdd (← mkMul (mkNatLit a1.ch) xh) (mkNatLit a1.c)
+          let some h1 ← omegaFacts (facts ++ (← modFree facts (← nodeFacts st i1))) (← mkEq st.nodes[i1]!.e i1v) | throwError "block: first index"
+          rE := st.nodes[ri]!.e
+          let e3a ← mkCongrArg f1 h1
+          let e3b := mkExpectedPropHint (mkAppN (mkConst ``rdT_eq) #[imgE, k1, len1E, T1, hP1, sz1, i1v]) (← mkEq (mkApp f1 i1v) (rd1 i1v))
+          e3 := some (mkExpectedPropHint (← mkEqTrans (mkExpectedPropHint e3a (← mkEq rE (mkApp f1 i1v))) e3b) (← mkEq rE (rd1 i1v)))
+        let some e2 ← omegaFacts (facts ++ (← modFree facts (← nodeFacts st idxN))) (← mkEq idxE (← full rE)) | throwError "block: index"
+        let rd1' := rd1; let i1v' := i1v
+        let e3' := e3
+        let e2 ← match e3' with
+          | some h3 => do
+            let ctx ← withLocalDeclD `R natTy fun R => do mkLambdaFVars #[R] (← full R)
+            mkEqTrans e2 (mkExpectedPropHint (← mkCongrArg ctx h3) (← mkEq (← full rE) (← full (rd1' i1v'))))
+          | none => pure e2
+        let p1' := p1; let q1' := q1
+        let baseE ← withLocalDeclD `h natTy fun hv => do
+          let R := rd1' (← mkAdd (← mkMul (mkNatLit p1') hv) (mkNatLit q1'))
+          mkLambdaFVars #[hv] (← lin R hv)
+        -- where the blocks start, and how many entries they reach
+        let bases ← evalVals baseE H
+        cmLog fun _ => return s!"{← IO.monoMsNow} tt: block: first entries of {H} blocks"
+        let n := bases.foldl max 0 + 2 ^ o
+        let len2 := q0 + S * (n - 1) + bytes
+        let (T2, hP2) ← packedTable imgE kE len2
+        let len2E := mkRawNatLit len2
+        let rd2 (i : Expr) : Expr := mkAppN (mkConst ``rdT) #[imgE, kE, len2E, T2, szE, i]
+        -- the nodes above the table that are functions of its index alone
+        let mut body : Std.HashMap Nat Expr := {}
+        let mut ceq : Std.HashMap Nat Expr := {}
+        let inst (b : Expr) : Expr := b.instantiate1 idxE
+        body := body.insert ti (rd2 (.bvar 0))
+        ceq := ceq.insert ti (mkExpectedPropHint (mkAppN (mkConst ``rdT_eq) #[imgE, kE, len2E, T2, hP2, szE, idxE]) (← mkEq st.nodes[ti]!.e (rd2 idxE)))
+        for j in [ti + 1:st.nodes.size] do
+          let n := st.nodes[j]!
+          if n.prop || n.args.isEmpty then continue
+          let inC (c : Nat) : Bool := body.contains c
+          let isLit (c : Nat) : Bool := st.nodes[c]!.k matches .lit _
+          unless n.args.any inC do continue
+          unless n.args.all fun c => inC c || isLit c do continue
+          let c0 := n.args[0]!
+          let args := n.e.getAppArgs
+          let binary : Bool := n.k matches .add | .mul | .and | .or | .xor | .sub
+          let unary : Bool := n.k matches .mod _ | .div _
+          if (binary || unary) && args.size == 6 then
+            let fn := mkAppN n.e.getAppFn (args.extract 0 4)
+            if binary then
+              let c1 := n.args[1]!
+              let b0 := if inC c0 then body[c0]! else args[4]!
+              let b1 := if inC c1 then body[c1]! else args[5]!
+              let bd := mkApp2 fn b0 b1
+              let pr ← if inC c0 && inC c1 then mkCongr (← mkCongrArg fn ceq[c0]!) ceq[c1]!
+                else if inC c0 then mkCongrArg (mkLambda `z .default natTy (mkApp2 fn (.bvar 0) args[5]!)) ceq[c0]!
+                else mkCongrArg (mkApp fn args[4]!) ceq[c1]!
+              body := body.insert j bd
+              ceq := ceq.insert j (mkExpectedPropHint pr (← mkEq n.e (inst bd)))
+            else
+              let bd := mkApp2 fn body[c0]! args[5]!
+              let pr ← mkCongrArg (mkLambda `z .default natTy (mkApp2 fn (.bvar 0) args[5]!)) ceq[c0]!
+              body := body.insert j bd
+              ceq := ceq.insert j (mkExpectedPropHint pr (← mkEq n.e (inst bd)))
+          else match n.k with
+            | .cast h =>
+              body := body.insert j body[c0]!
+              ceq := ceq.insert j (mkExpectedPropHint (← mkEqTrans h ceq[c0]!) (← mkEq n.e (inst body[c0]!)))
+            | .same =>
+              body := body.insert j body[c0]!
+              ceq := ceq.insert j (mkExpectedPropHint ceq[c0]! (← mkEq n.e (inst body[c0]!)))
+            | .tab f3 _ _ _ _ =>
+              let some (img3, sz3, k3) := romTable? f3 | continue
+              unless img3 == imgE do continue
+              let code := mkApp (mkConst ``Image.code) imgE
+              let room ← kernelNat (mkApp3 (mkConst ``roomAt) code (mkApp2 (mkConst ``BitVec.toNat) (mkNatLit 32) k3) (mkRawNatLit (2 ^ 20)))
+              if room == 0 then continue
+              let (T3, hP3) ← packedTable imgE k3 room
+              let roomE := mkRawNatLit room
+              let rd3 (i : Expr) : Expr := mkAppN (mkConst ``rdT) #[imgE, k3, roomE, T3, sz3, i]
+              let b0 := body[c0]!
+              let s1 := mkExpectedPropHint (← mkCongrArg f3 ceq[c0]!) (← mkEq n.e (mkApp f3 (inst b0)))
+              let s2 := mkExpectedPropHint (mkAppN (mkConst ``rdT_eq) #[imgE, k3, roomE, T3, hP3, sz3, inst b0]) (← mkEq (mkApp f3 (inst b0)) (rd3 (inst b0)))
+              body := body.insert j (rd3 b0)
+              ceq := ceq.insert j (mkExpectedPropHint (← mkEqTrans s1 s2) (← mkEq n.e (inst (rd3 b0))))
+            | _ => continue
+        -- the nodes that the rest of the goal uses
+        let mut done := false
+        for fi in [ti:st.nodes.size] do
+          unless body.contains fi do continue
+          if out.contains fi then continue
+          unless (List.range st.nodes.size).any fun p => need0.contains p && !body.contains p && st.nodes[p]!.args.contains fi do continue
+          let bd := body[fi]!
+          let F ← withLocalDeclD `j natTy fun jv => do
+            mkLambdaFVars #[jv] (bd.instantiate1 (← mkAdd (mkNatLit q0) (← mkMul (mkNatLit S) jv)))
+          let vs ← evalVals F n
+          cmLog fun _ => return s!"{← IO.monoMsNow} tt: block: values of {n} entries"
+          let Pl := planesOf vs
+          let PlE := listE Pl
+          let ones := 2 ^ 2 ^ o - 1
+          let Z := Pl.map fun p => Id.run do
+            let mut z := 0
+            for h in (List.range H).reverse do
+              z := z * 2 ^ 2 ^ o + ((p >>> bases[h]!) &&& ones)
+            return z
+          let ZE := listE Z
+          cmLog fun _ => return s!"{← IO.monoMsNow} tt: block: tables"
+          let nE := mkRawNatLit n
+          let oE := mkNatLit o
+          -- the planes hold `F`
+          let Qpl ← withLocalDeclD `j natTy fun jv => do
+            mkLambdaFVars #[jv] (← mkEq (mkApp2 (mkConst ``val) jv PlE) (mkApp F jv))
+          let hPl ← uptoParts Qpl n 512 fun j0 m => do
+            let pred ← withLocalDeclD `i natTy fun iv => do
+              let at_ ← mkAdd (mkRawNatLit j0) iv
+              mkLambdaFVars #[iv] (mkApp3 (mkConst ``eqBits) (mkApp F at_) at_ PlE)
+            let hc ← auxThm "planes" (← mkEq (mkApp2 (mkConst ``allB) (mkRawNatLit m) pred) (mkConst ``true)) tRfl'
+            return mkAppN (mkConst ``planes_part) #[F, PlE, mkRawNatLit j0, mkRawNatLit m, hc]
+          cmLog fun _ => return s!"{← IO.monoMsNow} tt: block: planes checked"
+          -- the blocks of the tables are stretches of the planes
+          let pB ← withLocalDeclD `h natTy fun hv => do
+            mkLambdaFVars #[hv] (mkAppN (mkConst ``blkOk) #[oE, nE, baseE, ZE, PlE, hv])
+          let Qb ← withLocalDeclD `h natTy fun hv => do
+            mkLambdaFVars #[hv] (← mkEq (mkAppN (mkConst ``blkOk) #[oE, nE, baseE, ZE, PlE, hv]) (mkConst ``true))
+          let hB ← uptoParts Qb H 128 fun h0 m => do
+            let pred ← withLocalDeclD `i natTy fun iv => do
+              mkLambdaFVars #[iv] (mkAppN (mkConst ``blkOk) #[oE, nE, baseE, ZE, PlE, ← mkAdd (mkRawNatLit h0) iv])
+            let hc ← auxThm "blocks" (← mkEq (mkApp2 (mkConst ``allB) (mkRawNatLit m) pred) (mkConst ``true)) tRfl'
+            return mkAppN (mkConst ``part_of) #[pB, mkRawNatLit h0, mkRawNatLit m, hc]
+          cmLog fun _ => return s!"{← IO.monoMsNow} tt: block: blocks checked"
+          let HE := mkNatLit H
+          let blk := mkAppN (mkConst ``TV.blk) #[a, mkNatLit N, oE, HE, nE, t, ZE, PlE, F, baseE, hN, hat, hPl, hB, tRfl']
+          -- the node is that value
+          let thenE := mkApp F (← mkAdd (mkApp baseE xh) xl)
+          let dec ← synthInstance (mkApp (mkConst ``Decidable) cond)
+          let ifT := mkApp5 (mkConst ``ite [levelOne]) natTy cond dec thenE (mkNatLit 0)
+          let hif := mkAppN (mkConst ``ite_pos') #[cond, dec, hH, thenE, mkNatLit 0]
+          let fE := st.nodes[fi]!.e
+          let byteF := mkLambda `i .default natTy bd
+          let e12 ← mkEqTrans ceq[fi]! (mkExpectedPropHint (← mkCongrArg byteF e2) (← mkEq (inst bd) thenE))
+          let castEq := mkExpectedPropHint (← mkEqTrans e12 (← mkEqSymm (mkExpectedPropHint hif (← mkEq ifT thenE)))) (← mkEq fE ifT)
+          let h := mkAppN (mkConst ``TV.cast) #[a, ZE, ifT, fE, blk, castEq]
+          let h ← auxThm "block value" (mkApp3 (mkConst ``TV) a ZE fE) h
+          cmLog fun _ => return s!"{← IO.monoMsNow} tt: block: done"
+          out := out.insert fi { l := Z, le := ZE, h }
+          done := true
+          cmLog fun _ => return s!"tt: block rule, node {fi}: blocks of 2^{o}, {H} of them, {n} entries, {Pl.length} planes"
+        unless done do throwError "block: no use"
+        planned := planned.insert ti
+      catch ex =>
+        saved.restore
+        cmLog fun _ => return s!"tt: block rule not used: {← ex.toMessageData.toString}"
+  return out
+
+/-- An upper bound of the number `t` with the proof of `t ≤ U`, from the bounds of its parts: the facts of the context that bound
+a part (`part ≤ n`, `part < n`), the width of an input, and one lemma for each operation. No search: the kernel checks each step at once. -/
+def numberUpper (t : Expr) : MetaM (Option (Nat × Expr)) := do
+  let saved ← saveState
+  try
+    let (root, st) ← (rNat t).run { limit := 4096 }
+    -- bounds that the context states
+    let mut known : Std.HashMap Expr (Nat × Expr) := {}
+    for d in ← getLCtx do
+      if d.isImplementationDetail then continue
+      let ty ← instantiateMVars d.type
+      match ty.getAppFnArgs with
+      | (``LE.le, #[α, _, a, b]) =>
+        if α.isConstOf ``Nat then if let some n := b.nat? <|> b.rawNatLit? then
+          if ((known[a]?).map (·.1)).getD (n + 1) > n then known := known.insert a (n, mkExpectedPropHint d.toExpr (← mkAppM ``LE.le #[a, mkNatLit n]))
+      | (``LT.lt, #[α, _, a, b]) =>
+        if α.isConstOf ``Nat then if let some n := b.nat? <|> b.rawNatLit? then
+          if n > 0 && ((known[a]?).map (·.1)).getD n > n - 1 then
+            known := known.insert a (n - 1, mkExpectedPropHint (← mkAppM ``ub_of_lt #[d.toExpr]) (← mkAppM ``LE.le #[a, mkNatLit (n - 1)]))
+      | _ => pure ()
+    let rflB := mkApp2 (mkConst ``Eq.refl [1]) (mkConst ``Bool) (mkConst ``true)
+    let mut ub : Array (Option (Nat × Expr)) := #[]
+    for i in [0:st.nodes.size] do
+      let n := st.nodes[i]!
+      let arg (j : Nat) : Option (Nat × Expr) := (ub[n.args[j]!]?).getD none
+      let le (u : Nat) (h : Expr) : MetaM (Option (Nat × Expr)) := do
+        return some (u, mkExpectedPropHint h (← mkAppM ``LE.le #[n.e, mkNatLit u]))
+      let own : Option (Nat × Expr) := known[n.e]?
+      let r : Option (Nat × Expr) ← (if n.prop then pure none else
+        match n.k with
+        | .lit k => do le k (← mkAppM ``Nat.le_of_eq #[mkExpectedPropHint (← mkEqRefl n.e) (← mkEq n.e (mkNatLit k))])
+        | .atom j => do
+          let at_ := st.atoms[j]!
+          le (2 ^ at_.w - 1) (← mkAppM ``ub_of_lt #[at_.h])
+        | .cast h => match arg 0 with
+          | some (u, hc) => do le u (← mkAppM ``ub_eq #[h, hc])
+          | none => pure none
+        | .same => match arg 0 with
+          | some (u, hc) => le u hc
+          | none => pure none
+        | .add => match arg 0, arg 1 with
+          | some (u, ha), some (v, hb) => do le (u + v) (← mkAppM ``ub_add #[ha, hb])
+          | _, _ => pure none
+        | .mul => match arg 0, arg 1 with
+          | some (u, ha), some (v, hb) => do le (u * v) (← mkAppM ``ub_mul #[ha, hb])
+          | _, _ => pure none
+        | .mod k => match arg 0 with
+          | some (u, ha) =>
+            if u < 2 ^ k then le u (mkAppN (mkConst ``ub_mod_fit) #[n.e.appFn!.appArg!, n.e.appArg!, mkNatLit u, ha])
+            else le (2 ^ k - 1) (mkAppN (mkConst ``ub_mod) #[n.e.appFn!.appArg!, n.e.appArg!, rflB])
+          | none => le (2 ^ k - 1) (mkAppN (mkConst ``ub_mod) #[n.e.appFn!.appArg!, n.e.appArg!, rflB])
+        | .div k => match arg 0 with
+          | some (u, ha) => le (u / 2 ^ k) (mkAppN (mkConst ``ub_div) #[n.e.appFn!.appArg!, n.e.appArg!, mkNatLit u, ha])
+          | none => pure none
+        | .and => match arg 0, arg 1 with
+          | some (u, ha), some (v, hb) =>
+            if u ≤ v then le u (mkAppN (mkConst ``ub_and_l) #[n.e.appFn!.appArg!, n.e.appArg!, mkNatLit u, ha])
+            else le v (mkAppN (mkConst ``ub_and_r) #[n.e.appFn!.appArg!, n.e.appArg!, mkNatLit v, hb])
+          | some (u, ha), none => le u (mkAppN (mkConst ``ub_and_l) #[n.e.appFn!.appArg!, n.e.appArg!, mkNatLit u, ha])
+          | none, some (v, hb) => le v (mkAppN (mkConst ``ub_and_r) #[n.e.appFn!.appArg!, n.e.appArg!, mkNatLit v, hb])
+          | none, none => pure none
+        | .sub => match arg 0 with
+          | some (u, ha) => le u (mkAppN (mkConst ``ub_sub) #[n.e.appFn!.appArg!, n.e.appArg!, mkNatLit u, ha])
+          | none => pure none
+        | .tab f _ _ _ _ =>
+          match romTable? f with
+          | some (_, sz, _) =>
+            let body := (mkApp f st.nodes[n.args[0]!]!.e).headBeta
+            match body.appArg!.getAppArgs with
+            | #[m, szE, addr] => do le (2 ^ (8 * (sizeBytes? sz).getD 4) - 1) (← mkAppM ``ub_of_lt #[mkApp3 (mkConst ``read_lt) m szE addr])
+            | _ => pure none
+          | none => pure none
+        | _ => pure none : MetaM (Option (Nat × Expr)))
+      -- a fact of the context about this very number wins when it is tighter
+      let r := match own, r with
+        | some (u, h), some (v, _) => if u < v then some (u, h) else r
+        | some o, none => some o
+        | none, r => r
+      ub := ub.push r
+    return (ub[root]?).getD none
+  catch _ =>
+    saved.restore
+    return none
+
+/-- A fact about the number `t`, by linear arithmetic over what `t` is made of and the facts of the context about words and
+numbers, and nothing else: each step of the proof is an equation that is in the term. -/
+def numberFact (t goal : Expr) : MetaM (Option Expr) := do
+  let hyps := (← getLCtx).foldl (init := #[]) fun (a : Array Expr) d => if d.isImplementationDetail then a else a.push d.toExpr
+  let hyps ← hyps.filterM fun h => do isProp (← inferType h)
+  let saved ← saveState
+  try
+    let (root, st) ← (rNat t).run { limit := 4096 }
+    let mut facts ← nodeFacts st root
+    for at_ in st.atoms do facts := facts.push at_.h
+    for h in hyps do
+      if let some (_, _, _, prf) ← wordFact h then
+        facts := facts.push prf
+        continue
+      let ty ← instantiateMVars (← inferType h)
+      let body := (ty.not?).getD ty
+      if body.isAppOf ``LE.le || body.isAppOf ``LT.lt || body.isAppOf ``Eq then
+        let args := body.getAppArgs
+        if args.size ≥ 2 then
+          if (← whnfR (← inferType args[args.size - 2]!)).isConstOf ``Nat then facts := facts.push h
+    omegaFacts facts goal
+  catch _ =>
+    saved.restore
+    return none
+
+/-! ### Conditions that bounds decide
+
+A condition built from comparisons of a number with literals, where the facts bound the number on one side of every
+literal: for an input beyond all the ranges that a contract lists, no table of inputs is needed. -/
+
+/-- Lower and upper bound of a number with proofs `L ≤ t` and `t ≤ U`, from the facts and what the term is made of. -/
+def termBounds (t : Expr) (hyps : Array Expr) : MetaM (Option (Nat × Expr) × Option (Nat × Expr)) := do
+  let saved ← saveState
+  try
+    let (root, st) ← (rNat t).run { limit := 4096 }
+    let mut facts ← nodeFacts st root
+    for at_ in st.atoms do facts := facts.push at_.h
+    let mut los : Array Nat := #[]
+    let mut his : Array Nat := #[]
+    for at_ in st.atoms do his := his.push (2 ^ at_.w - 1)
+    for h in hyps do
+      if let some (_, up?, lo?, prf) ← wordFact h then
+        facts := facts.push prf
+        if let some u := up? then his := his.push u
+        if let some l := lo? then los := los.push l
+        continue
+      let ty ← instantiateMVars (← inferType h)
+      let body := (ty.not?).getD ty
+      let some (lhs, rhs) := (match body.getAppFnArgs with
+        | (``LE.le, #[_, _, l, r]) => some (l, r)
+        | (``LT.lt, #[_, _, l, r]) => some (l, r)
+        | (``Eq, #[_, l, r]) => some (l, r)
+        | _ => none : Option (Expr × Expr)) | continue
+      let lty ← whnfR (← inferType lhs)
+      if lty.isConstOf ``Int then
+        -- a signed value: what it is as a number
+        let mut any := false
+        for s in [lhs, rhs] do
+          if s.isAppOfArity ``BitVec.toInt 2 then
+            let d ← mkAppM ``BitVec.toInt_eq_toNat_cond #[s.appArg!]
+            facts := (facts.push (← mkAppM ``eq_ite_pos #[d])).push (← mkAppM ``eq_ite_neg #[d])
+            any := true
+        if any then facts := facts.push h
+        continue
+      if lty.isConstOf ``Nat then facts := facts.push h
+    cmLog fun _ => return s!"bounds: {facts.size} facts, lower {los}, upper {his}, of {((toString (← ppExpr t)).replace "\n" " ").take 120}"
+    if (← IO.getEnv "CMSYNC").isSome then
+      for f in facts do cmLog fun _ => return s!"bounds fact: {((toString (← ppExpr (← inferType f))).replace "\n" " ").take 300}"
+    let mut lo : Option (Nat × Expr) := none
+    for L in los.qsort (· > ·) do
+      if L == 0 then continue
+      if let some h ← omegaFacts facts (← mkAppM ``LE.le #[mkNatLit L, t]) then lo := some (L, h); break
+    let mut hi : Option (Nat × Expr) := none
+    for U in his.qsort (· < ·) do
+      if let some h ← omegaFacts facts (← mkAppM ``LE.le #[t, mkNatLit U]) then hi := some (U, h); break
+    return (lo, hi)
+  catch ex =>
+    saved.restore
+    cmLog fun _ => return s!"bounds: {← ex.toMessageData.toString}"
+    return (none, none)
+
+/-- What the evaluation by bounds knows: the facts, the bounds found so far, and how many steps are left. -/
+structure BCx where
+  hyps : Array Expr
+  cache : IO.Ref (Std.HashMap Expr (Option (Nat × Expr) × Option (Nat × Expr)))
+  fuel : IO.Ref Nat
+
+/-- `if c then a else b` when the condition is decided, or when both cases have the same value. `eval` gives the value of a
+branch with its proof, `toE` writes a value as a term. -/
+def bIte {β : Type} [BEq β] (cx : BCx) (α c inst a b : Expr) (decide? : BCx → Expr → MetaM (Option (Bool × Expr)))
+    (eval : BCx → Expr → MetaM (Option (β × Expr))) (toE : β → Expr) : MetaM (Option (β × Expr)) := do
+  match ← decide? cx c with
+  | some (true, hc) =>
+    let some (v, ha) ← eval cx a | return none
+    return some (v, mkAppN (mkConst ``ite_val_pos) #[α, c, inst, a, b, toE v, hc, ha])
+  | some (false, hc) =>
+    let some (v, hb) ← eval cx b | return none
+    return some (v, mkAppN (mkConst ``ite_val_neg) #[α, c, inst, a, b, toE v, hc, hb])
+  | none =>
+    -- both cases, each with what the condition says
+    let some (v, ha) ← withLocalDeclD `hc c fun x => do
+        let some (v, h) ← eval { cx with hyps := cx.hyps.push x, cache := ← IO.mkRef {} } a | return none
+        return some (v, ← mkLambdaFVars #[x] h) | return none
+    let some (v', hb) ← withLocalDeclD `hc (mkNot c) fun x => do
+        let some (v, h) ← eval { cx with hyps := cx.hyps.push x, cache := ← IO.mkRef {} } b | return none
+        return some (v, ← mkLambdaFVars #[x] h) | return none
+    unless v == v' do return none
+    return some (v, mkAppN (mkConst ``ite_val_same) #[α, c, inst, a, b, toE v, ha, hb])
+
+mutual
+/-- A proposition that bounds decide: `(true, proof)` or `(false, proof of the negation)`. -/
+partial def bProp (cx : BCx) (p : Expr) : MetaM (Option (Bool × Expr)) := do
+  let p := p.consumeMData
+  let rflB := mkApp2 (mkConst ``Eq.refl [1]) (mkConst ``Bool) (mkConst ``true)
+  let bounds (t : Expr) : MetaM (Option (Nat × Expr) × Option (Nat × Expr)) := do
+    if let some b := (← cx.cache.get)[t]? then return b
+    let b ← termBounds t cx.hyps
+    cx.cache.modify (·.insert t b)
+    return b
+  let lit (x : Expr) : MetaM (Option Nat) := do
+    if let some n := x.nat? <|> x.rawNatLit? then return some n
+    if x.hasFVar then return none else closedNat? x
+  let cmp (isLe : Bool) (a b : Expr) : MetaM (Option (Bool × Expr)) := do
+    match ← lit a, ← lit b with
+    | some x, some y =>
+      -- two numbers
+      let holds := if isLe then x ≤ y else x < y
+      let h ← mkDecideProof (if holds then p else mkNot p)
+      return some (holds, h)
+    | none, some c =>
+      let (lo, hi) ← bounds a
+      if let some (U, hU) := hi then
+        if isLe && U ≤ c then return some (true, mkAppN (mkConst ``le_of_ub) #[b, mkNatLit U, a, rflB, hU])
+        if !isLe && U < c then return some (true, mkAppN (mkConst ``lt_of_ub) #[b, mkNatLit U, a, rflB, hU])
+      if let some (L, hL) := lo then
+        if isLe && c < L then return some (false, mkAppN (mkConst ``not_le_of_lb) #[b, mkNatLit L, a, rflB, hL])
+        if !isLe && c ≤ L then return some (false, mkAppN (mkConst ``not_lt_of_lb) #[b, mkNatLit L, a, rflB, hL])
+      return none
+    | some c, none =>
+      if isLe && c == 0 then return some (true, mkExpectedPropHint (mkApp (mkConst ``Nat.zero_le) b) p)
+      let (lo, hi) ← bounds b
+      if let some (L, hL) := lo then
+        if isLe && c ≤ L then return some (true, mkAppN (mkConst ``le_of_lb) #[a, mkNatLit L, b, rflB, hL])
+        if !isLe && c < L then return some (true, mkAppN (mkConst ``lt_of_lb) #[a, mkNatLit L, b, rflB, hL])
+      if let some (U, hU) := hi then
+        if isLe && U < c then return some (false, mkAppN (mkConst ``not_le_of_ub) #[a, mkNatLit U, b, rflB, hU])
+        if !isLe && U ≤ c then return some (false, mkAppN (mkConst ``not_lt_of_ub) #[a, mkNatLit U, b, rflB, hU])
+      return none
+    | none, none => return none
+  match p.getAppFnArgs with
+  | (``LE.le, #[ty, _, a, b]) => if (← whnfR ty).isConstOf ``Nat then cmp true a b else return none
+  | (``LT.lt, #[ty, _, a, b]) => if (← whnfR ty).isConstOf ``Nat then cmp false a b else return none
+  | (``Eq, #[ty, b, tt]) =>
+    unless (← whnfR ty).isConstOf ``Bool && tt.isConstOf ``true do return none
+    match ← bBool cx b with
+    | some (true, h) => return some (true, h)
+    | some (false, h) => return some (false, ← mkAppM ``Bool.ne_true_of_eq_false #[h])
+    | none => return none
+  | (``Not, #[q]) =>
+    match ← bProp cx q with
+    | some (true, h) => return some (false, ← mkAppM ``not_not_intro #[h])
+    | some (false, h) => return some (true, h)
+    | none => return none
+  | _ => return none
+
+/-- The value of a Boolean term that bounds of its numbers decide, with the proof of `e = value`. What the term is made of is
+unfolded a step at a time, so a contract is evaluated as it stands. -/
+partial def bBool (cx : BCx) (e : Expr) : MetaM (Option (Bool × Expr)) := do
+  let e := e.consumeMData
+  if (← cx.fuel.get) == 0 then return none
+  cx.fuel.modify (· - 1)
+  let boolE (b : Bool) : Expr := mkConst (if b then ``true else ``false)
+  match e.getAppFnArgs with
+  | (``Bool.true, _) => return some (true, ← mkEqRefl e)
+  | (``Bool.false, _) => return some (false, ← mkEqRefl e)
+  | (``Bool.and, #[x, y]) =>
+    let rx ← bBool cx x
+    if let some (false, hx) := rx then return some (false, mkApp3 (mkConst ``band_ff_l) x y hx)
+    let ry ← bBool cx y
+    if let some (false, hy) := ry then return some (false, mkApp3 (mkConst ``band_ff_r) x y hy)
+    match rx, ry with
+    | some (true, hx), some (true, hy) => return some (true, mkApp4 (mkConst ``band_tt) x y hx hy)
+    | _, _ => return none
+  | (``Bool.or, #[x, y]) =>
+    let rx ← bBool cx x
+    if let some (true, hx) := rx then return some (true, mkApp3 (mkConst ``bor_tt_l) x y hx)
+    let ry ← bBool cx y
+    if let some (true, hy) := ry then return some (true, mkApp3 (mkConst ``bor_tt_r) x y hy)
+    match rx, ry with
+    | some (false, hx), some (false, hy) => return some (false, mkApp4 (mkConst ``bor_ff) x y hx hy)
+    | _, _ => return none
+  | (``Bool.not, #[x]) =>
+    match ← bBool cx x with
+    | some (true, hx) => return some (false, mkApp2 (mkConst ``bnot_ff) x hx)
+    | some (false, hx) => return some (true, mkApp2 (mkConst ``bnot_tt) x hx)
+    | none => return none
+  | (``Decidable.decide, #[p, inst]) =>
+    match ← bProp cx p with
+    | some (true, h) => return some (true, mkApp3 (mkConst ``dec_tt') p inst h)
+    | some (false, h) => return some (false, mkApp3 (mkConst ``dec_ff') p inst h)
+    | none => return none
+  | (``ite, #[α, c, inst, a, b]) => bIte cx α c inst a b bProp bBool boolE
+  | (``cond, #[α, c, a, b]) =>
+    match ← bBool cx c with
+    | some (true, hc) =>
+      let some (v, ha) ← bBool cx a | return none
+      return some (v, mkAppN (mkConst ``cond_val_tt) #[α, c, a, b, boolE v, hc, ha])
+    | some (false, hc) =>
+      let some (v, hb) ← bBool cx b | return none
+      return some (v, mkAppN (mkConst ``cond_val_ff) #[α, c, a, b, boolE v, hc, hb])
+    | none => return none
+  | (``BEq.beq, #[ty, _, a, b]) =>
+    unless (← whnfR ty).isConstOf ``Nat do return none
+    let some (x, ha) ← bNat cx a | return none
+    let some (y, hb) ← bNat cx b | return none
+    let rflV (v : Bool) := mkApp2 (mkConst ``Eq.refl [1]) (mkConst ``Bool) (boolE v)
+    return some (x == y, mkExpectedPropHint (mkAppN (mkConst (if x == y then ``beq_val_tt else ``beq_val_ff)) #[a, b, mkNatLit x, mkNatLit y, ha, hb, rflV (x == y)])
+      (← mkEq e (boolE (x == y))))
+  | (``List.any, #[α, l, f]) =>
+    -- one element at a time
+    let l' ← whnf l
+    match l'.getAppFnArgs with
+    | (``List.nil, _) => return some (false, mkExpectedPropHint (mkApp2 (mkConst ``any_nil_val) α f) (← mkEq e (boolE false)))
+    | (``List.cons, #[_, x, xs]) =>
+      let e' := mkApp2 (mkConst ``Bool.or) (mkApp f x).headBeta (mkApp3 e.getAppFn α xs f)
+      let some (v, h) ← bBool cx e' | return none
+      let step := mkExpectedPropHint (mkApp4 (mkConst ``any_cons_val) α f x xs) (← mkEq e e')
+      return some (v, ← mkEqTrans step h)
+    | _ => return none
+  | _ =>
+    let some e' ← tStep? e | return none
+    let some (v, h) ← bBool cx e' | return none
+    return some (v, mkExpectedPropHint h (← mkEq e (boolE v)))
+
+/-- The number that a term is, by the same evaluation. -/
+partial def bNat (cx : BCx) (e : Expr) : MetaM (Option (Nat × Expr)) := do
+  let e := e.consumeMData
+  if (← cx.fuel.get) == 0 then return none
+  cx.fuel.modify (· - 1)
+  if let some n := e.nat? <|> e.rawNatLit? then return some (n, ← mkEqRefl e)
+  if !e.hasFVar then
+    let some n ← closedNat? e | return none
+    return some (n, mkExpectedPropHint (← mkEqRefl e) (← mkEq e (mkNatLit n)))
+  match e.getAppFnArgs with
+  | (``ite, #[α, c, inst, a, b]) => bIte cx α c inst a b bProp bNat mkNatLit
+  | (``cond, #[α, c, a, b]) =>
+    match ← bBool cx c with
+    | some (true, hc) =>
+      let some (v, ha) ← bNat cx a | return none
+      return some (v, mkAppN (mkConst ``cond_val_tt) #[α, c, a, b, mkNatLit v, hc, ha])
+    | some (false, hc) =>
+      let some (v, hb) ← bNat cx b | return none
+      return some (v, mkAppN (mkConst ``cond_val_ff) #[α, c, a, b, mkNatLit v, hc, hb])
+    | none => return none
+  | _ =>
+    let some e' ← tStep? e | return none
+    let some (v, h) ← bNat cx e' | return none
+    return some (v, mkExpectedPropHint h (← mkEq e (mkNatLit v)))
+end
+
+/-- For a condition: a proof of it or of its negation, if bounds of the numbers in it decide it. -/
+def boundsDecide (c : Expr) (hyps : Array Expr) : MetaM (Option (Bool × Expr)) := do
+  bProp { hyps, cache := ← IO.mkRef {}, fuel := ← IO.mkRef 200000 } c
+
 /-- Proof of `P` from its truth table over at most `maxBits` input bits. `hyps` are proofs of facts that may be used.
 With `free` the facts may bring inputs of their own. `narrow e` gives a bound `e < 2 ^ k` that is better than the width. -/
 partial def truthProve (P : Expr) (hyps : Array Expr) (narrow : Expr → MetaM (Option (Nat × Expr)) := fun _ => return none) (maxBits : Nat := 20)
-    (free : Bool := false) : MetaM (Option Expr) := do
-  try core P hyps narrow maxBits free catch ex => do
+    (free : Bool := false) (blk : Bool := false) : MetaM (Option Expr) := do
+  try core P hyps narrow maxBits free blk catch ex => do
     cmLog fun _ => return s!"tt: {← ex.toMessageData.toString}"
     return none
 where
- core (P : Expr) (hyps : Array Expr) (narrow : Expr → MetaM (Option (Nat × Expr))) (maxBits : Nat) (free : Bool) : MetaM (Option Expr) := do
+ core (P : Expr) (hyps : Array Expr) (narrow : Expr → MetaM (Option (Nat × Expr))) (maxBits : Nat) (free : Bool) (blk : Bool) : MetaM (Option Expr) := do
   let trace := (← IO.getEnv "CMTT").isSome
   let act : TM (Nat × Array (Nat × Expr)) := do
     let g ← rProp P
@@ -419,7 +1306,10 @@ where
     let mut hs := #[]
     for h in hyps do
       let saved ← get
-      try hs := hs.push (← rProp (← instantiateMVars (← inferType h)), h) catch _ => set saved
+      let ty ← instantiateMVars (← inferType h)
+      -- with the block rule a fact about a value read from the image is left out: it follows from the image, and its table would be needed whole
+      if blk && (ty.find? fun s => s.isConstOf ``Image.rom).isSome then continue
+      try hs := hs.push (← rProp ty, h) catch _ => set saved
     return (g, hs)
   let r ← try some <$> act.run { narrow, limit := maxBits, prove := fun p => do
     if maxBits ≤ 16 then return none
@@ -453,13 +1343,17 @@ where
     withLocalDeclsD decls fun has => do
       let mut vals : Array TVal := #[]
       let tab (n : Nat) : List Nat × Expr := ([n], mkRawNatLit n)
+      -- with `blk`: values read from a table at an index of many bits, block by block; the nodes below them are not needed
+      let blkVals : Std.HashMap Nat TVal ← if blk then blockVals st N a hN (has.getD 0 a) hyps (#[g] ++ hs.map (·.1)) else pure {}
+      if blk && blkVals.isEmpty then throwError "no table at an index of many bits"
       -- only nodes that are needed
       let mut need : Std.HashSet Nat := {g}
       for (h, _) in hs do need := need.insert h
       for i in (List.range st.nodes.size).reverse do
-        if need.contains i then for j in st.nodes[i]!.args do need := need.insert j
+        if need.contains i && !blkVals.contains i then for j in st.nodes[i]!.args do need := need.insert j
       for i in [0:st.nodes.size] do
         if !need.contains i then vals := vals.push { le := mE, h := mE }; continue
+        if let some v := blkVals[i]? then vals := vals.push v; continue
         let n := st.nodes[i]!
         let v (j : Nat) : TVal := vals[n.args[j]!]!
         let x (j : Nat) : Expr := st.nodes[n.args[j]!]!.e
@@ -530,6 +1424,12 @@ where
           | .por => let (l, le) := tab (Nat.lor (v 0).l.head! (v 1).l.head!); pure { l, le, h := mkAppN (mkConst ``TP.or) #[a, le, (v 0).le, (v 1).le, x 0, x 1, (v 0).h, (v 1).h, tRfl] }
           | .pimp => let (l, le) := tab (Nat.lor (Nat.xor M (v 0).l.head!) (v 1).l.head!); pure { l, le, h := mkAppN (mkConst ``TP.imp) #[a, mE, le, (v 0).le, (v 1).le, x 0, x 1, hM, (v 0).h, (v 1).h, tRfl] }
           | .piff => let (l, le) := tab (Nat.xor M (Nat.xor (v 0).l.head! (v 1).l.head!)); pure { l, le, h := mkAppN (mkConst ``TP.iff) #[a, mE, le, (v 0).le, (v 1).le, x 0, x 1, hM, (v 0).h, (v 1).h, tRfl] }
+        -- with many input bits each node with much arithmetic is a theorem of its own: the kernel keeps the numbers of one check until its end
+        let heavy : Bool := n.k matches .peq | .plt | .ple | .add | .sub | .mul | .ite | .shl | .shr | .tab ..
+        let r ← if N > 20 && heavy then do
+            let stmt := mkApp3 (mkConst (if n.prop then ``TP else ``TV)) a r.le n.e
+            pure { r with h := ← auxThm "node" stmt r.h }
+          else pure r
         vals := vals.push r
       -- facts
       let mut cur := vals[g]!; let mut p := P
@@ -555,6 +1455,7 @@ where
       let r := mkAppN (mkConst ``TP.get) #[a, mE, cur.le, p, hM, cur.h, tRfl]
       let r := mkAppN r used.reverse
       return some (← mkLambdaFVars (#[a, hM, hN] ++ has) r)
+  cmLog fun _ => return s!"{← IO.monoMsNow} tt: nodes done"
   let some body := exv | return none
   -- the assignment
   let mut aE := mkRawNatLit 0
