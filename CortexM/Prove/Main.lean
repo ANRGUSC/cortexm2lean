@@ -501,6 +501,37 @@ def forked (g : MVarId) (act : MVarId → X Unit) : X (X Unit) := do
     let some h ← j.proof.get | throwError "path without a proof"
     g.assign h
 
+/-- Whether the run can come from `from_` to `to_`, read off the code alone: branches both ways, and calls as if they returned. A jump to an
+address that the code doesn't state ends the way. At most 500 instructions. -/
+def reaches (from_ to_ : Nat) : X Bool := do
+  let mut todo := [from_]; let mut seen : Std.HashSet Nat := {}
+  for _ in [0:500] do
+    let a :: rest := todo | return false
+    todo := rest
+    if a == to_ then return true
+    if seen.contains a then continue
+    seen := seen.insert a
+    let some (i, len) := ← peek a | continue
+    let next := a + len
+    match i with
+    | .b c d => todo := (a + 4 + d.toNat) % 2 ^ 32 :: (if c matches .al then todo else next :: todo)
+    | .cbz _ _ d => todo := (a + 4 + d.toNat) % 2 ^ 32 :: next :: todo
+    | .bx .. | .tb .. | .ldm _ _ _ _ true => pure ()
+    | _ => todo := next :: todo
+  return false
+
+/-- The paths of a split at `a`, with the one last that this thread keeps: a path that can come back to `a` is the start of the paths that
+are still to come, and the next split can use the other thread again. If it ran in there, this thread would do one short path and wait. -/
+def longLast (a : Nat) (gs : Array MVarId) : X (Array MVarId) := do
+  let back ← gs.mapM fun g => do
+    let some w := wp? (← instantiateMVars (← g.getType)).consumeMData | return false
+    let some pc := wordLit? w.pc | return false
+    if pc == a then return false
+    reaches pc a
+  let k := back.zipIdx.foldl (fun k (b, i) => if b then some i else k) none
+  let some k := k | return gs
+  return (gs.zipIdx.filter (·.2 != k)).map (·.1) ++ #[gs[k]!]
+
 /-- Run all paths, and `finish` each goal at the return address. After a split, each path is a theorem of its own. -/
 partial def runAll (finish : MVarId → X Unit) (g : MVarId) : X Unit := do
   if (← get).steps > (← read).maxSteps then throwError "step limit"
@@ -566,6 +597,9 @@ partial def runAll (finish : MVarId → X Unit) (g : MVarId) : X Unit := do
             pure new
     if let #[g] := new then runAll finish g
     else
+      let new ← match wordLit? w.pc with
+        | some a => longLast a new
+        | none => pure new
       if let some a := wordLit? w.pc then
         let n := (← get).opens.getD a 0 + 1
         modify fun s => { s with opens := s.opens.insert a n, due := if s.summ then none else some a }
