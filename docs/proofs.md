@@ -98,7 +98,7 @@ python3 examples/functions/run.py                    # all example functions, al
     always proved one by one first. When 16 of them have ended (`pathsFirst`) and the function has called a small routine without loops, calls and
     memory accesses other than its own `push` and `pop` (`leafRoutine`: at most 64 instructions, checked on the image), the whole goal is tried
     once more from its start in a run of its own, which joins the paths of such a routine at its return. If that run has the proof, it is
-    the proof. If a goal stays open in it, or after 90 seconds (`otherSeconds`), nothing is left of it, and the proof path by path goes on where
+    the proof. If a goal stays open in it, or after 90 seconds (`otherSeconds`), nothing is left of it, its thread has stopped, and the proof path by path goes on where
     it was. So a function that is proved path by path is still proved that way, as long as the time is enough for both.
     The join: if the paths of the routine end in states that differ only in the result, in the registers r1 to r3
     and r12 and in the flags, and the result is on every path the same value, or on every path the count of leading zeros of the argument
