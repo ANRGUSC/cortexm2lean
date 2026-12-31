@@ -78,7 +78,7 @@ python3 examples/functions/run.py                    # all example functions, al
     describes what such a loop has stored: `n` bytes from `off` on are a function `g` of the index, the others are as before. A trial run is
     only a guess: the claims are proved with the lemmas of `Loop.lean`, and the kernel checks them. Summaries are the last resort: a function is first
     run without them, and once more with them, inside the same time limit, if that fails and the code has a loop of a suitable size, or if a path comes back to a loop whose
-    exit was open, the loop has a summary, and no bound of 64 iterations follows from the facts. The second run also summarises loops with a
+    exit was open, the loop has a summary, and no bound of 64 iterations follows from the facts, where the bounds of the loops that this path has unrolled before are multiplied. The second run also summarises loops with a
     literal count of 32 or more. The search is limited: 4 trial runs for a branch in the first run, at most 6 attempts to classify the registers, a loop is asked again at most 4 times on a path if a trial waits for a case split, and for one trial
     four times as many steps as the loop has instructions. The last message of a proof says how many summaries it used.
 11. `Cells.lean`, `LoopCell.lean`: a second shape for step 10, tried where that one finds no plan: loops that keep their counter in memory and
