@@ -859,7 +859,9 @@ def omegaWords (p : Expr) : Y (Option Expr) := do
       seen := seen.push w
     return false
   -- words whose bytes occur alone stay as they are; if that fails, every group of four as before
+  let tS ← IO.monoMsNow
   let h? ← if anyLone then go q 20 true #[] omegaProve else pure none
+  if anyLone then cmDiag (if h?.isSome then "bytes kept proved and" else "bytes kept failed and") tS 0
   let h? ← if h?.isSome then pure h? else go q 20 false #[] omegaProve
   let some h := h? | return none
   return some (mkApp4 (mkConst ``Eq.mpr [0]) p q pr (mkExpectedPropHint h q))
@@ -985,6 +987,7 @@ macro "cm_lengths" : tactic => `(tactic| try simp only [mout_length, splice_len,
 
 /-- Close a goal about values. -/
 partial def solveValue (g : MVarId) (depth : Nat := 0) : X Unit := do
+  if depth ≤ 1 then IO.eprintln s!"diag value goal at depth {depth} starts at {← IO.monoMsNow} ms"
   cmLog fun _ => return s!"{← IO.monoMsNow} value {depth} {((toString (← ppExpr (← instantiateMVars (← g.getType)))).replace "\n" " ").take 160}"
   let g ← (do let (_, g) ← g.intros; return g : MetaM MVarId)
   -- facts about several inputs at once, one fact for each
@@ -1225,7 +1228,9 @@ where
     let h? ← match (← get).words[claim]? with
       | some h? => pure h?
       | none =>
+        let tW ← IO.monoMsNow
         let (h?, _) ← (omegaWords claim).run #[]
+        cmDiag (if h?.isSome then "word claim proved and" else "word claim failed and") tW 0
         modify fun s => { s with words := s.words.insert claim h? }
         pure h?
     let some h := h? | return false

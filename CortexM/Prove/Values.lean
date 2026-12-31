@@ -10,6 +10,10 @@ def cmLog (s : Unit → Lean.MetaM String) : Lean.MetaM Unit := do
   if let some f := ← IO.getEnv "CMLOG" then
     let h ← IO.FS.Handle.mk f .append
     h.putStrLn (← s ()); h.flush
+/-- DIAG (temporary): one line of plain words and numbers on stderr, so that a run that is cut off still shows where its time went. -/
+def cmDiag (what : String) (t0 : Nat) (min : Nat := 2000) : IO Unit := do
+  let t ← IO.monoMsNow
+  if t - t0 ≥ min then IO.eprintln s!"diag {what} took {t - t0} ms"
 open CortexM.Machine
 
 theorem WP.cast {E G r pc f it C Q r' f' C'} (hr : r = r') (hf : f = f') (hC : C = C')
