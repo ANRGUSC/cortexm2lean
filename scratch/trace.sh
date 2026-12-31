@@ -24,6 +24,18 @@ S
   kill $M; cp mem "$ADHOC_OUT/mem-$p.txt"
   python3 - $p $f >> "$ADHOC_OUT/summary.txt" <<'P'
 import re,sys,collections
+# the largest truth tables, and the longest pauses with what came before and after (kinds and numbers only)
+L=[l.rstrip() for l in open('log',errors='replace')]
+bits=collections.Counter()
+for l in L:
+    if (m:=re.match(r'tt: bits (\d+), nodes (\d+), facts (\d+)',l)): bits[int(m[1])]+=1
+print(sys.argv[1:],'tables by input bits',sorted(bits.items()))
+def kind(l):
+    m=re.match(r'(tt: bits \d+, nodes \d+, facts \d+|tt: [a-z ]+|omega \d+ ms|\d+ value \d+|\d+ pc \d+ steps \d+|loop|plan|open|with loop|fnf)',l); return re.sub(r'pc \d+','pc',m[1]) if m else None
+T=[(int(m[1]),k) for k,l in enumerate(L) if (m:=re.match(r'(\d{5,}) (pc|value)',l))]
+for (a,i),(b,j) in sorted(zip(T,T[1:]),key=lambda x:x[0][0]-x[1][0])[:6]:
+    print('  pause ms',b-a,'at',a,':',' | '.join(x for x in map(kind,L[i:j+1]) if x)[:500])
+print('  end:',' | '.join(x for x in map(kind,L[-60:]) if x)[-900:])
 heads={}; n=collections.Counter(); first={}; t0=None; steps=0
 for l in open('log',errors='replace'):
     if (m:=re.match(r'(\d+) pc \d+ steps',l)): t0=t0 or int(m[1]); t=int(m[1]); steps+=1
