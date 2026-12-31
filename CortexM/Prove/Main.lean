@@ -1514,3 +1514,5 @@ elab "cm_run" : tactic => do
 macro "prove_contract" : tactic => `(tactic| (cm_shape; cm_init; cm_pre; cm_run))
 
 end CortexM.Prove
+
+this line is a deliberate error for a test of the hosted script mode
