@@ -31,6 +31,12 @@ f('k_two', 2, 'return grid[(x&7)*8+(y&7)];', R + '((x%8)*(y%8)+x%8)%16', lambda 
 f('k_4096', 1, 'return x<4096?b8k[x]:0;', R + 'if x < 4096 then (5*x+x/16)%256 else 0', lambda x: (5*x+x//16)%256 if x < 4096 else 0)
 f('k_chain', 1, 'return x<10?mul[hop[x]]:0;', R + 'if x < 10 then (7*((3*x+2)%8)+3)%256 else 0', lambda x: (7*((3*x+2)%8)+3)%256 if x < 10 else 0)
 f('k_far', 1, 'return x<16||(x>=1000&&x<1016)?b8k[x]:0;', R + 'if x < 16 ∨ (1000 ≤ x ∧ x < 1016) then (5*x+x/16)%256 else 0', lambda x: (5*x+x//16)%256 if x < 16 or 1000 <= x < 1016 else 0)
+f('q_square', 1, 'return x<60?b8k[x*x]:0;', R + 'if x < 60 then (5*(x*x)+x*x/16)%256 else 0', lambda x: (5*x*x+x*x//16)%256 if x < 60 else 0)
+f('q_small', 1, 'return x<60?mul[(x*x)>>6]:0;', R + 'if x < 60 then (7*(x*x/64)+3)%256 else 0', lambda x: (7*(x*x//64)+3)%256 if x < 60 else 0)
+f('q_turns', 1, 'if(x>=50) return 0; u r=1; for(u i=0,n=turns[(x*x)>>5];i<n;i++){ r=(r*3)^i; __asm__ volatile(""); } return r;',
+  R + 'if x < 50 then (List.range ((x*x/32)%6)).foldl (fun r i => (r*3) ^^^ i) 1 else 0', None)
+f('q_under', 2, 'if(y>20||x>=y) return 3; return b8k[x]>=0?x+y:0;', R + 'if y > 20 ∨ x ≥ y then 3 else x + y', lambda x, y: 3 if y > 20 or x >= y else x+y)
+f('q_drop', 2, 'if(y>20||x>=y) return 3; (void)*(volatile const h*)&arc[x]; return x+y;', R + 'if y > 20 ∨ x ≥ y then 3 else x + y', lambda x, y: 3 if y > 20 or x >= y else x+y)
 ARC = lambda n: R + f'if x < {n} then (x*x/8+5)%4096 else 7'
 arcm = lambda x: (x*x//8+5)%4096 if x < 3000 else 7
 f('a_ok', 1, 'return x<3000?arc[x]:7;', ARC(3000), arcm)
