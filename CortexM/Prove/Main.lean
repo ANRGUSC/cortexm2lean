@@ -318,6 +318,22 @@ def refuteFacts (full : Bool := true) : Y (Option Expr) := do
     if let some h ← truthProve (mkNot t) (hyps.filter (· != x)) (boundOf small) 14 true then return some (mkApp h x)
   if full then omegaProve (mkConst ``False) else return none
 
+/-- Facts in which two literals are compared, as after an input was replaced by one of its values: `0 ≠ 0 ∨ n ≤ 31` becomes `n ≤ 31`. -/
+def settleLiterals (g : MVarId) : X MVarId := g.withContext do
+  let cx ← read
+  let mut g := g
+  for d in (← getLCtx).decls.toList.reduceOption do
+    if d.isImplementationDetail then continue
+    let t ← instantiateMVars d.type
+    unless ← isProp t do continue
+    unless (t.find? fun e => e.isAppOfArity ``Eq 3 && (wordLit? e.appArg!).isSome && (wordLit? e.appFn!.appArg!).isSome).isSome do continue
+    let r := (← simp t cx.sctx cx.procs).1
+    if r.expr == t || r.expr.isConstOf ``True || r.expr.isConstOf ``False then continue
+    let h ← match r.proof? with | some p => mkEqMP p d.toExpr | none => pure (mkExpectedPropHint d.toExpr r.expr)
+    let (_, g') ← (← g.assert d.userName r.expr h).intro1P
+    g := (← observing? (m := MetaM) (g'.clear d.fvarId)).getD g'
+  return g
+
 /-- Split a goal as the failed step asks. Empty array: no split possible. -/
 def splitFor (g : MVarId) (wt : Want) : X (Option (Array MVarId)) := g.withContext do
   match wt with
@@ -361,7 +377,8 @@ def splitFor (g : MVarId) (wt : Want) : X (Option (Array MVarId)) := g.withConte
             | _ => pure ()
             let (s1, s2) ← g.byCases p `h
             if let some a ← absorb s1.mvarId s1.fvarId then
-              if let some a ← dropClosed a then out := out.push a
+              if let some a ← dropClosed a then
+                out := out.push (← if (← IO.getEnv "CMWIRE").isSome then settleLiterals a else pure a)
             g := s2.mvarId
           -- the rest is impossible
           g.withContext do
