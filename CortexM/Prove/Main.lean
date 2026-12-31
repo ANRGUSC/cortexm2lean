@@ -521,6 +521,7 @@ partial def runAll (finish : MVarId → X Unit) (g : MVarId) : X Unit := do
 elab "cm_shape" : tactic => do
   startEnv.set (some (← getEnv))
   pathFailed.set none
+  tableLits.set {}
   let g ← getMainGoal
   let ty ← instantiateMVars (← g.getType)
   let (any, sig) ← match_expr ty with
