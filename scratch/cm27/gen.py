@@ -45,6 +45,30 @@ C2 = {
  'alias_reg_bad': ('alias', (TK[0], TK[1], TK[2], '[0, 9], [[2, 0, 0, 0]]'), 't.length == 4 && k.toNat == 0 && (t.getD 0 0).toNat < n.toNat', ANY),
 }
 C.update(C2)
+Z = lambda sig, w: ('[f], [[l]]', '[f], [[_l]], [m]', sig, w)
+ZU = Z([R, B], '[9], [[0]]'); ZH = Z([R, B], '[210], [[200]]'); ZD = Z([R, B], '[9], [[255]]'); ZW = Z([R, W], '[9], [[0]]')
+NR = ('[], [[l, e]]', '[], [[_l, e]], [m]', [R], '[], [[0, 9]]'); CZ = ('[], [[c], [e]]', '[], [[_c], [_e]], [_c1, _e1]', [R, R], '[], [[0], [5]]')
+l0 = 'l == 0'; f3 = '3 * f.toNat'
+C3 = {
+ 'lit_ok': ('climb', ZU, f'{l0} && 0 < f.toNat', f'o.ret.toNat == {f3} && {end}'),
+ 'lit_any_ok': ('climb', ZU, l0, f'o.ret.toNat == (if f.toNat == 0 then 768 else {f3}) && {end}'),
+ 'lit_zero_bad': ('climb', ZU, l0, f'o.ret.toNat == {f3} && {end}'),
+ 'lit_255_bad': ('climb', ZU, f'{l0} && 0 < f.toNat', f'o.ret.toNat == (if f.toNat == 255 then 764 else {f3}) && {end}'),
+ 'lit_above_ok': ('climb', ZH, 'l == 200', f'o.ret.toNat == (if 200 < f.toNat then 3 * (f.toNat - 200) else 3 * (f.toNat + 56)) && {end}'),
+ 'lit_above_bad': ('climb', ZH, 'l == 200', f'o.ret.toNat == (if 200 < f.toNat then 3 * (f.toNat - 200) else 3 * (f.toNat + 55)) && {end}'),
+ 'lit_down_ok': ('drain', ZD, 'l == 255 && f.toNat < 255', f'o.ret.toNat == 3 * (255 - f.toNat) && {end}'),
+ 'lit_two_bad': ('climb2', ZU, f'{l0} && 0 < f.toNat', ANY),
+ 'lit_top_ok': ('drain_top', ZD, 'l == 255', f'o.ret.toNat == 3 * (255 - f.toNat) && {end}'),
+ 'lit_top_zero_bad': ('drain_top', ZD, 'l == 255', f'o.ret.toNat == (if f.toNat == 255 then 1 else 3 * (255 - f.toNat)) && {end}'),
+ 'lit_wide_ok': ('wide', ZW, f'{l0} && 0 < f.toNat && f.toNat < 256', f'o.ret.toNat == {f3} && {end}'),
+ 'lit_wide_bad': ('wide', ZW, f'{l0} && 0 < f.toNat && f.toNat < 1000', ANY),
+ 'lit_near_ok': ('near', NR, f'{l0} && 0 < e.toNat', 'o.ret.toNat == 3 * e.toNat && m == [e, e]'),
+ 'lit_near_move_bad': ('near_move', NR, f'{l0} && 0 < e.toNat', ANY),
+ 'lit_pace_bad': ('pace', CZ, 'c == 0 && 0 < e.toNat', ANY),
+ 'lit_alias_bad': ('alias', ('[k, n], [t]', '[_k, _n], [_t], [_u]', [R, W, B], '[1, 9], [[0, 0, 0, 0]]'), 't == [0, 0, 0, 0] && k.toNat < 4 && 0 < n.toNat', ANY),
+ 'lit_alias_ok': ('alias', ('[k, n], [t]', '[_k, n], [_t], [u]', [R, W, B], '[1, 9], [[0, 0, 0, 0]]'), 't == [0, 0, 0, 0] && 0 < k.toNat && k.toNat < 4 && 0 < n.toNat', 'u.getD 0 0 == n.setWidth 8'),
+}
+C.update(C3)
 for n, (f, (p, q, sig, w), pre, post) in C.items():
     (D / f'{n}.json').write_text(json.dumps({'params': sig, 'returns': 'u32'}))
     (D / f'{n}.lean').write_text(f'''import CC2Lean
@@ -62,3 +86,4 @@ end {n}
 ''')
 (D / 'names.json').write_text(json.dumps({n: v[0] for n, v in C.items()}, indent=0))
 (D / 'names2.json').write_text(json.dumps({n: v[0] for n, v in C2.items()}, indent=0))
+(D / 'names3.json').write_text(json.dumps({n: v[0] for n, v in C3.items()}, indent=0))

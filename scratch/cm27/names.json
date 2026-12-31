@@ -26,5 +26,22 @@
 "climb_255_bad": "climb",
 "climb_last_bad": "climb",
 "climb_count_ok": "climb",
-"climb2_bad": "climb2"
+"climb2_bad": "climb2",
+"lit_ok": "climb",
+"lit_any_ok": "climb",
+"lit_zero_bad": "climb",
+"lit_255_bad": "climb",
+"lit_above_ok": "climb",
+"lit_above_bad": "climb",
+"lit_down_ok": "drain",
+"lit_two_bad": "climb2",
+"lit_top_ok": "drain_top",
+"lit_top_zero_bad": "drain_top",
+"lit_wide_ok": "wide",
+"lit_wide_bad": "wide",
+"lit_near_ok": "near",
+"lit_near_move_bad": "near_move",
+"lit_pace_bad": "pace",
+"lit_alias_bad": "alias",
+"lit_alias_ok": "alias"
 }

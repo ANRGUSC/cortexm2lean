@@ -12,3 +12,5 @@ uint32_t chase(vb *c, vb *e) { uint32_t s = 0; do { *c = *c + 1; *e = *e + 2; s 
 uint32_t flipback(vb *c, uint8_t n) { uint32_t s = 0; do { *c = *c + 1; s += 3; *c = *c ^ 1; } while (*c != n); return s; }
 uint32_t climb(vb *l, uint8_t f) { uint32_t s = 0; do { *l = *l + 1; s += 3; } while (*l != f); return s; }
 uint32_t climb2(vb *l, uint8_t f) { uint32_t s = 0; do { *l = *l + 2; s += 3; } while (*l != f); return s; }
+uint32_t near(vb *t) { uint32_t s = 0; do { t[0] = t[0] + 1; s += 3; } while (t[0] != t[1]); return s; }
+uint32_t near_move(vb *t) { uint32_t s = 0; do { t[0] = t[0] + 1; t[1] = t[1] + 1; s += 3; } while (t[0] != t[1]); return s; }
