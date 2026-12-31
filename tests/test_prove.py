@@ -140,9 +140,9 @@ end rs
                     if want == 'contradicted':
                         self.assertEqual((row['claim'], set(row['axioms'])), ('fails', core.AXIOMS))
 
-    def example(self, name, change=None, contract=None):
+    def example(self, name, change=None, contract=None, elf=None):
         """The tool on the ARMv7-M code of an example, after a change of its ELF or of its contract."""
-        elf = (EX / f'elf/{name}-armv7m.elf').read_bytes()
+        elf = (elf or EX / f'elf/{name}-armv7m.elf').read_bytes()
         text = (EX / f'contracts/{name}.lean').read_text()
         if change:
             at, old, new = change
@@ -180,6 +180,29 @@ end rs
                 rc, row = self.example(**case)
                 self.assertNotEqual(rc, 0)
                 self.assertIn(row['label'], ('inconclusive', 'contradicted'))
+                self.assertNotIn(row.get('cause'), ('time limit', 'memory limit', core.REFUSED), row)
+
+    def test_sorted_runs(self):
+        """A contract that gives its result by 1500 sorted runs, against a table in two stages. One run with another value, one start that is off by
+        one, another result outside, and one wrong entry of the table have no proof, and not for lack of time or memory. With the first table in
+        writable memory, where the image has a function that writes to it, the result doesn't follow for any contents of that memory.
+        (The proof of the unchanged example is in examples/functions/run.py.)"""
+        from elftools.elf.elffile import ELFFile
+        with open(EX / 'elf/tier_staged-armv7m.elf', 'rb') as f:
+            s = ELFFile(f).get_section_by_name('.rodata')
+            at, data = s['sh_offset'], s.data()
+        i = len(data) - 20000  # one byte of the second table
+        cases = {
+            'one run has another value': dict(contract=('(229006,0)', '(229006,1)')),
+            'one run starts one later': dict(contract=('(162398,12)', '(162399,12)')),
+            'another result outside': dict(contract=('toNat else 3', 'toNat else 4')),
+            'one wrong entry': dict(change=(at + i, data[i:i + 1], bytes([data[i] ^ 1]))),
+            'a table that can change': dict(elf=ROOT / 'tests/fixtures/runs/writable.elf')}
+        for what, case in cases.items():
+            with self.subTest(what):
+                rc, row = self.example('tier_staged', **case)
+                self.assertNotEqual((rc, row['label']), (0, 'unconditional'))
+                self.assertIn(row['label'], ('inconclusive', 'contradicted', 'conditional'))
                 self.assertNotIn(row.get('cause'), ('time limit', 'memory limit', core.REFUSED), row)
 
     def test_failed_compile_leaves_nothing(self):
