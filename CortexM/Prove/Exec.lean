@@ -109,6 +109,12 @@ structure ES where
   firsts : Std.HashMap FVarId Bool := {}
   /-- in a thread of its own, which starts no other one -/
   inThread : Bool := false
+  /-- the step met a load from a table whose index has no bound by the general search -/
+  tabOpen : Bool := false
+  /-- the rule for long tables may prove such a load: only in the second attempt at a step, when no case split is left (`stepPaths`) -/
+  tabLong : Bool := false
+  /-- it has proved a load on this path -/
+  longTab : Bool := false
   /-- called routines whose paths could not be joined at the return -/
   noJoin : List Nat := []
   /-- called routines, and whether their paths could be joined as far as the code shows -/

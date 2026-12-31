@@ -428,7 +428,7 @@ def isolated (g : MVarId) (act : MVarId → X Unit) : X Unit := do
   if h.hasMVar || h.hasSorry then throwError "open goals"
   -- equal parts are one object from here on: comparing them again and again took most of the time for long memories
   let (ty, h) := ShareCommon.shareCommon' (ty, h)
-  let h ← g.withContext <| mkAuxTheorem ty h (zetaDelta := true)
+  let h ← g.withContext <| auxThm "path" ty h
   let env ← getEnv
   let tasks := (← getThe Core.State).snapshotTasks
   saved.restore
@@ -436,7 +436,7 @@ def isolated (g : MVarId) (act : MVarId → X Unit) : X Unit := do
   -- the kernel checks the theorem in one of these tasks, which also holds its error if there is one
   modifyThe Core.State fun s => { s with snapshotTasks := tasks }
   -- what this path has learnt about loops is not for the next one, or the result would depend on which paths run in the other thread
-  modify fun s => { s with nat := nat, unroll := st.unroll, opens := st.opens, due := st.due, passed := st.passed, hopeless := st.hopeless, retry := st.retry, retries := st.retries, atHead := st.atHead }
+  modify fun s => { s with nat := nat, unroll := st.unroll, opens := st.opens, due := st.due, passed := st.passed, hopeless := st.hopeless, retry := st.retry, retries := st.retries, atHead := st.atHead, longTab := st.longTab }
   g.assign h
 
 /-- Add the constant `n` of other environments, and all that it needs. The kernel checks each of them here. -/
@@ -539,12 +539,12 @@ inductive Stepped where
   | next (gs : Array MVarId)
 
 /-- One instruction: the rule, the new facts, and a case split where the rule asks for one. -/
-def stepPaths (g : MVarId) (w : WPv) : X Stepped := do
+partial def stepPaths (g : MVarId) (w : WPv) : X Stepped := do
   -- the lemma about the instruction must outlive a failed step
   if let some a := wordLit? w.pc then discard <| site a
   let saved ← Meta.saveState
   let nst := (← get).steps; cmLog fun _ => return s!"{← IO.monoMsNow} pc {(wordLit? w.pc).getD 0} steps {nst}"
-  modify fun s => { s with want := none, fresh := #[], loops := true }
+  modify fun s => { s with want := none, fresh := #[], loops := true, tabOpen := false }
   let res : Except MessageData (Option (Array MVarId)) ← (try return .ok (← stepWP g w) catch ex => return .error ex.toMessageData)
   modify fun s => { s with loops := false }
   match res with
@@ -573,8 +573,12 @@ def stepPaths (g : MVarId) (w : WPv) : X Stepped := do
       | some h => g.withContext do g.assign (← mkFalseElim (← g.getType) h)
                   return .closed
       | none =>
-        let some new ← splitFor g (.vars (← g.withContext exponents)) | throwError "at {w.pc}: {msg}\n{← ppGoal g}"
-        return .next new
+        if let some new ← splitFor g (.vars (← g.withContext exponents)) then return .next new
+        -- a load from a table at an index that has no bound yet, and no small input to split: once more with the rule for long tables
+        if st.tabOpen && !st.tabLong then
+          modify fun s => { s with tabLong := true }
+          try return ← stepPaths g w finally modify fun s => { s with tabLong := false }
+        throwError "at {w.pc}: {msg}\n{← ppGoal g}"
 
 /-- Whether the code at `a` is a small routine without loops, calls and memory accesses other than its own `push` and `pop`: at most 64
 instructions, every way through them ends in a return. The result of such a routine is a function of its arguments. -/
@@ -1037,8 +1041,31 @@ theorem outs_cons {m : Mm} {n : Nat} {l : List Byte} {ms : List Mm} {b : List By
     List.zipWith (fun (m : Mm) (bs : List Byte) => mout bs.length m) (m :: ms) (b :: bs) = l :: ls := by
   subst hn h h'; rfl
 
-/-- Goal at the return address: result, contract, unchanged regions. -/
-elab "cm_post" : tactic => do
+/-- A goal about one word, closed without unfolding what the contract computes into one term: that term holds a comparison for every
+literal of the contract, and with several hundred of them the kernel could not check a proof about it within the memory limit.
+Either the word has few open bits and the goal reads a table of the image at an index of more bits than one table of truth values
+can hold (`blockVals`), or bounds decide every comparison (`boundsDecide`). -/
+def asItStands (g : MVarId) : MetaM Bool := g.withContext do
+  let ty ← instantiateMVars (← g.getType)
+  let fvs := (collectFVars {} ty).fvarIds
+  let #[v] := fvs | return false
+  let some w := tyWidth? (← whnfR (← v.getType)) | return false
+  let hyps := (← getLCtx).foldl (init := #[]) fun (a : Array Expr) d => if d.isImplementationDetail then a else a.push d.toExpr
+  let hyps ← hyps.filterM fun h => do
+    let t ← instantiateMVars (← inferType h)
+    return (← isProp t) && !t.isAppOf ``Env.Ok && !(t.isForall && !t.isArrow)
+  if (ty.find? fun s => s.isConstOf ``Image.rom).isSome then
+    let small ← wordBounds #[mkFVar v]
+    if min w (((small[mkFVar v]?).map (·.1)).getD w) > 22 then return false
+    let some h ← truthProve ty hyps (fun e => return small[e.appArg!]?) (maxBits := 22) (blk := true) | return false
+    g.assign (← auxThm "goal by truth table" ty h)
+    return true
+  match ← boundsDecide ty hyps with
+  | some (true, h) => g.assign h; return true
+  | _ => return false
+
+/-- Goal at the return address: result, contract, unchanged regions. With `table` at least one of its goals has to close by `asItStands`. -/
+def postGoal (table : Bool) : TacticM Unit := do
   let g ← getMainGoal
   let some w := wp? (noMData (← instantiateMVars (← g.getType))) | throwError "not a WP goal"
   let qa := w.Q.getAppArgs
@@ -1110,7 +1137,16 @@ elab "cm_post" : tactic => do
       evalTactic (← `(tactic| (first | exact True.intro | (simp only [roOk, List.drop_succ_cons, List.drop_zero, List.length_nil, List.length_cons, forall_const, reduceCtorEq, false_implies, Mm.get, implies_true, and_true, Nat.zero_add, Bool.true_eq_false]))))
     left := left ++ (← getUnsolvedGoals)
   setGoals left
+  if table then
+    let open_ ← left.filterM fun g => return !(← asItStands g)
+    if open_.length == left.length then throwError "no goal about a long table"
+    if open_.isEmpty then return
+    setGoals open_
   evalTactic (← `(tactic| any_goals simp [-BitVec.toInt_setWidth, -BitVec.toInt_srem, -BitVec.toInt_add, -BitVec.toInt_sub, -BitVec.toInt_ushiftRight, hi_append, lo_append, -BitVec.setWidth_and, -BitVec.setWidth_or, -BitVec.setWidth_xor, -BitVec.toNat_setWidth, -BitVec.toNat_append, -BitVec.toNat_and, -BitVec.toNat_or, -BitVec.toNat_xor, -BitVec.toNat_not, -BitVec.toNat_shiftLeft, -BitVec.toNat_ushiftRight, -BitVec.toNat_add, -BitVec.toNat_sub, -BitVec.toNat_neg, -BitVec.toNat_mul, -BitVec.extractLsb'_toNat, linAdd, linSub, litFirst, msbLit, extApp, setApp, shrApp, -List.getD_eq_getElem?_getD, -List.headD_eq_head?_getD, List.getD_cons_zero, List.getD_cons_succ, $[$ids:ident],*, cm_val, cm_post, slice, le]))
+
+elab "cm_post" : tactic => postGoal false
+/-- `cm_post` for a path that reads a long table of the image, or for one that `cm_post` and `cm_solve` leave open. -/
+elab "cm_post_table" : tactic => postGoal true
 
 /-- Four bytes that are the digits of a sum, as one word. -/
 theorem le4_more (b0 b1 b2 b3 : Byte) (r : Nat) : b0.toNat + 256 * (b1.toNat + 256 * (b2.toNat + 256 * (b3.toNat + 256 * r))) =
@@ -1963,8 +1999,20 @@ elab "cm_run" : tactic => do
        if xs.isEmpty then return #[g]
        return (← splitFor g (.vars xs)).getD #[g] : X (Array MVarId))
      for g in gs do
-      let (gs, _) ← Elab.runTactic g (← `(tactic| cm_strict (cm_post <;> cm_solve)))
-      unless gs.isEmpty do throwError "open goals"
+      let run (table : Bool) : X Unit := do
+        let (gs, _) ← Elab.runTactic g (← if table then `(tactic| cm_strict (cm_post_table <;> cm_solve)) else `(tactic| cm_strict (cm_post <;> cm_solve)))
+        unless gs.isEmpty do throwError "open goals"
+      -- the rules for long tables come first only on a path that was already open without them, at its load; elsewhere they come last
+      let first := (← get).longTab
+      let saved ← Meta.saveState
+      try run first catch ex =>
+        cmLog fun _ => return s!"path end, table route {first}: {((← ex.toMessageData.toString).replace "\n" " ").take 400}"
+        -- another run has the proof, or this one was stopped: no second attempt
+        if (← (← read).failed.get).isSome then throw ex
+        saved.restore
+        try run (!first) catch ex' =>
+          cmLog fun _ => return s!"path end, table route {!first}: {((← ex'.toMessageData.toString).replace "\n" " ").take 400}"
+          throw ex
     let found : IO.Ref (Option Proved) ← IO.mkRef none
     -- first without loop summaries, then once more with them
     let runs (join : Bool) (stat : IO.Ref LoopStat) (other : Option (IO.Ref (Option Exception) → IO.Ref (Option (Task Unit)) → MetaM Unit)) : MetaM ES := do

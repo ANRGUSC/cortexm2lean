@@ -140,6 +140,48 @@ end rs
                     if want == 'contradicted':
                         self.assertEqual((row['claim'], set(row['axioms'])), ('fails', core.AXIOMS))
 
+    def example(self, name, change=None, contract=None):
+        """The tool on the ARMv7-M code of an example, after a change of its ELF or of its contract."""
+        elf = (EX / f'elf/{name}-armv7m.elf').read_bytes()
+        text = (EX / f'contracts/{name}.lean').read_text()
+        if change:
+            at, old, new = change
+            self.assertEqual(elf[at:at + len(old)], old)
+            elf = elf[:at] + new + elf[at + len(old):]
+        if contract:
+            self.assertEqual(text.count(contract[0]), 1)
+            text = text.replace(*contract)
+        with tempfile.TemporaryDirectory() as t:
+            t = pathlib.Path(t)
+            (t / 'e.elf').write_bytes(elf)
+            (t / 'c.lean').write_text(text)
+            r = subprocess.run([sys.executable, '-m', 'tools.prove', '--elf', t / 'e.elf', '--profile', 'armv7m', '--signature', EX / f'contracts/{name}.json',
+                                '--contract', t / 'c.lean', '--name', f'{name}.contract', '--out', t / 'out'], cwd=ROOT, capture_output=True, text=True)
+            last = r.stdout.strip().split('\n')[-1]
+            return r.returncode, json.loads(last[:last.rindex('}') + 1])
+
+    def test_long_tables(self):
+        """Tables at an index of 13 bits. A contract that is wrong for one row of seats, one wrong entry of a table, and code that reads one
+        entry past the end of its table have no proof, and not for lack of time or memory. (The proofs of the unchanged examples, also of
+        `latch_of` and `frost_level`, which need no rule for long tables, are in examples/functions/run.py.)"""
+        from elftools.elf.elffile import ELFFile
+
+        def place(name, table):  # where the file holds a function or the data
+            with open(EX / f'elf/{name}-armv7m.elf', 'rb') as f:
+                return ELFFile(f).get_section_by_name(table)['sh_offset']
+        zones = place('seat_price', '.rodata') + 24  # after the 12 prices
+        guard = place('gauge_volume', '.text')
+        cases = {
+            'the contract is wrong for the last row': dict(name='seat_price', contract=('seat < 92 * 64', 'seat < 91 * 64')),
+            'one seat has the zone of its neighbour': dict(name='seat_price', change=(zones + 5000, b'\x09', b'\x08')),
+            'one height too many': dict(name='gauge_volume', change=(guard, bytes.fromhex('41f28731'), bytes.fromhex('41f28831')))}
+        for what, case in cases.items():
+            with self.subTest(what):
+                rc, row = self.example(**case)
+                self.assertNotEqual(rc, 0)
+                self.assertIn(row['label'], ('inconclusive', 'contradicted'))
+                self.assertNotIn(row.get('cause'), ('time limit', 'memory limit', core.REFUSED), row)
+
     def test_failed_compile_leaves_nothing(self):
         with tempfile.TemporaryDirectory() as t:
             self.assertIsNone(core.compile_module(pathlib.Path(t), 'M', 'def x := 1\n', 60)[3])
