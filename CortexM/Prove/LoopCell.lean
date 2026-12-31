@@ -202,7 +202,7 @@ def startCell (g : MVarId) (w : WPv) (h : Nat) : X (Option MVarId) := g.withCont
   let some it ← getBitVecValue? w.it | return none
   unless w.r.isAppOfArity ``CortexM.Prove.regs 16 && it.2.toNat == 0 do return none
   let some (last, len) ← lastBranch? h | return none
-  loopStat.modify fun s => { s with trials := s.trials + 1 }
+  (← read).stat.modify fun s => { s with trials := s.trials + 1 }
   let some p ← planCell w h last len | return none
   let q := p.regs (listElems w.C).size
   let act : Y MVarId := do
@@ -239,7 +239,7 @@ def startCell (g : MVarId) (w : WPv) (h : Nat) : X (Option MVarId) := g.withCont
   let (m, _) ← act.run #[]
   let names := [`i, `againCell, `fl] ++ q.names.toList ++ p.invs.toList.map fun _ => `hinv
   let (_, g) ← m.introN names.length names
-  loopStat.modify fun s => { s with used := h :: s.used }
+  (← read).stat.modify fun s => { s with used := h :: s.used }
   return some g
 
 /-- `c` has one store more to each place than the state `c'` of the next iteration: `∀ j, c.get j = c'.get j`. -/
@@ -280,12 +280,6 @@ def closeCell (g : MVarId) (w : WPv) (ih : LocalDecl) : X Unit := g.withContext 
 
 /-! ### The two shapes in order -/
 
-/-- Trial runs of this shape for a branch, in the run without summaries. -/
-initialize askedCell : IO.Ref (Std.HashMap Nat Nat) ← IO.mkRef {}
-
-/-- The run with summaries was started for a counter in memory. -/
-initialize cellRun : IO.Ref Bool ← IO.mkRef false
-
 /-- Whether a bound of a plan is at most `unrollLimit`. -/
 def fewRounds (invs : Array Expr) : X Bool := do
   for v in invs do
@@ -296,7 +290,7 @@ def fewRounds (invs : Array Expr) : X Bool := do
 /-- In a run that was started for a counter in memory, the other loops go as in the run before: one with few iterations is unrolled. Its
 summary would only bring an unknown count into the goals. -/
 def unrolled (g : MVarId) (w : WPv) (h : Nat) : X Bool := g.withContext do
-  unless ← cellRun.get do return false
+  unless ← (← read).cellRun.get do return false
   let some it ← getBitVecValue? w.it | return false
   unless w.r.isAppOfArity ``CortexM.Prove.regs 16 && it.2.toNat == 0 do return false
   let some (last, len) ← lastBranch? h | return false
@@ -325,13 +319,13 @@ def summaryDueAny (g : MVarId) (w : WPv) (h : Nat) : X Bool := g.withContext do
   let some b := b? | return false
   let some (last, len) ← lastBranch? h | return false
   unless h ≤ b && b ≤ last && w.r.isAppOfArity ``CortexM.Prove.regs 16 do return false
-  let n := (← askedCell.get).getD b 0
+  let n := (← (← read).askedCell.get).getD b 0
   if n ≥ 2 then return false
-  askedCell.modify (·.insert b (n + 1))
-  loopStat.modify fun s => { s with trials := s.trials + 1 }
+  (← read).askedCell.modify (·.insert b (n + 1))
+  (← read).stat.modify fun s => { s with trials := s.trials + 1 }
   let some p ← planCell w h last len | return false
   if ← fewRounds p.invs then return false
-  cellRun.set true
+  (← read).cellRun.set true
   return true
 
 end CortexM.Prove
