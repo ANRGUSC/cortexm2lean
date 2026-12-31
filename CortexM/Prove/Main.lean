@@ -494,12 +494,13 @@ def forked (g : MVarId) (act : MVarId → X Unit) : X (X Unit) := do
     g.assign h
 
 /-- Whether the run can come from `from_` to `to_`, read off the code alone: branches both ways, and calls as if they returned. A jump to an
-address that the code doesn't state ends the way. At most 500 instructions. -/
-def reaches (from_ to_ : Nat) : X Bool := do
+address that the code doesn't state ends the way, and so does an address in `ends`. At most 500 instructions. -/
+def reaches (from_ to_ : Nat) (ends : List Nat) : X Bool := do
   let mut todo := [from_]; let mut seen : Std.HashSet Nat := {}
   for _ in [0:500] do
     let a :: rest := todo | return false
     todo := rest
+    if ends.contains a then continue
     if a == to_ then return true
     if seen.contains a then continue
     seen := seen.insert a
@@ -513,13 +514,18 @@ def reaches (from_ to_ : Nat) : X Bool := do
   return false
 
 /-- The paths of a split at `a`, with the one last that this thread keeps: a path that can come back to `a` is the start of the paths that
-are still to come, and the next split can use the other thread again. If it ran in there, this thread would do one short path and wait. -/
+are still to come, and the next split can use the other thread again. If it ran in there, this thread would do one short path and wait.
+In a loop with a summary it is the other way round: a path that comes to the head of the loop ends there. -/
 def longLast (a : Nat) (gs : Array MVarId) : X (Array MVarId) := do
   let back ← gs.mapM fun g => do
     let some w := wp? (← instantiateMVars (← g.getType)).consumeMData | return false
     let some pc := wordLit? w.pc | return false
     if pc == a then return false
-    reaches pc a
+    let mut heads := []
+    for d in (← g.getDecl).lctx do
+      if !d.isImplementationDetail && d.type.isAppOfArity ``Again 3 then
+        if let some h := natLit? d.type.getAppArgs[0]! then heads := h :: heads
+    reaches pc a heads
   let k := back.zipIdx.foldl (fun k (b, i) => if b then some i else k) none
   let some k := k | return gs
   return (gs.zipIdx.filter (·.2 != k)).map (·.1) ++ #[gs[k]!]
