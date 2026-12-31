@@ -840,15 +840,12 @@ def omegaWords (p : Expr) : Y (Option Expr) := do
     let abc := w.getAppArgs[4]!; let ab := abc.getAppArgs[4]!
     let bs := #[ab.getAppArgs[4]!, ab.getAppArgs[5]!, abc.getAppArgs[5]!, w.getAppArgs[5]!]
     ((e.replace fun t => if t == w then some (mkNatLit 0) else none).find? fun t => bs.contains t).isSome
-  let rec go (e : Expr) (fuel : Nat) (strict : Bool) (keep : Array Expr) (k : Expr → Y (Option Expr)) : Y (Option Expr) := do
-    let w? := e.find? fun t => four t && !keep.contains t
-    match fuel, w? with
+  let rec go (e : Expr) (fuel : Nat) (k : Expr → Y (Option Expr)) : Y (Option Expr) := do
+    match fuel, e.find? four with
     | fuel + 1, some w =>
-      -- a word of its own would know nothing about its bytes
-      if strict && lone e w then return ← go e fuel strict (keep.push w) k
       let ty ← inferType w
       withLocalDeclD `W ty fun x => do
-        let some h ← go (e.replace fun t => if t == w then some x else none) fuel strict keep k | return none
+        let some h ← go (e.replace fun t => if t == w then some x else none) fuel k | return none
         return some (mkApp (← mkLambdaFVars #[x] h) w)
     | _, _ => k e
   let anyLone : Bool := Id.run do
@@ -858,11 +855,13 @@ def omegaWords (p : Expr) : Y (Option Expr) := do
       if lone q w then return true
       seen := seen.push w
     return false
-  -- words whose bytes occur alone stay as they are; if that fails, every group of four as before
-  let tS ← IO.monoMsNow
-  let h? ← if anyLone then go q 20 true #[] omegaProve else pure none
-  if anyLone then cmDiag (if h?.isSome then "bytes kept proved and" else "bytes kept failed and") tS 0
-  let h? ← if h?.isSome then pure h? else go q 20 false #[] omegaProve
+  -- a word of its own would know nothing about a byte that also occurs alone: then first the claim as it stands, in bytes
+  if anyLone then
+    let tS ← IO.monoMsNow
+    let h? ← omegaProve p
+    cmDiag (if h?.isSome then "claim in bytes proved and" else "claim in bytes failed and") tS 0
+    if h?.isSome then return h?
+  let h? ← go q 20 omegaProve
   let some h := h? | return none
   return some (mkApp4 (mkConst ``Eq.mpr [0]) p q pr (mkExpectedPropHint h q))
 
