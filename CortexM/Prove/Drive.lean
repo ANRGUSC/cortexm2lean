@@ -537,7 +537,7 @@ def omegaProve (p : Expr) : Y (Option Expr) := do
       if vs.size ≤ 2 && vs.any known.contains then for v in vs do vars := vars.insert v
     let near := left.filter fun (_, vs) => !vs.isEmpty && vs.all vars.contains
     if !near.isEmpty && near.length < left.length then
-      if let some h ← core (near.map (·.1)) p 4000 then return some h
+      if let some h ← core (near.map (·.1)) p then return some h
   let mut fs : List Expr := []
   if known.isEmpty then fs := left.map (·.1) else
     let mut more := true
