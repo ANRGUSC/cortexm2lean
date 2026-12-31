@@ -44,6 +44,22 @@ uint32_t dim_lamp(volatile uint8_t *lamp, uint8_t night) {
   do { ms += 20; lamp[2] = lamp[2] - 1; } while (lamp[2] != night);
   return ms;
 }
+/* Seats an usher: the first of ten seats that is free (0) gets the guest's ticket. Returns the seat, or 10 if the row is full. The loop is left in a
+   round that depends on the row, and what is done after it is another path for each round. */
+uint32_t usher(uint8_t *row, uint8_t ticket) {
+  uint32_t s = 0;
+  while (s < 10 && row[s] != 0) s++;
+  if (s < 10) row[s] = ticket;
+  return s;
+}
+/* A walker tosses a coin four times: heads is a step east, tails a step north and the number of the toss goes into the diary. Both ways of the
+   branch come back to it. */
+void walk(volatile uint8_t *place, uint8_t tosses) {
+  for (int i = 0; i < 4; i++) {
+    if (tosses >> i & 1) place[0] = place[0] + 1;
+    else { place[1] = place[1] + 1; place[2] = i; }
+  }
+}
 /* Seconds, given as four little-endian bytes, in microseconds as eight. No wide multiply is used: the factor 1000000 is
    15 * 65536 + 16960, and the product is put together from 16-bit halves with their carry, as a core without a wide multiply does. */
 void to_micros(uint8_t *out, const uint8_t *in) {
