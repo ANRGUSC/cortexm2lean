@@ -3,7 +3,7 @@ import CortexM.Prove.Cells
 /-!
 Loops that keep their counter in memory, a second shape for the rule of `LoopTac.lean`, tried only where that one finds no plan.
 
-Every iteration stores to the same literal places, a byte or a word each, and what it stores is linear in the index. The state at the head is
+Every iteration stores once to the same literal place of a segment, a byte or a word, and what it stores is linear in the index. The state at the head is
 the contents before the loop with one such store on top (`Cells.lean`). The plan is guessed from three trial runs of one iteration:
 1. from the state before the loop, and 2. from the state after that: what each place and each register gains per iteration;
 3. from the state after `i` iterations: the conditions to stay in the loop. `t ≠ y`, where the low bits of `t` are linear in `i`, suggests a
@@ -111,11 +111,12 @@ def planCell (w : WPv) (h last len : Nat) : X (Option CellPlan) := do
       guard (d == d'); return d
     let mut cells := #[]
     for (c0, c1, c2) in (listElems w.C).zip ((listElems w1.C).zip (listElems w2.C)) do
-      cells := cells.push (← cellStores c0 c1, ← cellStores c1 c2)
+      cells := cells.push (cellStores c0 c1, cellStores c1 c2)
     let mut out := #[]
     for (x, seg) in cells.zipIdx do
       let (some a, some b) := x | throwError "stores"
       unless a.size == b.size do throwError "stores differ"
+      if a.size > 1 then throwError "several stores to a segment"
       for (o, s, v1) in a do
         let some (_, _, v2) := b.find? fun (o', s', _) => o' == o && s' == s | throwError "stores differ"
         let some d := linConst? (wSub (uncut v2) (uncut v1)) | throwError "a stored value that is not linear"
@@ -155,7 +156,7 @@ def planCell (w : WPv) (h last len : Nat) : X (Option CellPlan) := do
             | some d => unless linConst? (wSub x w1.r.getAppArgs[k]!) == some d do throwError "registers"
             | none => unless outer x #[i] do throwError "a register depends on its value before"
           for (c, c') in (listElems w1.C).zip (listElems w'.C) do
-            unless (← cellStores c c').isSome do throwError "stores"
+            unless (cellStores c c').isSome do throwError "stores"
     return p
   let r ← tryCatchRuntimeEx (do let r ← act; return Except.ok r) fun ex => return .error (← ex.toMessageData.toString)
   saved.restore; set st
