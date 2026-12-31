@@ -667,6 +667,10 @@ def joinCall (cont : MVarId → X Unit) (g : MVarId) (w : WPv) (a len : Nat) (d 
     toReturn ret sp (← IO.mkRef 4000) kept g1
     let ks ← kept.get
     if ks.size < 2 then throwError "call: one path"
+    -- the same normal form on every path: a state is only rewritten when a new fact touches it, so equal states can be written differently
+    let ks ← ks.mapM fun k => do
+      let some k ← absorb.renorm k none | throwError "call: normal form"
+      pure k
     let ws ← ks.mapM fun k => do
       let some w := wp? (← instantiateMVars (← k.getType)).consumeMData | throwError "call: no state"
       pure w
