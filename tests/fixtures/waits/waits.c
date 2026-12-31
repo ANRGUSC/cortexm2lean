@@ -16,10 +16,8 @@ uint32_t two_stores(volatile uint8_t *t, volatile uint8_t *done, uint8_t n) {
   do { *t = *t + 1; if (*t == n) *done = 1; *t = *t + 1; } while (*done == 0);
   return 5;
 }
-/* the end moves towards the counter: they pass each other for an even n */
-uint32_t moving_end(volatile uint8_t *t, volatile uint8_t *done, uint8_t n) {
-  volatile uint8_t *end = t + 1;
-  *end = n;
+/* the end, in a region of its own, moves towards the counter: they pass each other when it starts at an even number */
+uint32_t moving_end(volatile uint8_t *t, volatile uint8_t *done, volatile uint8_t *end) {
   do { *t = *t + 1; if (*t == *end) *done = 1; *end = *end - 1; } while (*done == 0);
   return 5;
 }

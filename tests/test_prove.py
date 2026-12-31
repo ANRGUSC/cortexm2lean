@@ -34,6 +34,20 @@ class Prove(unittest.TestCase):
                            env={**os.environ, 'LEAN_PATH': str(ROOT / '.lake/build/lib/lean')})
         self.assertEqual((r.returncode, 'sorryAx' in r.stdout), (0, False), r.stdout + r.stderr)
 
+    def test_counters_that_miss_their_end(self):
+        """A loop that waits for a counter in memory has a summary only if the counter meets its end."""
+        sys.path.insert(0, str(ROOT / 'tests/fixtures/waits'))
+        import waits
+        for name, (_, _, true) in waits.CASES.items():
+            with self.subTest(name), tempfile.TemporaryDirectory() as t:
+                waits.write(pathlib.Path(t), name)
+                r = subprocess.run([sys.executable, '-m', 'tools.prove', '--elf', ROOT / f'tests/fixtures/waits/{name}-armv7m.elf', '--profile', 'armv7m',
+                                    '--signature', f'{t}/{name}.json', '--contract', f'{t}/{name}.lean', '--name', f'{name}.contract', '--out', f'{t}/out',
+                                    '--seconds', '60'], cwd=ROOT, capture_output=True, text=True)
+                last = r.stdout.strip().split('\n')[-1]
+                row = json.loads(last[:last.rindex('}') + 1])
+                self.assertEqual((r.returncode == 0, row['label']), (true, 'unconditional' if true else 'inconclusive'), r.stdout + r.stderr)
+
     def test_theorem_about_nothing(self):
         text = (EX / 'contracts/clamp_u32.lean').read_text().replace('lo.toNat ≤ hi.toNat', 'lo.toNat ≤ hi.toNat && hi.toNat < lo.toNat')
         text = '\n'.join(x for x in text.split('\n') if not x.startswith('theorem witness'))

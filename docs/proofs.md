@@ -37,10 +37,8 @@ python3 examples/functions/run.py                    # all example functions, al
    linear normal form, shows each access to be inside a segment with `omega`, and splits the path at a condition that the
    facts don't decide. Loops are unrolled, unless step 10 is needed and applies. What the
    conditions of a loop say about its counter is kept as one lower and one upper bound. After a split, each path is a theorem of its own,
-   and the paths of a split run on both cores: at most one path at a time runs in a second thread. That thread leaves out the kernel, and the
-   main thread has the kernel check every theorem it hands back. This happens as soon as the thread is done, and its environment is then
-   dropped: kept until the end, the environments of all paths reached the memory limit. When a path in a thread fails, the
-   others stop and its error is the one reported; after a failure in the main thread, the thread is stopped if a second run follows (step 10), and not told otherwise. When a split replaces a word by one of its values, a fact that is false for this value ends the path.
+   and the paths of a split are proved one after the other. When a split replaces a word by one of its values, a fact that is false for
+   this value ends the path.
 4. `Main.lean`: at the return address, the remaining goals are about values and lists. They are closed by unfolding
    the contract, linear arithmetic, bit by bit comparison, truth tables, or enumeration.
 5. `Truth.lean`, `TruthTac.lean`: goals and conditions on at most 24 input bits are checked for all inputs at once. A
@@ -81,6 +79,13 @@ python3 examples/functions/run.py                    # all example functions, al
     exit was open, the loop has a summary, and no bound of 64 iterations follows from the facts. The second run also summarises loops with a
     literal count of 32 or more. The search is limited: 4 trial runs for a branch in the first run, at most 6 attempts to classify the registers, a loop is asked again at most 4 times on a path if a trial waits for a case split, and for one trial
     four times as many steps as the loop has instructions. The last message of a proof says how many summaries it used.
+11. `Cells.lean`, `LoopCell.lean`: a second shape for step 10, tried where that one finds no plan: loops that keep their counter in memory and
+    wait until it meets a value. Each iteration stores once to the same literal place of a segment, a byte or a word, and the stored value is
+    linear in the index. The state at the head is the contents before the loop with one such store on top. The bound comes from the condition to
+    stay in the loop, "the counter is not `y`", also where only the low bits are compared. The same induction proves that the counter meets `y`,
+    so the loop ends. It has no summary if the bound is not kept (a step of 2, for example), if there is a second store to the segment, or if the
+    end changes; `tests/fixtures/waits` has such loops. When this shape starts the second run, the other loops with at most 64 iterations are
+    unrolled as before. A loop that tests its flag at the top, so that the last iteration comes back to the head, has no summary yet.
 
 Nothing in the rules or tactics names a function. If a step has no rule or a goal stays open, there is no theorem, and
 the tool reports the cause.

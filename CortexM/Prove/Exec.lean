@@ -24,8 +24,6 @@ structure Cx where
   sctx : Simp.Context
   procs : Simp.SimprocsArray
   maxSteps : Nat := 200000
-  /-- the first error of a path, so that the others stop -/
-  failed : IO.Ref (Option Exception)
 
 structure Site where
   i : Instr
@@ -73,8 +71,6 @@ structure ES where
   retries : Std.HashMap Nat Nat := {}
   /-- facts that speak about a list's first occurrence of a byte -/
   firsts : Std.HashMap FVarId Bool := {}
-  /-- in a thread of its own, which starts no other one -/
-  inThread : Bool := false
   nat : Std.HashMap FVarId (Expr × Array FVarId) := {}
 
 abbrev X := ReaderT Cx (StateRefT ES MetaM)
