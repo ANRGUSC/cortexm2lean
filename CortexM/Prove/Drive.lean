@@ -1765,7 +1765,7 @@ def tableBounds (A : Expr) (strided : Bool := false) : Y (Array (Expr × Expr)) 
       let fact ← mkAppM ``LE.le #[tN, mkNatLit B]
       let proof := mkAppN (mkConst ``packed_le_step) #[imgE, kE, mkRawNatLit len, TE, hP, szE, i, mkRawNatLit n, mkRawNatLit g, mkRawNatLit r, mkRawNatLit cnt,
         mkNatLit B, mkExpectedPropHint hp (← mkAppM ``LT.lt #[iN, mkRawNatLit n]), hr, boolRfl, boolRfl, hAll]
-      out := out.push (fact, mkExpectedPropHint proof fact)
+      out := out.push (fact, ← auxThm "bound of an entry, strided" fact proof)
       continue
     let hs ← if sz.bytes == 1 then mkAppM ``Nat.mod_one #[iN] else do
       let hsE ← mkEq (← mkAppM ``HMod.hMod #[iN, mkNatLit sz.bytes]) (mkNatLit 0)
@@ -1786,7 +1786,7 @@ def tableBounds (A : Expr) (strided : Bool := false) : Y (Array (Expr × Expr)) 
     let fact ← mkAppM ``LE.le #[tN, mkNatLit B]
     let hp' ← mkExpectedTypeHint hp (← mkAppM ``LT.lt #[iN, ← mkAppM ``HMul.hMul #[mkRawNatLit cnt, bytesE]])
     let proof := mkAppN (mkConst ``packed_le) #[imgE, kE, mkRawNatLit n, TE, hP, szE, i, mkRawNatLit cnt, mkNatLit B, boolRfl, hp', hs, hAll]
-    out := out.push (fact, ← mkExpectedTypeHint proof fact)
+    out := out.push (fact, ← auxThm "bound of an entry" fact proof)
   return out
 
 /-- Proof of `EX` for the instruction. -/
@@ -2007,6 +2007,9 @@ where
           match ← numberFact iN (← mkEq (← mkAppM ``HMod.hMod #[iN, mkNatLit sz.bytes]) (mkNatLit 0)) with
           | some h => pure h
           | none => pure hs
+        -- theorems of their own: the check of the whole path must not have to look into a proof by linear arithmetic
+        let hi ← auxThm "index" ltE hi
+        let hs ← auxThm "alignment" (← mkEq (← mkAppM ``HMod.hMod #[iN, bytesE]) (mkNatLit 0)) hs
         modifyThe ES fun s => { s with longTab := true }
         return some (← load n hi hs (← whole n))
       return none
