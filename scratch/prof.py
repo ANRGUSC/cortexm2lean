@@ -6,14 +6,17 @@ def sub(f, a, b, n=1):
     t = (P / f).read_text()
     if t.count(a) < 1: print('no place for a clock:', f, a[:50]); return
     (P / f).write_text(t.replace(a, b, n))
-sub('Values.lean', '/-- Debug output, to the file', '''initialize profEv : IO.Ref (Array (UInt64 × String × Nat × Bool)) ← IO.mkRef #[]
+sub('Values.lean', '/-- Debug output, to the file', '''initialize profH : IO.Ref (Option IO.FS.Handle) ← do
+  match ← IO.getEnv "CMPROF" with
+  | none => IO.mkRef none
+  | some f => IO.mkRef (some (← IO.FS.Handle.mk f .append))
+def profEv (n : String) (b : String) : BaseIO Unit := do
+  if let some h ← profH.get then
+    let tid ← IO.getTID; let t ← IO.monoNanosNow
+    discard <| (h.putStrLn s!"{tid}|{n}|{t}|{b}").toBaseIO
 def timed {m : Type → Type} {α : Type} [Monad m] [MonadFinally m] [MonadLiftT BaseIO m] (n : String) (act : m α) : m α := do
-  let tid ← (IO.getTID : BaseIO _)
-  let t ← (IO.monoNanosNow : BaseIO _)
-  (profEv.modify (·.push (tid, n, t, true)) : BaseIO _)
-  try act finally
-    let t ← (IO.monoNanosNow : BaseIO _)
-    (profEv.modify (·.push (tid, n, t, false)) : BaseIO _)
+  profEv n "1"
+  try act finally profEv n "0"
 
 /-- Debug output, to the file''')
 def clock(f, name, label=None):
@@ -22,8 +25,8 @@ def clock(f, name, label=None):
     m = m and re.compile(r':= (?=(?:g\.withContext )?do\n)').search(t, m.start())
     if not m: print('no place for a clock:', f, name); return
     (P / f).write_text(t[:m.end()] + f'timed "{label}" <| ' + t[m.end():])
-for f, ns in {'Drive.lean': ['omegaProve', 'decideP', 'decideTT', 'decideBounds', 'next', 'resolve', 'natFacts', 'boundsOf', 'evAbs', 'symLoad'],
-              'TruthTac.lean': ['truthProve'], 'Exec.lean': ['normRegs', 'normC', 'normFlags', 'evC', 'sv'],
+for f, ns in {'Drive.lean': ['omegaProve', 'decideP', 'next', 'resolve', 'natFacts', 'symLoad'],
+              'TruthTac.lean': ['truthProve'], 'Exec.lean': ['evC'],
               'Main.lean': ['absorb', 'renorm', 'dropClosed', 'refuteFacts', 'splitFor', 'exponents', 'adopt', 'outList', 'prepare', 'solveValue', 'truth', 'wordStep',
                             'bitwise', 'refuteCases', 'clean', 'solveMout', 'solveList', 'omegaWords', 'oneIndex']}.items():
     for n in ns: clock(f, n)
@@ -36,15 +39,11 @@ sub(M, 'let h ← g.withContext <| mkAuxTheorem ty h (zetaDelta := true)', 'let 
 sub(M, 'match ← IO.wait t with', 'match ← timed "wait for path" (IO.wait t) with')
 sub(M, '    let finish (g : MVarId) : X Unit := do\n', '    let finish (g : MVarId) : X Unit := timed "leaf" do\n')
 sub(M, 'let (_, st) ← try ((runAll finish g).run cx).run {}', 'let (_, st) ← try timed "run" (((runAll finish g).run cx).run {})')
-sub(M, '    let ls ← loopStat.get\n', '''    if let some f := ← IO.getEnv "CMPROF" then
-      let h ← IO.FS.Handle.mk f .append
-      h.putStrLn s!"done {st.steps} {st.paths} {st.omegas}"
-      for (a, n, t, b) in ← profEv.get do h.putStrLn s!"{a}|{n}|{t}|{if b then 1 else 0}"
-      h.flush
+sub(M, '    let ls ← loopStat.get\n', '''    if let some h := ← profH.get then h.putStrLn s!"done {st.steps} {st.paths} {st.omegas}"; h.flush
     let ls ← loopStat.get
 ''')
 if var == 'seq':
     sub(M, 'if (← get).inThread then return ← here', 'if (← get).inThread || true then return ← here')
 c = pathlib.Path('tools/prove/core.py'); t = c.read_text()
-t = t.replace('LIMIT_S, LIMIT_MB, CORES = 300,', 'LIMIT_S, LIMIT_MB, CORES = 700,').replace("f'-M{LIMIT_MB}', *args", "f'-M{LIMIT_MB}', '-Dprofiler=true', '-Dprofiler.threshold=1000000', *args")
+t = t.replace('LIMIT_S, LIMIT_MB, CORES = 300,', 'LIMIT_S, LIMIT_MB, CORES = 480,').replace("f'-M{LIMIT_MB}', *args", "f'-M{LIMIT_MB}', '-Dprofiler=true', '-Dprofiler.threshold=1000000', *args")
 c.write_text(t)
