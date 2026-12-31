@@ -894,7 +894,7 @@ def blockVals (st : TSt) (N : Nat) (a hN hat : Expr) (hyps : Array Expr) (roots 
     let mut k := 0
     while k < 8 && (U + 1) % 2 ^ (k + 1) == 0 do k := k + 1
     return k
-  if (U + 1) / 2 ^ fit ≤ 8192 && fit < N && !cands.contains fit then cands := cands.push fit
+  if (U + 1) / 2 ^ fit ≤ 16384 && fit < N && !cands.contains fit then cands := cands.push fit
   let tRfl' := mkApp2 (mkConst ``Eq.refl [1]) (mkConst ``Bool) (mkConst ``true)
   let mut planned : Std.HashSet Nat := {}
   for o in cands do
