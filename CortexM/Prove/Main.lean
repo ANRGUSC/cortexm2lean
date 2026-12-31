@@ -1955,9 +1955,9 @@ partial def roundGoal (g : MVarId) (fuel : Nat := 40) : X (Option MVarId) := g.w
     | .open_ => return some g
   let ts ← ({} : SimpTheorems).add (.stx `h .missing) #[] h
   let cx ← Simp.mkContext (config := { failIfUnchanged := false }) (simpTheorems := #[ts]) (congrTheorems := ← getSimpCongrTheorems)
-  let (some g, _) ← simpTarget g cx #[← Simp.getSimprocs] | return none
-  if fuel == 0 || (← instantiateMVars (← g.getType)) == T then return some g
-  roundGoal g (fuel - 1)
+  let (some g', _) ← simpTarget g cx #[← Simp.getSimprocs] | return none
+  if fuel == 0 || (← instantiateMVars (← g'.getType)) == T then return some g'
+  roundGoal g' (fuel - 1)
 
 elab "cm_rounds" : tactic => do
   let mut left := []
