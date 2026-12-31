@@ -20,6 +20,8 @@ theorem Held.mk {p : Prop} (h : p) : Held p := h
 
 /-- The simp set for the contract of this proof. -/
 initialize roundSet : IO.Ref (Option (Simp.Context × Simp.SimprocsArray)) ← IO.mkRef none
+/-- Its recursive definitions. -/
+initialize roundRecs : IO.Ref (Array Name) ← IO.mkRef #[]
 
 /-- Targets of jumps back, read off the code, for the image of this proof. -/
 initialize backTargets : IO.Ref (Option (Std.HashSet Nat)) ← IO.mkRef none
@@ -229,6 +231,37 @@ def proveMatch (prove : Expr → Y (Option Expr)) (ns : Array (Expr × Expr × F
 
 /-- The number with these halves. -/
 def pairE (x y : Expr) : Expr := natAdd (wordNat x) (natMul 4294967296 (wordNat y))
+
+/-- `f x .. = true` for the premise or the conclusion `f` of a contract, opened up to the first case that is not decided by the shape of the
+input, with the proof of the equation. The recursive definitions `recs` are unknown functions in that proof: the kernel would otherwise compute
+with them where it only has to unfold `f`. -/
+def openContract (T : Expr) (recs : Array Name) : MetaM (Expr × Expr) := do
+  let same : MetaM (Expr × Expr) := return (T, ← mkEqRefl T)
+  let some (ty, e, tr) := T.eq? | return same
+  let f := e.getAppFn
+  unless e.isAppOfArity ``CC2Lean.Contract.pre 2 || e.isAppOfArity ``CC2Lean.Contract.post 3 do return same
+  let xs := e.getAppArgs.extract 1 e.getAppNumArgs
+  let fc := mkApp f (e.getArg! 0)
+  -- the function itself
+  let some c ← delta? (e.getArg! 0) | return same
+  let some v := (← whnfCore (mkProj ``CC2Lean.Contract (if e.isAppOf ``CC2Lean.Contract.pre then 0 else 1) c)).constName? | return same
+  let L := (← getConstInfoDefn v).value
+  let rs := recs.filter fun n => (L.find? (·.isConstOf n)).isSome
+  let decls ← rs.mapM fun n => do return (`f, fun _ => pure (← getConstInfo n).type : Name × (Array Expr → MetaM Expr))
+  let (R, h) ← withLocalDeclsD decls fun ys => do
+    let L' := L.replace fun t => match t.constName?.bind rs.idxOf? with | some i => ys[i]? | none => none
+    let l := L'.beta xs
+    let r ← whnfCore l
+    let pf := mkExpectedPropHint (← mkEqRefl r) (← mkEq l r)
+    let cs := rs.map (mkConst ·)
+    return ((← mkLambdaFVars ys r).beta cs, mkAppN (← mkLambdaFVars ys pf) cs)
+  let mut h1 := mkExpectedPropHint (← mkEqRefl L) (← mkEq fc L)
+  for x in xs do h1 ← mkCongrFun h1 x
+  let h1 := mkExpectedPropHint h1 (← mkEq e (L.beta xs))
+  let h ← mkEqTrans h1 h
+  let g ← withLocalDeclD `b ty fun b => do mkLambdaFVars #[b] (← mkEq b tr)
+  let R ← mkEq R tr
+  return (R, mkExpectedPropHint (← mkCongrArg g h) (← mkEq T R))
 
 /-- A statement of the contract, evaluated from the outside in as far as the facts of the path go. A conditional between cases is replaced by one of
 them if the facts decide its condition; if not, it stays whole and nothing inside it is looked at, so the rounds that the path has not

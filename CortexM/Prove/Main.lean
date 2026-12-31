@@ -1221,6 +1221,8 @@ def postGoal (table : Bool) (rounds : Bool := false) : TacticM Unit := do
     let mut open_ := []
     for g in left do
       let imgE := qa[0]!
+      let (T, h) ← g.withContext do openContract (← instantiateMVars (← g.getType)) (← roundRecs.get)
+      let g ← g.replaceTargetEq T h
       let r ← g.withContext do
         ((evaluate omegaWords (← instantiateMVars (← g.getType)) ctx procs).run (← unsafe mkCx imgE)).run' { rounds := true }
       if r.expr.isConstOf ``True then g.assign (← g.withContext do mkOfEqTrue (← r.getProof))
@@ -2118,6 +2120,7 @@ def roundsRun : TacticM Unit := do
     let c ← mkSimpContext t (eraseLocal := false)
     sim.set (some (c.ctx, c.simprocs))
   roundSet.set (← sim.get)
+  roundRecs.set (← defs.filterM fun n => (isRecursiveDefinition n : MetaM _))
   evalTactic (← `(tactic| have $held := Held.mk $hpre))
   evalTactic (← `(tactic| cm_pre))
   let g ← getMainGoal
@@ -2129,7 +2132,9 @@ def roundsRun : TacticM Unit := do
       let ty ← instantiateMVars d.type
       if ty.isAppOf ``Env.Ok then continue
       if ty.isAppOfArity ``Held 1 then
-        let (h, g') ← (← g.withContext <| g.assert `__held ty.appArg! d.toExpr).intro1P
+        let (h, g') ← (← g.withContext do
+          let (T, e) ← openContract ty.appArg! (← roundRecs.get)
+          g.assert `__held T (← mkEqMP e d.toExpr)).intro1P
         hide g' h
         g ← g'.tryClear d.fvarId
       else if ty.sizeWithoutSharing > 100 && ty.isAppOf ``Or || (ty.find? fun e => e.isAppOf ``ite || e.isAppOf ``dite || e.isAppOf ``cond).isSome then g ← g.tryClear d.fvarId
