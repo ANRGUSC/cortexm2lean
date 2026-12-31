@@ -995,6 +995,23 @@ where
 /-- Lengths of lists that contracts build. -/
 macro "cm_lengths" : tactic => `(tactic| try simp only [mout_length, splice_len, slice, flat_len, bytes_length, List.length_take, List.length_drop, List.length_map, List.length_range, List.length_reverse, List.length_append, List.length_cons, List.length_nil, List.length_replicate, List.length_zipWith, List.length_zip, List.length_mapIdx, List.length_zipIdx, List.length_set, List.length_modify, List.length_ofFn, List.length_dropLast])
 
+/-- DEBUG: applications of theorems in a proof. -/
+partial def debugPieces (env : Environment) (r : IO.Ref (Array Expr)) (seen : IO.Ref (Std.HashSet Expr)) (e : Expr) : MetaM Unit := do
+  if (← seen.get).contains e then return
+  seen.modify (·.insert e)
+  match e with
+  | .app .. =>
+    if !e.hasLooseBVars then
+      if let some c := e.getAppFn.constName? then
+        let thm := match env.find? c with | some (.thmInfo _) => true | _ => false
+        if thm || c == ``id then r.modify (·.push e)
+    debugPieces env r seen e.getAppFn
+    for x in e.getAppArgs do debugPieces env r seen x
+  | .lam _ d b _ | .forallE _ d b _ => debugPieces env r seen d; debugPieces env r seen b
+  | .letE _ t v b _ => debugPieces env r seen t; debugPieces env r seen v; debugPieces env r seen b
+  | .mdata _ b | .proj _ _ b => debugPieces env r seen b
+  | _ => pure ()
+
 /-- DEBUG: the kernel's time for one goal. -/
 def debugKernel (g : MVarId) : MetaM Unit := g.withContext do
   if (← IO.getEnv "CMLOG").isSome then
@@ -1009,22 +1026,9 @@ def debugKernel (g : MVarId) : MetaM Unit := g.withContext do
     if n > 60000 then
       let env ← getEnv; let lctx ← getLCtx
       -- all applications of theorems, the small ones first
-      let r ← IO.mkRef (#[] : Array (Nat × Expr)); let seen ← IO.mkRef ({} : Std.HashSet Expr)
-      let rec go (e : Expr) : MetaM Unit := do
-        if (← seen.get).contains e then return
-        seen.modify (·.insert e)
-        match e with
-        | .app .. =>
-          if !e.hasLooseBVars then
-            if let some c := e.getAppFn.constName? then
-              if (env.find? c).any (fun i => i matches .thmInfo _) || c == ``id then r.modify (·.push (0, e))
-          e.withApp fun f as => do go f; for x in as do go x
-        | .lam _ d b _ | .forallE _ d b _ => go d; go b
-        | .letE _ t v b _ => go t; go v; go b
-        | .mdata _ b | .proj _ _ b => go b
-        | _ => pure ()
-      go v
-      let sized ← (← r.get).mapM fun (_, e) => do return (← e.numObjs, e)
+      let r ← IO.mkRef (#[] : Array Expr); let seen ← IO.mkRef ({} : Std.HashSet Expr)
+      debugPieces env r seen v
+      let sized ← (← r.get).mapM fun e => do return ((← e.numObjs), e)
       for (k, e) in sized.qsort (fun a b => a.1 < b.1) do
         let hd (e : Expr) : String := match e.getAppFn.constName? with | some n => toString n | none => if e.isLambda then "fun" else if e.isLit then "lit" else "var"
         let t1 ← IO.monoMsNow
