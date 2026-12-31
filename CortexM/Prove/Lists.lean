@@ -132,6 +132,18 @@ theorem getD_flat (w n : Nat) (f : Nat → Nat) (j : Nat) :
         rw [h3, h4]
       · rw [ite_eq_right h2, getD_bytes, ite_eq_right (by rw [Nat.mul_succ] at h2; omega)]
 
+/-- The four bytes of a word, put together again. -/
+theorem word_of_bytes (x : Word) : (x.extractLsb' 24 8 ++ x.extractLsb' 16 8 ++ x.extractLsb' 8 8 ++ x.extractLsb' 0 8 : BitVec 32) = x := by
+  apply BitVec.eq_of_getLsbD_eq; intro i hi
+  simp only [BitVec.getLsbD_append, BitVec.getLsbD_extractLsb']
+  by_cases h0 : i < 8
+  · simp [h0]
+  · by_cases h1 : i < 16
+    · simp [h0, show i - 8 < 8 by omega, show 8 + (i - 8) = i by omega]
+    · by_cases h2 : i < 24
+      · simp [h0, show ¬ i - 8 < 8 by omega, show i - 8 - 8 < 8 by omega, show 16 + (i - 8 - 8) = i by omega]
+      · simp [h0, show ¬ i - 8 < 8 by omega, show ¬ i - 8 - 8 < 8 by omega, show i - 8 - 8 - 8 < 8 by omega, show 24 + (i - 8 - 8 - 8) = i by omega]
+
 /-! ### First occurrences: what a byte says about `List.idxOf` -/
 
 theorem idxOf_ne {l : List Byte} {c : Byte} {j : Nat} (h : ¬ l.getD j 0 = c) : l.length ≤ l.idxOf c ∨ j ≠ l.idxOf c := by

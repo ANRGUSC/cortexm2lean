@@ -1237,7 +1237,10 @@ partial def noFills (e0 : Expr) (fuel : Nat := 8) : Y (Option (Expr × Expr)) :=
     pr ← match pr with | none => pure (some h) | some p => some <$> mkEqTrans p h
     e := r.expr
   let some p := pr | return none
-  let r ← sv e
+  let cx ← Simp.mkContext (config := { failIfUnchanged := false }) (simpTheorems := #[← ({} : SimpTheorems).addConst ``word_of_bytes]) (congrTheorems := ← getSimpCongrTheorems)
+  let (whole, _) ← simp e cx #[]
+  let p ← mkEqTrans p (← whole.getProof)
+  let r ← sv whole.expr
   return some (r.expr, ← mkEqTrans p (← r.getProof))
 where
   one (t : Expr) : Y (Option Expr) := do
