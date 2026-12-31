@@ -78,6 +78,7 @@ def visibleFacts : MetaM (Array LocalDecl) := do
 def smallBound (v : Expr) : X (Option (Nat × Expr)) := do
   let some k := Rounds.bound? v | return none
   unless k < 65536 do return none
+  cmLog fun _ => return s!"small {k}"
   let some h := (← (omegaProve (leE (wordNat v) (mkNatLit k))).run #[]).1 | return none
   return some (k, h)
 
@@ -311,6 +312,8 @@ def evaluate (prove : Expr → Y (Option Expr)) (T : Expr) (ctx : Simp.Context) 
   -- the words with the value of a number, and the proof
   let word? (t : Expr) : MetaM (Option (Expr × Expr)) := do
     if (← failed.get).contains t then return none
+    -- the first bytes of a number that is read from the input: only a whole word is matched
+    if t.isAppOfArity ``HAdd.hAdd 6 && (t.getArg! 4).isAppOfArity ``BitVec.toNat 2 && ((t.getArg! 4).getArg! 0).nat? == some 8 && (Rounds.bound? t).any (· < 16777216) then return none
     let (r, c) ← (Rounds.value t).run (← cache.get)
     cache.set c
     let some vs := r | return none

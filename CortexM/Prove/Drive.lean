@@ -1924,7 +1924,8 @@ where
     let (``HAdd.hAdd, #[_, _, _, _, i, kE]) := A.getAppFnArgs | want (.vars vs) m!"load from {A}"
     let some k := wordLit? kE | want (.vars vs) m!"load from {A}"
     unless codeHas img (BitVec.ofNat 32 k) sz.bytes do want (.vars vs) m!"load from {A}"
-    for v in vs do
+    -- one path for each entry of a short table, but not in the run by rounds, where every path has all the rounds to show
+    unless (← getThe ES).rounds do for v in vs do
       if (← omegaProve (← mkAppM ``LT.lt #[← mkAppM ``BitVec.toNat #[v], mkNatLit 40])).isSome then want (.vars #[v]) m!"table {A}"
     let bytesE := mkApp (mkConst ``Size.bytes) (toExpr sz)
     let iN ← mkAppM ``BitVec.toNat #[i]
