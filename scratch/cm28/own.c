@@ -25,6 +25,11 @@ u k_two(u x,u y){return grid[(x&7)*8+(y&7)];}
 u k_4096(u x){return x<4096?b8k[x]:0;}
 u k_chain(u x){return x<10?mul[hop[x]]:0;}
 u k_far(u x){return x<16||(x>=1000&&x<1016)?b8k[x]:0;}
+u q_square(u x){return x<60?b8k[x*x]:0;}
+u q_small(u x){return x<60?mul[(x*x)>>6]:0;}
+u q_turns(u x){if(x>=50) return 0; u r=1; for(u i=0,n=turns[(x*x)>>5];i<n;i++){ r=(r*3)^i; __asm__ volatile(""); } return r;}
+u q_under(u x,u y){if(y>20||x>=y) return 3; return b8k[x]>=0?x+y:0;}
+u q_drop(u x,u y){if(y>20||x>=y) return 3; (void)*(volatile const h*)&arc[x]; return x+y;}
 u a_ok(u x){return x<3000?arc[x]:7;}
 u a_entry_bad(u x){return x<3000?arcbad[x]:7;}
 u a_short_bad(u x){return x<3000?arc[x]:7;}
