@@ -1478,11 +1478,13 @@ where
   solveFilled (g : MVarId) (depth : Nat) : X Unit := do
     let gs ← script g (← `(tactic| (simp only [Mm.get, fill, gen_one, Size.bytes, getD_flat, flat_len, getD_append, getD_slice, getD_take, getD_drop, getD_bytes,
       getD_replicate, getD_map, getD_dropLast, getD_cons, getD_nil, List.length_dropLast, List.length_cons, List.length_nil, List.length_replicate, List.length_map, List.length_take, List.length_drop, List.length_append]; skip)))
+    cmLog fun _ => return s!"{← IO.monoMsNow} filled {gs.length}"
     for g in gs do byCondition g depth
   byCondition (g : MVarId) (depth : Nat) (fuel : Nat := 64) : X Unit := g.withContext do
     let ty ← instantiateMVars (← g.getType)
     let c? := (ty.find? fun t => t.isAppOfArity ``ite 5 && !t.getAppArgs[1]!.hasLooseBVars).map (·.getAppArgs[1]!)
     let some c := c? | leaf g depth
+    cmLog fun _ => return s!"{← IO.monoMsNow} condition {fuel} {((toString (← ppExpr c)).replace "\n" " ").take 200}"
     if fuel == 0 then throwError "not solved: {← ppGoal g}"
     let useFact (g : MVarId) (h : Expr) : X Unit := g.withContext do
       let ts ← ({} : SimpTheorems).add (.stx `h .missing) #[] h
