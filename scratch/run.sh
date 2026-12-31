@@ -4,7 +4,7 @@ p=$1; f=$2; shift 2; R=$PWD
 grep -m1 "model name" /proc/cpuinfo | tee -a "$ADHOC_OUT/summary.txt"
 for v in "$@"; do
   w=$(mktemp -d)/t; mkdir -p $w; cp -r $R/. $w/; cd $w
-  [ $v != base ] && git apply scratch/step.patch
+  [ $v != base ] && git apply --check scratch/step.patch 2>/dev/null && git apply scratch/step.patch
   python3 scratch/prof.py $v | tee -a "$ADHOC_OUT/summary.txt"
   lake build CortexM.Prove CC2Lean checkproof > "$ADHOC_OUT/build-$v.txt" 2>&1; echo "$v build exit $?" | tee -a "$ADHOC_OUT/summary.txt"
   export CORTEXM_WORK=$w/work CORTEXM_EVIDENCE=$w/ev PROVE_PARALLEL=1; mkdir -p $CORTEXM_WORK/$p $CORTEXM_EVIDENCE; cp evidence/proofs-dev.json $CORTEXM_EVIDENCE/
