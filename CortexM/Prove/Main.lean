@@ -829,7 +829,7 @@ partial def runAll (finish : MVarId → X Unit) (g : MVarId) : X Unit := do
 abbrev Proved := Expr × Environment × Array (Language.SnapshotTask Language.SnapshotTree)
 
 /-- Seconds for `otherRun`. A function that is proved path by path loses at most this time by the attempt. -/
-def otherSeconds : Nat := 90
+def otherSeconds : Nat := 1
 
 /-- `run` in a thread, with the states of Lean as they are here, as another way to prove `g`. If it succeeds, the theorem goes to `found` and
 the path that asked ends with an error. If not, or after `otherSeconds`, nothing is left of it. -/
