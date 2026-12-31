@@ -60,23 +60,24 @@ void micros96(uint8_t *out, const uint8_t *in) {
   uint32_t w2 = (c[3] >> 16) + c[4] + k;
   for (int i = 0; i < 4; i++) { out[i] = (uint8_t)(w0 >> 8 * i); out[4 + i] = (uint8_t)(w1 >> 8 * i); out[8 + i] = (uint8_t)(w2 >> 8 * i); }
 }
-/* A 64-bit number, given as eight little-endian bytes, times 10^19 (the largest power of ten below 2^64), as sixteen bytes. Again without a
+/* A 96-bit number, given as twelve little-endian bytes, times 10^19 (the largest power of ten below 2^64), as twenty bytes. Again without a
    wide multiply: 10^19 = 0x8ac7 * 2^48 + 0x2304 * 2^32 + 0x89e8 * 2^16, the number is read in 16-bit digits, and each 16-bit column of the
-   result is the sum of its products and the carry of the column before. The carries run through all four words of the result. */
+   result is the sum of its products and the carry of the column before. The carries run through all five words of the result.
+   ARMv6-M only: on ARMv7-M the compiler stores the bytes of the columns in a form whose goals stay open, with or without this route. */
+#define DIGIT(i) (in[2 * (i)] | (uint32_t)in[2 * (i) + 1] << 8)
+#define COLUMN(j) out[2 * (j)] = (uint8_t)a; out[2 * (j) + 1] = (uint8_t)(a >> 8); a >>= 16;
 void scale_e19(uint8_t *out, const uint8_t *in) {
-  uint32_t d0 = in[0] | (uint32_t)in[1] << 8, d1 = in[2] | (uint32_t)in[3] << 8, d2 = in[4] | (uint32_t)in[5] << 8, d3 = in[6] | (uint32_t)in[7] << 8;
-  uint64_t a;
-  out[0] = 0; out[1] = 0;
-  a = (uint64_t)(d0 * 0x89e8u);
-  out[2] = (uint8_t)a; out[3] = (uint8_t)(a >> 8); a >>= 16;
-  a += (uint64_t)(d0 * 0x2304u); a += (uint64_t)(d1 * 0x89e8u);
-  out[4] = (uint8_t)a; out[5] = (uint8_t)(a >> 8); a >>= 16;
-  a += (uint64_t)(d0 * 0x8ac7u); a += (uint64_t)(d1 * 0x2304u); a += (uint64_t)(d2 * 0x89e8u);
-  out[6] = (uint8_t)a; out[7] = (uint8_t)(a >> 8); a >>= 16;
-  a += (uint64_t)(d1 * 0x8ac7u); a += (uint64_t)(d2 * 0x2304u); a += (uint64_t)(d3 * 0x89e8u);
-  out[8] = (uint8_t)a; out[9] = (uint8_t)(a >> 8); a >>= 16;
-  a += (uint64_t)(d2 * 0x8ac7u); a += (uint64_t)(d3 * 0x2304u);
-  out[10] = (uint8_t)a; out[11] = (uint8_t)(a >> 8); a >>= 16;
-  a += (uint64_t)(d3 * 0x8ac7u);
-  out[12] = (uint8_t)a; out[13] = (uint8_t)(a >> 8); out[14] = (uint8_t)(a >> 16); out[15] = (uint8_t)(a >> 24);
+  const uint32_t k1 = 0x89e8, k2 = 0x2304, k3 = 0x8ac7;
+  uint32_t d0 = DIGIT(0), d1 = DIGIT(1), d2 = DIGIT(2), d3 = DIGIT(3), d4 = DIGIT(4), d5 = DIGIT(5);
+  uint64_t a = 0;
+  COLUMN(0)
+  a += (uint64_t)(d0 * k1); COLUMN(1)
+  a += (uint64_t)(d0 * k2); a += (uint64_t)(d1 * k1); COLUMN(2)
+  a += (uint64_t)(d0 * k3); a += (uint64_t)(d1 * k2); a += (uint64_t)(d2 * k1); COLUMN(3)
+  a += (uint64_t)(d1 * k3); a += (uint64_t)(d2 * k2); a += (uint64_t)(d3 * k1); COLUMN(4)
+  a += (uint64_t)(d2 * k3); a += (uint64_t)(d3 * k2); a += (uint64_t)(d4 * k1); COLUMN(5)
+  a += (uint64_t)(d3 * k3); a += (uint64_t)(d4 * k2); a += (uint64_t)(d5 * k1); COLUMN(6)
+  a += (uint64_t)(d4 * k3); a += (uint64_t)(d5 * k2); COLUMN(7)
+  a += (uint64_t)(d5 * k3);
+  out[16] = (uint8_t)a; out[17] = (uint8_t)(a >> 8); out[18] = (uint8_t)(a >> 16); out[19] = (uint8_t)(a >> 24);
 }
