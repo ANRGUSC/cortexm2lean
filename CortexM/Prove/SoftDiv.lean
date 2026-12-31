@@ -367,6 +367,14 @@ theorem asr_neg {x : Word} (h : x.msb = true) : x.sshiftRight 31 = 4294967295#32
   simp only [↓reduceIte, Int.shiftRight_eq_div_pow]
   rw [show (4294967295#32).toInt = -1 by decide]; omega
 
+theorem shr1 {m : Word} : (m >>> 1).toNat = m.toNat / 2 := by rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
+theorem sub_fits {x m h : Word} (hm : m.toNat = 2 * h.toNat) (hx : x.toNat < m.toNat) (g : h.toNat ≤ x.toNat) :
+    (x - h).toNat = x.toNat - h.toNat ∧ (x - h).toNat < h.toNat := by
+  have := x.isLt; have := h.isLt
+  have e : (x - h).toNat = x.toNat - h.toNat := by rw [BitVec.toNat_sub]; omega
+  exact ⟨e, by omega⟩
+theorem sub_wraps {x h : Word} (g : x.toNat < h.toNat) (h31 : h.toNat < 2 ^ 31) : 2 ^ 31 ≤ (x - h).toNat := by
+  rw [BitVec.toNat_sub]; omega
 theorem mi_zero {a : Word} : Cond.mi.holds (subFlags a 0#32 (a - 0#32)) = a.msb := by
   simp only [Cond.holds, subFlags, BitVec.sub_zero]
 
@@ -412,6 +420,9 @@ set_option maxHeartbeats 400000 in
 theorem after {R0 S m one x s0 s1 s2 : Word} {f : Flags} (h32 : s < 32) (hS : S.toNat = s) (hone : one.toNat = 2 ^ s) (hm : m.toNat = d * 2 ^ s)
     (hn : n = d * 2 ^ s + x.toNat) (up : x.toNat < d * 2 ^ s) :
     Gives (n / d) (n % d) (0x74#32, ⟨R0, D, N, S, m, one, x, s0, s1, s2, f⟩) := by
+  have xm : x.toNat < m.toNat := by rw [hm]; exact up
+  have o1 : one.toNat = 2 ^ s * 1 := by rw [hone, Nat.mul_one]
+  have n1 : n = d * one.toNat + x.toNat := by rw [hone]; exact hn
   refine .go 1 rfl ?_
   by_cases c : d ≤ x.toNat
   · refine .br true rfl rfl (cs_iff.trans (decide_eq_true (by rw [hD]; exact c))) ?_
@@ -420,8 +431,8 @@ theorem after {R0 S m one x s0 s1 s2 : Word} {f : Flags} (h32 : s < 32) (hS : S.
     · refine .br false rfl rfl (mi_zero.trans (msb_small big)) ?_
       refine .go 3 rfl ?_
       refine .br true rfl rfl rfl ?_
-      exact steps (A := 1) hd hS h32 hone hm big (by omega) (by rw [hone, Nat.mul_one]) (by rw [hone]; exact hn)
-    · refine .br true rfl rfl (mi_zero.trans (msb_large (by omega))) ?_
+      exact steps (A := 1) hd hS h32 hone hm big xm o1 n1
+    · refine .br true rfl rfl (mi_zero.trans (msb_large (Nat.le_of_not_lt big))) ?_
       have hNl := m.isLt; have hxl := x.isLt
       have hs : 1 ≤ s := by
         rcases Nat.eq_zero_or_pos s with h | h
@@ -435,6 +446,8 @@ theorem after {R0 S m one x s0 s1 s2 : Word} {f : Flags} (h32 : s < 32) (hS : S.
       have hm2 : m.toNat = 2 * (d * 2 ^ (s - 1)) := by rw [hm, e2, ← Nat.mul_assoc, Nat.mul_comm]
       have hm' : (m >>> 1).toNat = d * 2 ^ (s - 1) := by
         rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, hm2]; omega
+      have h31' : (m >>> 1).toNat < 2 ^ 31 := by rw [shr1]; omega
+      have mm : m.toNat = 2 * (m >>> 1).toNat := by rw [hm2, hm']
       obtain ⟨_, b1⟩ := half1 (R0 := R0) (D := D) (N := N) (S := S) (m := m) (one := one) (x := x) (s0 := s0) (s1 := s1) (s2 := s2)
         (f := subFlags m 0#32 (m - 0#32))
       refine .go 7 b1 ?_
@@ -443,23 +456,22 @@ theorem after {R0 S m one x s0 s1 s2 : Word} {f : Flags} (h32 : s < 32) (hS : S.
       refine .go 5 b2 ?_
       refine .go 2 half3 ?_
       by_cases g : (m >>> 1).toNat ≤ x.toNat
-      · have hx1 : (x - m >>> 1).toNat = x.toNat - (m >>> 1).toNat := by rw [BitVec.toNat_sub]; omega
-        have hmsb : (x - m >>> 1).msb = false := msb_small (by omega)
-        refine .br true rfl rfl (ge_zero.trans (congrArg (!·) hmsb)) ?_
-        refine half hD hd (b := 1) hs h32 hS' hone' hone hm' (by omega) (by omega) ?_ ?_ ?_
-        · show ((1#32 <<< ((31#32 &&& (S - 1#32)).toNat % 256)) &&& ~~~((x - m >>> 1).sshiftRight 31)).toNat = _
+      · obtain ⟨hx1, hx2⟩ : (x - m >>> 1).toNat = x.toNat - (m >>> 1).toNat ∧ (x - m >>> 1).toNat < (m >>> 1).toNat := sub_fits mm xm g
+        have hmsb : (x - m >>> 1).msb = false := msb_small (Nat.lt_trans hx2 h31')
+        have z : ((1#32 <<< ((31#32 &&& (S - 1#32)).toNat % 256)) &&& ~~~((x - m >>> 1).sshiftRight 31)).toNat = 2 ^ (s - 1) * 1 := by
           rw [asr_pos hmsb, show ~~~(0#32) = BitVec.allOnes 32 by decide, BitVec.and_allOnes, hone', Nat.mul_one]
-        · show (x - m >>> 1).toNat < _
-          omega
-        · show n = _ + (x - m >>> 1).toNat
-          rw [hx1, Nat.mul_one, Nat.mul_add, ← hm']; omega
-      · have hmsb : (x - m >>> 1).msb = true := msb_large (by rw [BitVec.toNat_sub]; omega)
+        have nn : n = d * (2 ^ s + 2 ^ (s - 1) * 1) + (x - m >>> 1).toNat := by
+          rw [hx1, Nat.mul_one, Nat.mul_add, ← hm', hn, Nat.add_assoc, Nat.add_sub_cancel' g]
+        refine .br true rfl rfl (ge_zero.trans (congrArg (!·) hmsb)) ?_
+        exact half hD hd (b := 1) hs h32 hS' hone' hone hm' h31' (by decide) z hx2 nn
+      · have g' : x.toNat < (m >>> 1).toNat := Nat.lt_of_not_le g
+        have hmsb : (x - m >>> 1).msb = true := msb_large (sub_wraps g' h31')
+        have z : ((1#32 <<< ((31#32 &&& (S - 1#32)).toNat % 256)) &&& ~~~((x - m >>> 1).sshiftRight 31)).toNat = 2 ^ (s - 1) * 0 := by
+          rw [asr_neg hmsb, show ~~~(4294967295#32) = 0#32 by decide, BitVec.and_zero]; rfl
+        have nn : n = d * (2 ^ s + 2 ^ (s - 1) * 0) + x.toNat := by rw [Nat.mul_zero, Nat.add_zero]; exact hn
         refine .br false rfl rfl (ge_zero.trans (congrArg (!·) hmsb)) ?_
         refine .go 1 rfl ?_
-        refine half hD hd (b := 0) hs h32 hS' hone' hone hm' (by omega) (by omega) ?_ (by omega) ?_
-        · show ((1#32 <<< ((31#32 &&& (S - 1#32)).toNat % 256)) &&& ~~~((x - m >>> 1).sshiftRight 31)).toNat = _
-          rw [asr_neg hmsb, show ~~~(4294967295#32) = 0#32 by decide, BitVec.and_zero]; rfl
-        · rw [Nat.mul_zero, Nat.add_zero]; exact hn
+        exact half hD hd (b := 0) hs h32 hS' hone' hone hm' h31' (by decide) z g' nn
   · refine .br false rfl rfl (cs_iff.trans (decide_eq_false (by rw [hD]; exact c))) ?_
     refine .go 3 rfl ⟨_, _, .inr (.inl rfl), .refl, ?_, ?_⟩
     · show one.toNat = _
@@ -655,13 +667,13 @@ theorem WP.udiv32 (hE : E.Ok img G) {t : Word} (hc : HasCode img t udivCode) {j 
     · show sp - 20#32 = _
       rw [hsp, BitVec.sub_eq_add_neg, off]; simp only [Seg.at, BitVec.ofNat_add, BitVec.add_assoc]; rfl
     simp only [↓reduceIte, mwb, List.length_cons, List.length_nil, List.map]
-    rw [upd13]
+    rw [upd13, show t + 2 = t + 2#32 from rfl]
     refine WP.ex hE (step 1 _ rfl 2#32 rfl) (EX.alu ?_)
-    show WP E G (upd _ 7 (sp - 20#32 + 12#32)) _ _ _ _ _
-    rw [upd7]
+    show WP E G (upd _ 7 (sp - 20#32 + 12#32)) _ f _ _ _
+    rw [upd7, show t + 2#32 + 2 = t + 4#32 from BitVec.add_assoc ..]
     refine WP.ex hE (i := .addSp 4294967284#32) (len := 2) (step 2 _ rfl 4#32 rfl) (EX.addSp ?_)
     show WP E G (upd _ 13 (sp - 20#32 + 4294967284#32)) _ _ _ _ _
-    rw [upd13]
+    rw [upd13, show t + 4#32 + 2 = t + 6#32 from BitVec.add_assoc ..]
     have e1 : sp - 20#32 + 12#32 = g.at o + 24#32 := by
       rw [hsp, BitVec.sub_eq_add_neg, BitVec.add_assoc, off]; rfl
     have e2 : sp - 20#32 + 4294967284#32 = g.at o := by
@@ -669,7 +681,7 @@ theorem WP.udiv32 (hE : E.Ok img G) {t : Word} (hc : HasCode img t udivCode) {j 
     rw [e1, e2]
     exact main
   -- the routine
-  generalize hc' : wrl C[j] (o + 12) [a4, a5, a6, a7, lr] = c' at main ⊢
+  generalize hc' : wrl C[j] (o + 12) [a4, a5, a6, a7, lr] = c'
   obtain ⟨p, s', hp, hT, hq, hr⟩ := divides (D := d) (N := n) rfl rfl hdp (r2 := a2) (r3 := a3) (r4 := a4) (r5 := a5) (r6 := a6)
     (s0 := c'.load .w o) (s1 := c'.load .w (o + 4)) (s2 := c'.load .w (o + 8)) (f := f)
   have F : Frame G C j g o (g.at o) := ⟨hG, hj, rfl, by omega, align⟩
