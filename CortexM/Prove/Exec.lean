@@ -43,6 +43,10 @@ structure Cx where
   running : IO.Ref (Option Job)
   /-- trial runs of a loop so far for a branch, in the run without summaries. A few are enough -/
   asked : IO.Ref (Std.HashMap Nat Nat)
+  /-- the same for loops with a counter in memory -/
+  askedCell : IO.Ref (Std.HashMap Nat Nat)
+  /-- the run with summaries was started for a counter in memory -/
+  cellRun : IO.Ref Bool
   stat : IO.Ref LoopStat
   /-- join the paths of a called routine at its return -/
   join : Bool := false

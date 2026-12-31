@@ -37,6 +37,13 @@ void flip_bytes(uint8_t *p, uint32_t n, uint8_t k) { for (uint32_t i = 0; i < n;
 uint32_t any_over(uint8_t a, uint8_t b, uint8_t c, uint8_t d) { return ((a + 412u) | (b + 312u) | (c + 462u) | (d + 502u)) & 512; }
 /* A loop that the data ends: every byte before the first 0 changes. */
 void flip_text(uint8_t *s) { while (*s) { *s = *s ^ 0x55; s++; } }
+/* A lamp's record in memory: mode, channel, brightness, spare. The brightness is at its maximum 255 and is lowered one notch at a time to the night level,
+   which takes 20 ms a notch. Returns the milliseconds. The only count of the notches is the byte in the record, which nothing else changes. */
+uint32_t dim_lamp(volatile uint8_t *lamp, uint8_t night) {
+  uint32_t ms = 0;
+  do { ms += 20; lamp[2] = lamp[2] - 1; } while (lamp[2] != night);
+  return ms;
+}
 /* Seconds, given as four little-endian bytes, in microseconds as eight. No wide multiply is used: the factor 1000000 is
    15 * 65536 + 16960, and the product is put together from 16-bit halves with their carry, as a core without a wide multiply does. */
 void to_micros(uint8_t *out, const uint8_t *in) {
@@ -97,7 +104,7 @@ __attribute__((noinline)) static uint32_t lz(uint32_t x) {
 /* 1 if all three words are below 65536, else 0. The routine is called three times; its 33 paths must not be multiplied with each other.
    ARMv6-M only: there the routine has branches. On ARMv7-M it has IT blocks, one path, and the final goal about three nested choices stays open. */
 uint32_t all_short(uint32_t a, uint32_t b, uint32_t c) { return lz(a) >= 16 && lz(b) >= 16 && lz(c) >= 16; }
-/* The next four call a small branching routine whose five paths may not be joined at its return (docs/proofs.md, step 11): the join would lose
+/* The next four call a small branching routine whose five paths may not be joined at its return (docs/proofs.md, step 12): the join would lose
    what the goal needs, so each has to be proved path by path. On ARMv6-M each has 25 or 27 paths, more than are run before the join is tried. */
 /* Unused high bits of a word below 16, by comparing: one path for each count. */
 __attribute__((noinline)) static uint32_t spare(uint32_t x) {
