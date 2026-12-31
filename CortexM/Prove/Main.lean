@@ -597,26 +597,50 @@ partial def toReturn (ret : Nat) (sp : Expr) (fuel : IO.Ref Nat) (kept : IO.Ref 
   | .closed => return
   | .next new => for g in new do toReturn ret sp fuel kept g
 
-/-- The leading zeros of the word `x` as the facts of this path give them: the count and a proof of `x.clz.toNat = count`. With a `hint`
-only that count is tried. -/
-def clzHere (x : Expr) (hint : Option Nat) : X (Option (Nat × Expr)) := do
+/-- `v.toNat = x.clz.toNat` from the facts of this path: the word `v` is the count of leading zeros of `x`. The facts bound `x` between
+two neighbouring powers of two (`clz_of_range`), or below 1 (`clz_of_zero`). If they leave the highest bit open, as on a path for both
+0 and 1, each of the two cases is proved. With a `hint` only that count is tried. -/
+partial def clzEq (x v : Expr) (hint : Option Nat) (fuel : Nat := 2) : X (Option Expr) := do
   let xn ← mkAppM ``BitVec.toNat #[x]
   let prove (p : Expr) : X (Option Expr) := do return (← (omegaProve p).run #[]).1
   let below (j : Nat) : X (Option Expr) := do prove (← mkAppM ``LT.lt #[xn, mkNatLit (2 ^ j)])
-  -- the highest bit that is set is bit `j - 1`
-  let top (j : Nat) : X (Option (Nat × Expr)) := do
-    let some h2 ← below j | return none
-    if j == 0 then return some (32, mkApp2 (mkConst ``clz_of_zero) x h2)
-    let some h1 ← prove (← mkAppM ``LE.le #[mkNatLit (2 ^ (j - 1)), xn]) | return none
-    let k := 32 - j
-    return some (k, mkAppN (mkConst ``clz_of_range) #[x, mkNatLit k, mkNatLit (2 ^ (j - 1)), mkNatLit (2 ^ j), boolRfl, boolRfl, boolRfl, h1, h2])
+  -- with the highest set bit at `j - 1`
+  let top (j : Nat) (h2 : Expr) : X (Option Expr) := do
+    let (n, hc?) ← (do
+      if j == 0 then return (32, some (mkApp2 (mkConst ``clz_of_zero) x h2))
+      let some h1 ← prove (← mkAppM ``LE.le #[mkNatLit (2 ^ (j - 1)), xn]) | return (0, none)
+      let k := 32 - j
+      return (k, some (mkAppN (mkConst ``clz_of_range) #[x, mkNatLit k, mkNatLit (2 ^ (j - 1)), mkNatLit (2 ^ j), boolRfl, boolRfl, boolRfl, h1, h2])) : X (Nat × Option Expr))
+    let some hc := hc? | return none
+    let goal ← mkEq (← mkAppM ``BitVec.toNat #[v]) (mkNatLit n)
+    -- a result without variables is evaluated; any other is for the linear solver
+    let hv? ← if v.hasFVar then prove goal else observing? (m := MetaM) (decideChecked goal)
+    let some hv := hv? | return none
+    return some (← mkEqTrans hv (← mkEqSymm hc))
   if let some k := hint then
-    if k ≤ 32 then return ← top (32 - k) else return none
+    if k > 32 then return none
+    let some h2 ← below (32 - k) | return none
+    return ← top (32 - k) h2
+  -- the smallest power of two that `x` is known to be below
   let mut lo := 0; let mut hi := 32
+  let mut h2? : Option Expr := none
   while lo < hi do
     let mid := (lo + hi) / 2
-    if (← below mid).isSome then hi := mid else lo := mid + 1
-  top lo
+    match ← below mid with
+    | some h => hi := mid; h2? := some h
+    | none => lo := mid + 1
+  let j := lo
+  let some h2 ← (match h2? with | some h => pure (some h) | none => below j) | return none
+  if let some h ← top j h2 then return some h
+  if j == 0 || fuel == 0 then return none
+  -- the facts leave bit `j - 1` open: one proof for each case
+  let p := mkNatLit (2 ^ (j - 1))
+  let side (ty : Expr) : X (Option Expr) := withLocalDeclD `h ty fun h => do
+    let some pf ← clzEq x v none (fuel - 1) | return none
+    return some (← mkLambdaFVars #[h] pf)
+  let some a ← side (← mkAppM ``LT.lt #[xn, p]) | return none
+  let some b ← side (← mkAppM ``GE.ge #[xn, p]) | return none
+  return some (← mkAppM ``Or.elim #[mkApp2 (mkConst ``Nat.lt_or_ge) xn p, a, b])
 
 /-- Where two terms first differ: the way down by argument numbers and the two heads, in plain words for a log. -/
 partial def firstDiff (a b : Expr) : String :=
@@ -712,16 +736,10 @@ def joinCall (cont : MVarId → X Unit) (g : MVarId) (w : WPv) (a len : Nat) (d 
             k := k'
       let h ← k.withContext do
         if same then mkEqRefl v else
-          let some (n, hc) ← clzHere x (wordLit? v) | do
-            cmLog fun _ => return s!"call: no count of leading zeros of {← ppExpr x} on the path\n{← ppGoal k}"
-            throwError "call: no count of leading zeros on path {eqs.size} of {ks.size}"
-          let goal ← mkEq (← mkAppM ``BitVec.toNat #[v]) (mkNatLit n)
-          -- a result without variables is evaluated; any other is for the linear solver
-          let hv? ← if v.hasFVar then pure (← (omegaProve goal).run #[]).1 else observing? (m := MetaM) (decideChecked goal)
-          let some hv := hv? | do
-            cmLog fun _ => return s!"call: the result is not {n} on the path\n{← ppGoal k}"
-            throwError "call: the result is not the count {n} on path {eqs.size} of {ks.size}"
-          mkAppM ``BitVec.eq_of_toNat_eq #[← mkEqTrans hv (← mkEqSymm hc)]
+          let some h ← clzEq x v (wordLit? v) | do
+            cmLog fun _ => return s!"call: the result is not the count of leading zeros of {← ppExpr x} on the path\n{← ppGoal k}"
+            throwError "call: the result is not the count of leading zeros on path {eqs.size} of {ks.size}"
+          mkAppM ``BitVec.eq_of_toNat_eq #[h]
       eqs := eqs.push h
       ends := ends.push k
     -- the rest of the function for this result, any scratch registers and any flags
