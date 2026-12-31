@@ -78,6 +78,8 @@ structure ES where
   firsts : Std.HashMap FVarId Bool := {}
   /-- in a thread of its own, which starts no other one -/
   inThread : Bool := false
+  /-- a load from a table was proved by the rule for long tables, which runs only where the general search has failed -/
+  longTab : Bool := false
   nat : Std.HashMap FVarId (Expr × Array FVarId) := {}
 
 abbrev X := ReaderT Cx (StateRefT ES MetaM)

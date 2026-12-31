@@ -727,17 +727,17 @@ def asItStands (g : MVarId) : MetaM Bool := g.withContext do
     let t ← instantiateMVars (← inferType h)
     return (← isProp t) && !t.isAppOf ``Env.Ok && !(t.isForall && !t.isArrow)
   if (ty.find? fun s => s.isConstOf ``Image.rom).isSome then
-    let small ← smallBounds
-    if min w (small.getD (mkFVar v) w) > 22 then return false
-    let some h ← truthProve ty hyps (boundOf small) (maxBits := 22) (blk := true) | return false
+    let small ← wordBounds #[mkFVar v]
+    if min w (((small[mkFVar v]?).map (·.1)).getD w) > 22 then return false
+    let some h ← truthProve ty hyps (fun e => return small[e.appArg!]?) (maxBits := 22) (blk := true) | return false
     g.assign (← auxThm "goal by truth table" ty h)
     return true
   match ← boundsDecide ty hyps with
   | some (true, h) => g.assign h; return true
   | _ => return false
 
-/-- Goal at the return address: result, contract, unchanged regions. -/
-elab "cm_post" : tactic => do
+/-- Goal at the return address: result, contract, unchanged regions. With `table` at least one of its goals has to close by `asItStands`. -/
+def postGoal (table : Bool) : TacticM Unit := do
   let g ← getMainGoal
   let some w := wp? (noMData (← instantiateMVars (← g.getType))) | throwError "not a WP goal"
   let qa := w.Q.getAppArgs
@@ -808,11 +808,16 @@ elab "cm_post" : tactic => do
     else if i == 1 then
       evalTactic (← `(tactic| (first | exact True.intro | (simp only [roOk, List.drop_succ_cons, List.drop_zero, List.length_nil, List.length_cons, forall_const, reduceCtorEq, false_implies, Mm.get, implies_true, and_true, Nat.zero_add, Bool.true_eq_false]))))
     left := left ++ (← getUnsolvedGoals)
-  -- a value that comes from a long table of the image, or an input beyond every literal that the contract compares it with
-  let mut open_ := []
-  for g in left do unless ← asItStands g do open_ := open_ ++ [g]
-  setGoals open_
+  if table then
+    let open_ ← left.filterM fun g => return !(← asItStands g)
+    if open_.length == left.length then throwError "no goal about a long table"
+    if open_.isEmpty then return
+    setGoals open_
   evalTactic (← `(tactic| any_goals simp [-BitVec.toInt_setWidth, -BitVec.toInt_srem, -BitVec.toInt_add, -BitVec.toInt_sub, -BitVec.toInt_ushiftRight, hi_append, lo_append, -BitVec.setWidth_and, -BitVec.setWidth_or, -BitVec.setWidth_xor, -BitVec.toNat_setWidth, -BitVec.toNat_append, -BitVec.toNat_and, -BitVec.toNat_or, -BitVec.toNat_xor, -BitVec.toNat_not, -BitVec.toNat_shiftLeft, -BitVec.toNat_ushiftRight, -BitVec.toNat_add, -BitVec.toNat_sub, -BitVec.toNat_neg, -BitVec.toNat_mul, -BitVec.extractLsb'_toNat, linAdd, linSub, litFirst, msbLit, extApp, setApp, shrApp, -List.getD_eq_getElem?_getD, -List.headD_eq_head?_getD, List.getD_cons_zero, List.getD_cons_succ, $[$ids:ident],*, cm_val, cm_post, slice, le]))
+
+elab "cm_post" : tactic => postGoal false
+/-- `cm_post` for a path that reads a long table of the image, or for one that `cm_post` and `cm_solve` leave open. -/
+elab "cm_post_table" : tactic => postGoal true
 
 /-- Four bytes that are the digits of a sum, as one word. -/
 theorem le4_more (b0 b1 b2 b3 : Byte) (r : Nat) : b0.toNat + 256 * (b1.toNat + 256 * (b2.toNat + 256 * (b3.toNat + 256 * r))) =
@@ -1042,12 +1047,6 @@ partial def solveValue (g : MVarId) (depth : Nat := 0) : X Unit := do
         | .no h => if let some g ← viaFact g h then again g
                    return
         | .open_ =>
-          -- comparisons with literals that the bounds of the compared number decide
-          let hyps := (← getLCtx).foldl (init := #[]) fun (a : Array Expr) d => if d.isImplementationDetail then a else a.push d.toExpr
-          let hyps ← hyps.filterM fun h => do isProp (← inferType h)
-          if let some (_, h) ← boundsDecide c hyps then
-            if let some g ← viaFact g h then again g
-            return
           if (ty.eq?.map (·.1.isAppOf ``List)).getD false && depth < 9 then
             let (s1, s2) ← g.byCases c `h
             for s in #[s1, s2] do
@@ -1298,8 +1297,6 @@ where
         return true
       return false
     let h? ← truthProve ty hyps narrow
-    -- a table of the image at an index of many bits: block by block, for a few bits more
-    let h? ← if h?.isSome then pure h? else truthProve ty hyps narrow (maxBits := 22) (blk := true)
     let h? ← if h?.isSome then pure h? else do
       -- a few bits too many
       let xs ← smallVars ty
@@ -1310,7 +1307,7 @@ where
       let _ := w
       truthSplit ty x (n - (if n > 22 then 19 else 18))
     let some h := h? | return false
-    let h ← auxThm "goal by truth table" ty h
+    let h ← mkAuxTheorem ty h (zetaDelta := true)
     g.assign h
     return true
   /-- A byte of a word against a digit of a number: the whole word is compared once. -/
@@ -1674,8 +1671,15 @@ elab "cm_run" : tactic => do
        if xs.isEmpty then return #[g]
        return (← splitFor g (.vars xs)).getD #[g] : X (Array MVarId))
      for g in gs do
-      let (gs, _) ← Elab.runTactic g (← `(tactic| cm_strict (cm_post <;> cm_solve)))
-      unless gs.isEmpty do throwError "open goals"
+      let run (table : Bool) : X Unit := do
+        let (gs, _) ← Elab.runTactic g (← if table then `(tactic| cm_strict (cm_post_table <;> cm_solve)) else `(tactic| cm_strict (cm_post <;> cm_solve)))
+        unless gs.isEmpty do throwError "open goals"
+      -- the rules for long tables come first only on a path that was already open without them, at its load; elsewhere they come last
+      let first := (← get).longTab
+      let saved ← Meta.saveState
+      try run first catch ex =>
+        saved.restore
+        try run (!first) catch _ => throw ex
     let saved ← Meta.saveState
     let (_, st) ← try ((runAll finish g).run cx).run {} catch ex => do
       -- an unknown number of iterations, or one that this path could not count: once more with loop summaries

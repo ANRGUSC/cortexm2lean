@@ -1098,17 +1098,9 @@ def smallBounds : MetaM (Std.HashMap Expr Nat) := do
     let bound? : Option (Expr × Nat) := match t.getAppFnArgs with
       | (``LT.lt, #[_, _, a, b]) => (num b).map (a, · - 1)
       | (``LE.le, #[_, _, a, b]) => (num b).map (a, ·)
-      | (``Eq, #[_, a, b]) => if a.isAppOfArity ``HShiftRight.hShiftRight 6 then (num b).map (a, ·) else none
       | _ => none
     if let some (a, n) := bound? then
       let x := if a.isAppOfArity ``BitVec.toNat 2 then a.appArg! else a
-      -- a bound on a word shifted right bounds the word
-      let (x, n) := match x.getAppFnArgs with
-        | (``HShiftRight.hShiftRight, #[_, cTy, _, _, y, c]) =>
-          match (if cTy.isConstOf ``Nat then c.nat? <|> c.rawNatLit? else none) with
-          | some cn => if cn < 64 then (y, (n + 1) * 2 ^ cn - 1) else (x, n)
-          | none => (x, n)
-        | _ => (x, n)
       let k := if n == 0 then 1 else n.log2 + 1
       small := small.insert x (min k (small.getD x 1000))
   return small
@@ -1119,22 +1111,8 @@ def boundOf (small : Std.HashMap Expr Nat) (e : Expr) : MetaM (Option (Nat × Ex
   let lt ← mkAppM ``LT.lt #[e, ← mkAppM ``HPow.hPow #[mkNatLit 2, mkNatLit k]]
   for d in ← getLCtx do
     if d.isImplementationDetail then continue
-    unless (d.type.find? (· == e.appArg!)).isSome do continue
-    -- a fact about the word shifted right, as a fact about the number
-    if (d.type.find? fun s => s.isAppOfArity ``HShiftRight.hShiftRight 6).isSome then
-      let r ← (try
-        match ← wordFact d.toExpr with
-        | some (y, _, _, f) =>
-          if y == e.appArg! then
-            match ← omegaFacts #[f] (← mkAppM ``LT.lt #[e, mkNatLit (2 ^ k)]) with
-            | some h => pure (some (k, ← mkExpectedTypeHint h lt))
-            | none => pure none
-          else pure none
-        | none => pure none
-      catch _ => pure none : MetaM (Option (Nat × Expr)))
-      if r.isSome then return r
-      continue
     unless d.type.isAppOf ``LT.lt || d.type.isAppOf ``LE.le do continue
+    unless (d.type.find? (· == e.appArg!)).isSome do continue
     let n ← mkFreshExprMVar (← mkArrow d.type (← mkAppM ``LT.lt #[e, mkNatLit (2 ^ k)]))
     let ok ← (try
       let known := (← getLCtx).getFVarIds
@@ -1147,6 +1125,21 @@ def boundOf (small : Std.HashMap Expr Nat) (e : Expr) : MetaM (Option (Nat × Ex
     catch _ => return false : MetaM Bool)
     if ok then return some (k, ← mkExpectedTypeHint (mkApp (← instantiateMVars n) d.toExpr) lt)
   return none
+
+/-- As `smallBounds` for the words `xs`, also from facts about a word shifted right. For the long tables only. -/
+def wordBounds (xs : Array Expr) : MetaM (Std.HashMap Expr (Nat × Expr)) := do
+  let mut out : Std.HashMap Expr (Nat × Expr) := {}
+  for d in ← getLCtx do
+    if d.isImplementationDetail then continue
+    unless ← isProp d.type do continue
+    let some (x, some u, _, f) ← wordFact d.toExpr | continue
+    unless xs.contains x do continue
+    let k := if u == 0 then 1 else u.log2 + 1
+    if ((out[x]?).map (·.1)).getD 1000 ≤ k then continue
+    let e ← mkAppM ``BitVec.toNat #[x]
+    let some h ← omegaFacts #[f] (← mkAppM ``LT.lt #[e, mkNatLit (2 ^ k)]) | continue
+    out := out.insert x (k, ← mkExpectedTypeHint h (← mkAppM ``LT.lt #[e, ← mkAppM ``HPow.hPow #[mkNatLit 2, mkNatLit k]]))
+  return out
 
 /-- `decideP` by the truth table, for a condition on few input bits. `open_` if all facts about these inputs were used. -/
 def decideTT (P : Expr) : MetaM (Option (Decision × Option UInt64)) := do
@@ -1961,6 +1954,7 @@ where
           match ← numberFact iN (← mkEq (← mkAppM ``HMod.hMod #[iN, mkNatLit sz.bytes]) (mkNatLit 0)) with
           | some h => pure h
           | none => pure hs
+        modifyThe ES fun s => { s with longTab := true }
         return some (← load n hi hs (← whole n))
       return none
     if let some r ← long then return r
