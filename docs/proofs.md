@@ -25,8 +25,9 @@ the same for every function. `MeetsContract` fixes only the ranges that the code
 - The row keeps the cause why the claim for any data failed (`any_data`).
 
 The label stays `conditional`, and the row says why (`start`), where that theorem can't be derived: a writable section is thread-local, not in one
-writable segment or overlaps another; a reached range covers padding between two sections, which the importer joins over gaps of up to 3 bytes; or no input is
-shown to fit beside the sections. `tests/fixtures/startdata` has these cases.
+writable segment or overlaps another; a reached range covers padding between two sections, which the importer joins over gaps of up to 3 bytes; no input is
+shown to fit beside the sections; or the time or memory limit ends one of these small theorems. The witness of `MeetsContract` is compiled before them, so the
+label `conditional` doesn't depend on them. `tests/fixtures/startdata` has these cases.
 
 The theorem covers a call in a state where the image's initialised memory has not changed since it was loaded. It says nothing about other start states,
 nothing shows that a caller is in such a state, and a function that changes this memory leaves the premise false for the next call.

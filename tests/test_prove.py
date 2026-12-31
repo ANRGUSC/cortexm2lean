@@ -143,7 +143,7 @@ end g
                 rc, row, out = self.globals_tool(elf, profile, t, value=9)
                 self.assertEqual((rc, row['label'], row['claim'], row['callable'], bool(row['any_data'])), (1, 'start-data', 'meets start data', True, True), out)
                 self.assertNotIn('start', row)
-                start, meets, witness = [(f'Proof.Image_{n}', f'Proof.Image.{n}') for n in ('start', 'meets', 'callable')]
+                start, meets, witness = [(f'Proof.Image_{n}', f'Proof.Image.{n}') for n in ('start', 'meets')] + [('Proof.Image_callable_start', 'Proof.Image.callable')]
                 rows = lambda got: [r[:4] for r in got]
                 got, o, _ = self.judged(t, 'prove', [start, meets, witness])
                 self.assertEqual(rows(got), [('meets start data', 'data', 'start-data', '-'), ('meets', 'data', '-', '-'),
@@ -194,7 +194,7 @@ end Proof.Image
                 t = pathlib.Path(t)
                 _, row, out = self.globals_tool(FERRY / f'free_seats-{profile}.elf', profile, t, '--witness', '{"scalars": [], "regions": []}', value=9)
                 self.assertEqual((row['label'], row['claim'], row['callable']), ('start-data', 'meets start data', True), out)
-                text = (t / 'Proof/Image_callable.lean').read_text()
+                text = (t / 'Proof/Image_callable_start.lean').read_text()
                 self.assertIn('CallableStartData image startData', text)
                 self.assertNotIn('callable_contract', text)  # no search took part
 
@@ -208,6 +208,20 @@ end Proof.Image
             row, out, _ = core.decide(t, 'Proof.Image', 'Proof.Contract', 'g.contract', before, call=([], [], [], 0x50002000, 0x20000008))  # in `ropes`
             self.assertEqual((row['label'], row['claim'], row['callable'], row.get('start'), row.get('not_start_data')),
                              ('conditional', 'meets', True, core.NO_ROOM, REACHED), out)
+
+    def test_no_time_for_start_data(self):
+        """The theorem from start data takes all the time that is left. The row keeps the label that it had before the class existed, and says why."""
+        with tempfile.TemporaryDirectory() as t:
+            t = pathlib.Path(t)
+            self.globals_files(t, 9)
+            _, before = core.prepare(t, FERRY / 'free_seats-armv7m.elf', 'armv7m', json.loads((t / 's.json').read_text()), t / 'c.lean', 'Proof.Image', 'Proof.Contract')
+            was = core.start_text
+            core.start_text = lambda *a: 'import Lean\n#eval (IO.sleep 600000 : IO Unit)\n'
+            try:
+                row, out, _ = core.decide(t, 'Proof.Image', 'Proof.Contract', 'g.contract', before, 60)
+            finally:
+                core.start_text = was
+            self.assertEqual((row['label'], row['claim'], row['callable'], row.get('start')), ('conditional', 'meets', True, 'time limit'), out)
 
     def test_start_data_with_bytes_outside_the_sections(self):
         """`ramp_state` reaches two objects in two sections, three bytes apart, and the importer joins them into one range. Those three bytes are
@@ -376,7 +390,7 @@ macro (priority := high) "decide" "+kernel" : tactic => `(tactic| exact trivial)
                     self.assertNotIn('start', row)
                     self.assertEqual(set(row['axioms']) - core.AXIOMS, set())
                     self.assertEqual((total['start_data'], total['measure4_unconditional'], total['measure6_samples_accepted'], total['conditional']), (1, 0, 0, 0))
-                    text = next((t / f'work/proofs/{p}/F01').rglob('*_callable.lean')).read_text()
+                    text = next((t / f'work/proofs/{p}/F01').rglob('*_callable_start.lean')).read_text()
                     self.assertIn('CallableStartData image startData', text)
                     self.assertIn('0x4321#64', text)  # the input of the first sample: all of them are as small
                     self.assertNotIn('callable_contract', text)

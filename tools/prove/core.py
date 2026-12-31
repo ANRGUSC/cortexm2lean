@@ -292,8 +292,10 @@ def decide(out, mod, contract_mod, contract, before, seconds=LIMIT_S, call=None,
         for name, claim in ([('meets_any', 'MeetsContractAnyData')] if data else []) + [('meets', 'MeetsContract')]:
             t, why, o = attempt(name, theorem(mod, contract_mod, contract, 'meets', claim), end - time.time() - keep)
             if t:
-                s, w, more = None, None, {}
-                if data and name == 'meets':
+                # the witness of the older claims comes first: whatever happens to the small theorems after it, the row keeps the label that it had
+                w, _, _ = attempt('callable', callable_text(mod, contract_mod, contract, call), seconds)
+                s, more = None, {}
+                if w and data and name == 'meets':
                     # Only where `conditional` was the label before the class existed: the claim for any data failed. The small theorems
                     # are compiled before the judge runs, in the seconds kept back, and all are judged once.
                     more = {'any_data': open_ or 'not tried'}
@@ -305,12 +307,11 @@ def decide(out, mod, contract_mod, contract, before, seconds=LIMIT_S, call=None,
                         if not s:
                             more['start'] = why if why in ('time limit', 'memory limit') else OUTSIDE if 'is false' in o else cause(o)
                         else:
-                            w, why, o = attempt('callable', callable_text(mod, contract_mod, contract, call, True), seconds)
-                            if not w:  # only a failed search or a false condition says that nothing fits
+                            w2, why, o = attempt('callable_start', callable_text(mod, contract_mod, contract, call, True), seconds)
+                            w = w2 or w
+                            if not w2:  # only a failed search or a false condition says that nothing fits
                                 s, more['start'] = None, (why if why in ('time limit', 'memory limit') else
                                                           NO_ROOM if 'is false' in o or 'no allowed input' in o else NO_WITNESS)
-                if not w:
-                    w, _, _ = attempt('callable', callable_text(mod, contract_mod, contract, call), seconds)
                 row['callable'] = w is not None
                 if not w:
                     return dict(row, label='inconclusive', cause=EMPTY), '\n'.join(log), f
