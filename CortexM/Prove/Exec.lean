@@ -67,6 +67,8 @@ structure ES where
   due : Option Nat := none
   /-- heads of loops for which a trial run on this path has failed -/
   hopeless : List Nat := []
+  /-- the last trial run stopped at a condition that a case split settles -/
+  retry : Bool := false
   /-- in a thread of its own, which starts no other one -/
   inThread : Bool := false
   nat : Std.HashMap FVarId (Expr × Array FVarId) := {}

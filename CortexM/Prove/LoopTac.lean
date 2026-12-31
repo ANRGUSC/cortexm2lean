@@ -343,13 +343,15 @@ def planLoop (w : WPv) (h last len : Nat) : X (Option Plan) := do
       invs := invs.filter (!b.contains ·)
     throwError "invariants"
   let r ← tryCatchRuntimeEx (do let r ← act; return Except.ok r) fun ex => return .error (← ex.toMessageData.toString)
-  saved.restore; set st
+  -- the trial may only wait for a case split that the run makes at its next step: ask again after it
+  let split := (← get).want matches some (.cond _)
+  saved.restore; set { st with retry := split }
   match r with
   | .ok p =>
     if let some p := p then
       cmLog fun _ => return s!"loop {h}: steps {p.steps} invariants {← p.invs.mapM fun e => return toString (← ppExpr e)}"
     return p
-  | .error m => modify fun s => { s with hopeless := h :: s.hopeless }
+  | .error m => unless split do modify fun s => { s with hopeless := h :: s.hopeless }
                 cmLog fun _ => return s!"loop {h}: no summary: {m}"
                 return none
 
@@ -393,7 +395,11 @@ def startLoop (g : MVarId) (w : WPv) (h : Nat) : X (Option MVarId) := g.withCont
   let p? ← planLoop w h last len
   let t1 ← IO.monoMsNow
   cmLog fun _ => return s!"plan {h} {last} {t1 - t0} ms"
-  let some p := p? | modify fun s => { s with unroll := (h, last) :: s.unroll }; return none
+  let some p := p? | do
+    -- after a failure that is none, the loop is asked again at its next iteration or after the split
+    if (← get).hopeless.contains h || !(← get).retry then modify fun s => { s with unroll := (h, last) :: s.unroll }
+    modify fun s => { s with retry := false }
+    return none
   let cs := listElems w.C
   let act : Y MVarId := do
     let S ← p.inside w true fun i fl ts w1 => do
