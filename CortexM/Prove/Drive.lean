@@ -746,6 +746,13 @@ where
       return none
     tryCatchRuntimeEx body handler
 
+/-- As `omegaProve`, with the facts that are about `x` and at most one other variable only. Fails fast. -/
+def omegaAbout (x : FVarId) (p : Expr) : Y (Option Expr) := do
+  let near := (← natFacts).filterMap fun (e, vs) => if vs.contains x && vs.size ≤ 2 then some e else none
+  if near.isEmpty then return none
+  modifyThe ES fun s => { s with omegas := s.omegas + 1 }
+  omegaProve.core near p
+
 partial def flagProj (n : Name) (f : Expr) : Option Expr :=
   match f.getAppFnArgs with
   | (``logicFlags, #[f0, c, r]) =>
