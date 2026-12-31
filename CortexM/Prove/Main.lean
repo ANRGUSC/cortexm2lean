@@ -1132,6 +1132,13 @@ partial def solveValue (g : MVarId) (depth : Nat := 0) : X Unit := do
     if let some h := (← refuteFacts.run #[]).1 then
       g.assign (← mkFalseElim (← g.getType) h)
       return
+    -- a fact with alternatives: each of them alone
+    if ty.isConstOf ``False && depth < 6 then
+      for d in (← getLCtx).decls.toList.reduceOption.reverse do
+        if d.isImplementationDetail || !(← instantiateMVars d.type).isAppOfArity ``Or 2 then continue
+        for a in ← g.cases d.fvarId do
+          if let some g ← splitFacts a.mvarId then solveValue g (depth + 1)
+        return
     -- an inequation of two words that are equal bit by bit
     if ty.isConstOf ``False then
       for d in (← getLCtx).decls.toList.reduceOption.reverse.take 4 do
@@ -1389,20 +1396,24 @@ where
       let cx ← Simp.mkContext (config := { failIfUnchanged := false }) (simpTheorems := #[ts]) (congrTheorems := ← getSimpCongrTheorems)
       let (some g, _) ← simpTarget g cx #[← Simp.getSimprocs] | return
       byCondition g depth (fuel - 1)
-    match (← (decideP c).run #[]).1 with
+    let known ← (decideP c).run #[]
+    if let .no h := known.1 then return ← useFact g h
+    -- inside one stored value: each of its bytes alone
+    if let some (j, lo, hi) := span? c then
+      let mut g := g
+      for k in [lo:hi] do
+        let (s1, s2) ← g.withContext do g.byCases (← mkEq j (mkNatLit k)) `hoff
+        let g1 ← subst s1.mvarId s1.fvarId
+        let gs ← script g1 (← `(tactic| (simp [getD_append, getD_slice, getD_take, getD_drop, getD_bytes, getD_replicate, cm_val, CC2Lean.bytes, extApp, setApp, shrApp, List.getD_cons_zero, List.getD_cons_succ, -List.getD_eq_getElem?_getD])))
+        for g' in gs do byCondition g' depth (fuel - 1)
+        g := s2.mvarId
+      if let some h ← g.withContext do return (← (omegaProve (mkConst ``False)).run #[]).1 then
+        return ← g.withContext do g.assign (← mkFalseElim (← g.getType) h)
+      let some h ← g.withContext do return (← (omegaProve (mkNot c)).run #[]).1 | throwError "offsets"
+      return ← useFact g (← g.withContext <| mkEqFalse h)
+    match known.1 with
     | .yes h | .no h => useFact g h
     | .open_ =>
-      -- inside one stored value: each of its bytes alone
-      if let some (j, lo, hi) := span? c then
-        let mut g := g
-        for k in [lo:hi] do
-          let (s1, s2) ← g.withContext do g.byCases (← mkEq j (mkNatLit k)) `hoff
-          let g1 ← subst s1.mvarId s1.fvarId
-          let gs ← script g1 (← `(tactic| (simp [getD_append, getD_slice, getD_take, getD_drop, getD_bytes, getD_replicate, cm_val, CC2Lean.bytes, extApp, setApp, shrApp, List.getD_cons_zero, List.getD_cons_succ, -List.getD_eq_getElem?_getD])))
-          for g' in gs do byCondition g' depth (fuel - 1)
-          g := s2.mvarId
-        let some h ← g.withContext do return (← (omegaProve (mkNot c)).run #[]).1 | throwError "offsets"
-        return ← useFact g (← g.withContext <| mkEqFalse h)
       let (s1, s2) ← g.byCases c `h
       useFact s1.mvarId (← s1.mvarId.withContext <| mkEqTrue (mkFVar s1.fvarId))
       useFact s2.mvarId (← s2.mvarId.withContext <| mkEqFalse (mkFVar s2.fvarId))
