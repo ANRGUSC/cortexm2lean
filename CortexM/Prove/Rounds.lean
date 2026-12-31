@@ -74,13 +74,24 @@ def visibleFacts : MetaM (Array LocalDecl) := do
     if ← isProp t then out := out.push d
   return out
 
-/-- An upper bound that the operations of a word give, if it leaves out the upper half. -/
+/-- An upper bound of a word, if its operations keep it below 2^16. The value for unknowns with all bits set is tried first: a high half that is put
+together from partial products is smaller than the bounds of its parts say. -/
 def smallBound (v : Expr) : X (Option (Nat × Expr)) := do
   let some k := Rounds.bound? v | return none
   unless k < 65536 do return none
-  cmLog fun _ => return s!"small {k}"
-  let some h := (← (omegaProve (leE (wordNat v) (mkNatLit k))).run #[]).1 | return none
-  return some (k, h)
+  let prove (k : Nat) : X (Option (Nat × Expr)) := do
+    return (← (omegaProve (leE (wordNat v) (mkNatLit k))).run #[]).1.map (k, ·)
+  let easy ← numberUpper (wordNat v)
+  let mut ones : Std.HashMap Expr (Option (Array Nat)) := {}
+  for x in ← smallVars v do
+    if let some w := Rounds.width? (← instantiateMVars (← inferType x)) then ones := ones.insert x (some (.replicate Rounds.samples (2 ^ w - 1)))
+  let (top, _) ← (Rounds.value v).run ones
+  if let some m := top.bind (·[0]?) then
+    unless (easy.map (·.1)).any (· ≤ m) do if let some r ← prove m then return some r
+  match easy with
+  | some (u, h) => if u < 65536 then return some (u, mkExpectedPropHint h (leE (wordNat v) (mkNatLit u)))
+  | none => pure ()
+  prove k
 
 /-- Which values of the state get names: whole words of the input, which the contract reads as numbers; computed values as well; or, at the end of a
 path, only those that take more than one operation. -/
@@ -107,7 +118,8 @@ partial def nameState (g : MVarId) (what : Named) (fuel : Nat := 64) : X MVarId 
       if (v.find? fun e => e.isAppOf ``Mem.read).isSome then
         -- a value from a table: its index
         for t in Rounds.subterms v fun t => t.isAppOfArity ``Mem.read 3 && !t.appArg!.hasLooseBVars do
-          if let (``HAdd.hAdd, #[_, _, _, _, i, _]) := t.appArg!.getAppFnArgs then if computed i then out := out.push i
+          if let (``HAdd.hAdd, #[_, _, _, _, i, _]) := t.appArg!.getAppFnArgs then
+            if what != .inputs && Rounds.ops i ≥ 1 && (i.find? fun e => e.isFVar && bases.contains e.fvarId!).isNone then out := out.push i
       else if what != .inputs && computed v || what != .atEnd && v.isAppOfArity ``HAppend.hAppend 6 then out := out.push v
     return out.foldl (init := none) fun (m : Option Expr) v => match m with
       | some u => if v.approxDepth < u.approxDepth then some v else m
@@ -140,7 +152,7 @@ partial def nameState (g : MVarId) (what : Named) (fuel : Nat := 64) : X MVarId 
       let f ← mkLambdaFVars #[mkFVar x] (leE (wordNat (mkFVar x)) (mkNatLit k))
       let hk ← mkAppM ``Eq.mpr #[← mkCongrArg f (mkFVar h), hk]
       return (← (← g.assert `hbnd (leE (wordNat (mkFVar x)) (mkNatLit k)) hk).intro1P).2
-  cmLog fun _ => return "named"
+  cmLog fun _ => return s!"named{if bound.isSome then ", small" else ""}"
   nameState g what (fuel - 1)
 
 /-- Statements about one round that are proved so far, or could not be proved. Leaves share them. -/
