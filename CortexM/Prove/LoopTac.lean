@@ -316,7 +316,8 @@ def convE (w : WPv) (r' C' hr hC h : Expr) : MetaM Expr :=
 
 /-- Summarise the loop at the head of which the goal is, if there is one. The new goal is any iteration of it. -/
 def startLoop (g : MVarId) (w : WPv) (h : Nat) : X (Option MVarId) := g.withContext do
-  unless w.r.isAppOfArity ``regs 16 && w.it.nat?.getD 0 == 0 do return none
+  let some it ← getBitVecValue? w.it | return none
+  unless w.r.isAppOfArity ``regs 16 && it.2.toNat == 0 do return none
   let some last ← lastBranch? h | return none
   if (← get).unroll.contains (h, last) then return none
   let some p ← planLoop w h last | modify fun s => { s with unroll := (h, last) :: s.unroll }; return none

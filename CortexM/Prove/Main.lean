@@ -969,7 +969,9 @@ partial def solveValue (g : MVarId) (depth : Nat := 0) : X Unit := do
           return ← solveMout g depth
         else if depth < 9 then
           let gs ← script g (← `(tactic| simp -failIfUnchanged [List.range, List.range.loop, bytes, splice, slice, -List.getD_eq_getElem?_getD, -BitVec.toNat_setWidth, -BitVec.toNat_append, cm_val, extApp, setApp, shrApp]))
-          for g in gs do solveValue g (depth + 1)
+          for g in gs do
+            let new ← instantiateMVars (← g.getType)
+            if new == ty && (a.isFVar || b.isFVar) then solveList g depth else solveValue g (depth + 1)
           return
     | _ => pure ()
     let ty ← instantiateMVars (← g.getType)
@@ -1319,6 +1321,17 @@ where
     let gs ← script gr (← `(tactic| ((try simp only [Mm.get]); (try simp only [List.getD_cons_zero, List.getD_cons_succ, getD_flat, getD_append, getD_slice, getD_take, getD_drop, List.length_reverse, bytes_length]); first | rfl | skip)))
     for g in gs do solveValue g depth
 
+  /-- Lists of unknown length: the same length, and the same byte at every index. -/
+  solveList (g : MVarId) (depth : Nat) : X Unit := do
+    let [g1, g2] ← g.apply (mkConst ``getD_ext) | throwError "lists"
+    for g in ← script g1 (← `(tactic| cm_lengths)) do
+      g.withContext do
+        let some h := (← (omegaProve (← g.getType)).run #[]).1 | throwError "length {← ppGoal g}"
+        g.assign h
+    let (_, g2) ← g2.introN 2 [`j, `hj]
+    g2.withContext do
+      if let some h := (← (omegaProve (mkConst ``False)).run #[]).1 then g2.assign (← mkFalseElim (← g2.getType) h)
+      else solveFilled g2 depth
   /-- Byte `j` of contents that a loop has filled, for any `j`: it is in the filled part or not. -/
   solveFilled (g : MVarId) (depth : Nat) : X Unit := do
     let gs ← script g (← `(tactic| (simp only [Mm.get, fill, gen_one, Size.bytes, getD_flat, flat_len, getD_append, getD_slice, getD_take, getD_drop, getD_bytes,
