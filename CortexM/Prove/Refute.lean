@@ -1,5 +1,6 @@
 import CortexM.Machine.Entry
 import CortexM.Machine.Lemmas
+import CortexM.Machine.StartData
 import Lean
 /-! A contract that the compiled code does not meet: one input with its whole run is the proof. -/
 namespace CortexM.Prove
@@ -97,12 +98,24 @@ def findIn (img : Image) (g : Signature) (c : Contract) : Option (List Nat × Li
   | none => (shapes g.params).findSome? fun ls => (smallArgs ((ls ++ ls.map (· / 2) ++ [0, 1, 2, 3, 4, 8]).eraseDups) g.params).findSome? fun vs =>
       [0, 1, 255].findSome? fun b => ok ⟨vs.map (BitVec.ofNat 64), ls.map fun n => List.replicate n (BitVec.ofNat 8 b)⟩
 
-/-- Proof of `Callable ..` by an input at the edge of the types, if there is one. -/
+/-- The image with `d` as its writable data. -/
+def withData (img : Image) (d : List Chunk) : Image := { img with data := d }
+
+/-- Proof of `Callable ..` by an input at the edge of the types, if there is one. For `CallableStartData ..` the same search
+runs on the image that has all start data as its writable data, so the input fits beside all of it. -/
 elab "callable_contract" : tactic => do
-  let_expr Callable img sig c := ← instantiateMVars (← (← getMainGoal).getType) | throwError "not a Callable goal"
+  let ty ← instantiateMVars (← (← getMainGoal).getType)
+  let (img, sig, c, start) ← match_expr ty with
+    | Callable img sig c => pure (img, sig, c, false)
+    | CallableStartData img d sig c => pure (← mkAppM ``withData #[img, d], sig, c, true)
+    | _ => throwError "not a Callable goal"
   let some (vs, rs) ← evalFindI (← mkAppM ``findIn #[img, sig, c]) | throwError "no allowed input among those tried"
   let sg ← Term.exprToSyntax sig
-  evalTactic (← `(tactic| exact ⟨(⟨List.map ofNat64 $(quote vs), List.map ofBytes $(quote rs)⟩ : In),
-    plainLayout $sg ⟨List.map ofNat64 $(quote vs), List.map ofBytes $(quote rs)⟩, by decide +kernel, by decide +kernel⟩))
+  if start then
+    evalTactic (← `(tactic| exact ⟨(⟨List.map ofNat64 $(quote vs), List.map ofBytes $(quote rs)⟩ : In),
+      plainLayout $sg ⟨List.map ofNat64 $(quote vs), List.map ofBytes $(quote rs)⟩, by decide +kernel, by decide +kernel, by decide +kernel⟩))
+  else
+    evalTactic (← `(tactic| exact ⟨(⟨List.map ofNat64 $(quote vs), List.map ofBytes $(quote rs)⟩ : In),
+      plainLayout $sg ⟨List.map ofNat64 $(quote vs), List.map ofBytes $(quote rs)⟩, by decide +kernel, by decide +kernel⟩))
 
 end CortexM.Prove
