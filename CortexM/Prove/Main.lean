@@ -421,6 +421,7 @@ empty caches. -/
 def isolated (g : MVarId) (act : MVarId → X Unit) : X Unit := do
   let saved ← Meta.saveState
   let nat := (← get).nat
+  let st ← get
   act g
   let ty ← instantiateMVars (← g.getType)
   let h ← instantiateMVars (mkMVar g)
@@ -434,7 +435,8 @@ def isolated (g : MVarId) (act : MVarId → X Unit) : X Unit := do
   setEnv env
   -- the kernel checks the theorem in one of these tasks, which also holds its error if there is one
   modifyThe Core.State fun s => { s with snapshotTasks := tasks }
-  modify fun s => { s with nat := nat }
+  -- what this path has learnt about loops is not for the next one, or the result would depend on which paths run in the other thread
+  modify fun s => { s with nat := nat, unroll := st.unroll, opens := st.opens, due := st.due, hopeless := st.hopeless, retry := st.retry, atHead := st.atHead }
   g.assign h
 
 /-- Add the constant `n` of other environments, and all that it needs. The kernel checks each of them here. -/
@@ -1143,6 +1145,11 @@ partial def solveValue (g : MVarId) (depth : Nat := 0) : X Unit := do
     if let some h := (← refuteFacts.run #[]).1 then
       g.assign (← mkFalseElim (← g.getType) h)
       return
+    -- facts that contradict each other in their conditions
+    if (ty.isConstOf ``False || !ty.hasFVar) && depth < 6 then
+      let g' ← if ty.isConstOf ``False then pure g else g.exfalso
+      if ← refuteCases g' then return
+      if g' != g then throwError "not solved: {← ppGoal g'}"
     -- a fact with alternatives: each of them alone
     if ty.isConstOf ``False && depth < 6 then
       for d in (← getLCtx).decls.toList.reduceOption.reverse do
@@ -1161,6 +1168,48 @@ partial def solveValue (g : MVarId) (depth : Nat := 0) : X Unit := do
           return
     throwError "not solved: {← ppGoal g}"
 where
+  /-- For the goal `False`: the conditions inside of facts (under `∧`, `∨`, `¬`, `if`, `decide`) that the other facts decide are evaluated, others are tried
+  both ways, until a fact is false in each case. -/
+  refuteCases (g : MVarId) (fuel : Nat := 4) : X Bool := g.withContext do
+    let atom (e : Expr) : Bool := (e.isAppOfArity ``Eq 3 || e.isAppOfArity ``LE.le 4 || e.isAppOfArity ``LT.lt 4) && !e.hasLooseBVars && e.hasFVar
+    let mut facts : Array LocalDecl := #[]; let mut atoms : Array Expr := #[]
+    for d in ← getLCtx do
+      if d.isImplementationDetail then continue
+      let t ← instantiateMVars d.type
+      if t.isForall || t.isAppOf ``Env.Ok || t.isAppOf ``Again || !(← isProp t) then continue
+      let mut here := #[]; let mut todo := #[t]; let mut n := 0
+      while !todo.isEmpty && n < 200 do
+        let e := todo.back!; todo := todo.pop; n := n + 1
+        if let .app .. := e then
+          if e.isAppOfArity ``Decidable.decide 2 || e.isAppOfArity ``ite 5 then
+            let p := e.getAppArgs[if e.isAppOf ``ite then 1 else 0]!
+            if atom p then here := here.push p
+          else if e.isAppOfArity ``And 2 || e.isAppOfArity ``Or 2 || e.isAppOfArity ``Not 1 then
+            for p in e.getAppArgs do if atom p then here := here.push p
+          todo := todo ++ e.getAppArgs
+      if (t.not?.map atom).getD false then here := here.filter (· != t.appArg!)
+      if here.isEmpty then continue
+      facts := facts.push d
+      for p in here do unless atoms.contains p || atoms.size ≥ 12 do atoms := atoms.push p
+    if facts.isEmpty then return false
+    let cx ← read
+    let mut ts := cx.sctx.simpTheorems; let mut unknown : Option Expr := none
+    for p in atoms do
+      match (← (decideP p).run #[]).1 with
+      | .yes h | .no h => ts := ts.push (← ({} : SimpTheorems).add (.stx `h .missing) #[] h)
+      | .open_ => if unknown.isNone then unknown := some p
+    for d in facts do
+      let r := (← simp (← instantiateMVars d.type) (cx.sctx.setSimpTheorems ts) cx.procs).1
+      if r.expr.isConstOf ``False then
+        g.assign (← match r.proof? with | some p => mkEqMP p d.toExpr | none => pure (mkExpectedPropHint d.toExpr r.expr))
+        return true
+    let some p := unknown | return false
+    if fuel == 0 then return false
+    let saved ← Meta.saveState
+    let (s1, s2) ← g.byCases p `h
+    if ← refuteCases s1.mvarId (fuel - 1) then if ← refuteCases s2.mvarId (fuel - 1) then return true
+    saved.restore
+    return false
   /-- By the truth table, for goals about few input bits. -/
   truth (g : MVarId) : X Bool := g.withContext do
     let ty ← instantiateMVars (← g.getType)
