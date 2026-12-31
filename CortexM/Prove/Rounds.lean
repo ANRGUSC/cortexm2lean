@@ -240,6 +240,7 @@ def matchWords (prove : Expr → Y (Option Expr)) (T : Expr) : X (Expr × Option
     let old := table.getD vs #[]
     if old.size < 3 then table := table.insert vs (old.push x)
   let mut T := T
+  cmLog fun _ => return s!"dbg {ns.size} names, {words.size} words, {table.size} with values, {(Rounds.subterms T Rounds.isNumber).size} numbers"
   let mut pf : Option Expr := none
   let mut failed : Std.HashSet Expr := {}
   for _ in [0:400] do
@@ -304,6 +305,11 @@ def advance (prove : Expr → Y (Option Expr)) (g : MVarId) (tested : Bool) : X 
       if tested then
         if let .no k ← ask T then return some (none, ← mkEqMP k p)
       return if T == T0 then none else some (some T, p)
+    if let some (_, p) := r then g.withContext do
+      let t0 ← IO.monoMsNow
+      let r := Kernel.check (← getEnv) (← getLCtx) (← instantiateMVars p)
+      let ok := match r with | .ok _ => "ok" | .error _ => "bad"
+      cmLog fun _ => return s!"dbg advance {ok} {(← IO.monoMsNow) - t0} ms"
     match r with
     | none => pure ()
     | some (none, p) =>

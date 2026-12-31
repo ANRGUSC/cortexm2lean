@@ -2026,6 +2026,11 @@ elab "cm_run" : tactic => do
     if (← IO.getEnv "CMROUNDS").isSome then
       let g ← holdPremises g
       g.withContext do discard <| ((runAll finish g).run (← unsafe mkCx imgE)).run { rounds := true }
+      cmLog fun _ => return s!"{← IO.monoMsNow} dbg run done"
+      let h ← instantiateMVars (mkMVar g)
+      cmLog fun _ => return s!"{← IO.monoMsNow} dbg instantiated"
+      let h' ← auxThm "whole" (← instantiateMVars (← g.getType)) h
+      cmLog fun _ => return s!"{← IO.monoMsNow} dbg whole {h'.isApp}"
       replaceMainGoal []
       return
     let found : IO.Ref (Option Proved) ← IO.mkRef none

@@ -14,7 +14,7 @@ for l in L:
         prev=(t,int(m[2]))
     m=re.match(r'^(\d+) (path|value|the other|filled|condition)',l)
     if m and t0: ev.append((round((int(m[1])-t0)/1000,1),m[2]))
-    m=re.match(r'^(round: proved in \d+ ms|round: OPEN in \d+ ms|premise: \w+ in \d+ ms|a premise excludes.*|named|goal by rounds|at the end|open|\d+ matched the goal in \d+ ms)',l)
+    m=re.match(r'^(round: proved in \d+ ms|round: OPEN in \d+ ms|premise: \w+ in \d+ ms|a premise excludes.*|named|(?:\\d+ )?dbg.*|goal by rounds|at the end|open|\d+ matched the goal in \d+ ms)',l)
     if m: ev.append((prev and round((prev[0]-t0)/1000,1),re.sub(r'^\d+ ','',m[1])))
     if l.startswith('path end'): ev.append(('-','path end failed'))
     if 'with loop summaries' in l: ev.append(('-','summaries'))
