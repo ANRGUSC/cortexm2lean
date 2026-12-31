@@ -494,7 +494,7 @@ def forked (g : MVarId) (act : MVarId → X Unit) : X (X Unit) := do
   running.set left
   -- one for each core: more would only wait, and start later without a look at the memory
   if left.size ≥ 2 then return ← here
-  unless ((← residentKB).map (· < threadsBelow)).getD false do return ← here
+  if (← residentKB).getD threadsBelow ≥ threadsBelow then return ← here
   let cx ← read; let es ← get
   let mc ← readThe Meta.Context; let ms ← getThe Meta.State
   let body (_ : Unit) : CoreM (Expr × Environment) := do
