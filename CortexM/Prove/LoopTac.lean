@@ -25,7 +25,8 @@ structure LoopStat where
   opens : Nat := 0
   deriving Inhabited
 initialize loopStat : IO.Ref LoopStat ← IO.mkRef {}
-/-- A loop with at most so many iterations is unrolled, one path for each, as long as that works. -/
+/-- Loops with at most so many iterations are unrolled, one path for each, as long as that works. For several loops in a row the numbers
+multiply. -/
 def unrollLimit : Nat := 64
 /-- Trial runs so far for a branch, in the run without summaries. A few are enough. -/
 initialize asked : IO.Ref (Std.HashMap Nat Nat) ← IO.mkRef {}
@@ -222,7 +223,9 @@ where
   offNat? (e : Expr) : Option Nat := natLit? e <|> if e.isAppOfArity ``BitVec.toNat 2 then wordLit? e.appArg! else none
 
 /-- Find a plan by trial runs. The state is as before afterwards. -/
-def planLoop (w : WPv) (h last len : Nat) : X (Option Plan) := do
+partial def planLoop (w : WPv) (h last len : Nat) (known : List Nat := []) : X (Option Plan) := do
+  -- registers for which the guess that they are a function of the index was wrong
+  let noFun ← IO.mkRef known
   let lctx ← getLCtx
   let outer (e : Expr) (ok : Array Expr := #[]) : Bool := !e.hasMVar && !e.hasAnyFVar fun f => !lctx.contains f && !ok.contains (.fvar f)
   let goal (w : WPv) : X MVarId := return (← mkFreshExprSyntheticOpaqueMVar w.expr).mvarId!
@@ -254,8 +257,6 @@ def planLoop (w : WPv) (h last len : Nat) : X (Option Plan) := do
     let some p0 ← plan.get | return none
     let decided := out == 0 || (← conds.get) == 0
     let mut p := p0
-    -- registers for which the guess that they are a function of the index was wrong
-    let noFun ← IO.mkRef ([] : List Nat)
     /- registers and stores of an arrival at the head against the plan -/
     let compare (p : Plan) (i : Expr) (w1 w' : WPv) : X (Array (Option Nat)) := do
       let mut steps := p.steps
@@ -361,7 +362,10 @@ def planLoop (w : WPv) (h last len : Nat) : X (Option Plan) := do
   let r ← tryCatchRuntimeEx (do let r ← act; return Except.ok r) fun ex => return .error (← ex.toMessageData.toString)
   -- the trial may only wait for a case split that the run makes at its next step: ask again after it
   let split := (← get).want matches some (.cond _)
+  let wrong ← noFun.get
   saved.restore; set { st with retry := split }
+  -- once more without the guesses that were wrong
+  if (r matches .error _) && wrong.length > known.length then return ← planLoop w h last len wrong
   match r with
   | .ok p =>
     if let some p := p then
@@ -405,7 +409,7 @@ def startLoop (g : MVarId) (w : WPv) (h : Nat) : X (Option MVarId) := g.withCont
   let some it ← getBitVecValue? w.it | return none
   unless w.r.isAppOfArity ``regs 16 && it.2.toNat == 0 do return none
   let some (last, len) ← lastBranch? h | return none
-  if (← get).unroll.contains (h, last) || (← get).hopeless.contains h then return none
+  if (← get).unroll.contains (h, last) || (← get).hopeless.count h ≥ 4 then return none
   let t0 ← IO.monoMsNow
   loopStat.modify fun s => { s with trials := s.trials + 1 }
   let p? ← planLoop w h last len
@@ -415,7 +419,7 @@ def startLoop (g : MVarId) (w : WPv) (h : Nat) : X (Option MVarId) := g.withCont
     -- after a failure that is none, the loop is asked again at its next iteration or after the split
     let n := (← get).retries.getD h 0
     if (← get).retry then modify fun s => { s with retries := s.retries.insert h (n + 1) }
-    if (← get).hopeless.contains h || !(← get).retry || n ≥ 4 then modify fun s => { s with unroll := (h, last) :: s.unroll }
+    if !(← get).retry || n ≥ 4 then modify fun s => { s with unroll := (h, last) :: s.unroll }
     modify fun s => { s with retry := false }
     return none
   let cs := listElems w.C
@@ -464,7 +468,7 @@ where
     return e
 
 /-- In the run without summaries: this path is at the head of a loop again after a condition in it was open, so the number of iterations is
-not known. Whether the loop has a summary and may take more than `unrollLimit` iterations. If not, the run goes on as before. -/
+not known. Whether the loop has a summary and may take more than `unrollLimit` iterations, alone or together with those before it. If not, the run goes on as before. -/
 def summaryDue (g : MVarId) (w : WPv) (h : Nat) : X Bool := g.withContext do
   let some b := (← get).due | return false
   let some (last, len) ← lastBranch? h | return false
@@ -475,9 +479,18 @@ def summaryDue (g : MVarId) (w : WPv) (h : Nat) : X Bool := g.withContext do
   asked.modify (·.insert b (n + 1))
   loopStat.modify fun s => { s with trials := s.trials + 1 }
   let some p ← planLoop w h last len | return false
+  let before := ((← get).passed.filter (·.1 != b)).foldl (fun k x => k * x.2) 1
   for v in p.invs do
     let (``LE.le, #[_, _, _, m]) := (mkApp v (wordLit 0)).headBeta.getAppFnArgs | continue
-    if let (some _, _) ← (omegaProve (leE m (mkNatLit unrollLimit))).run #[] then return false
+    let mut k := unrollLimit
+    unless (← (omegaProve (leE m (mkNatLit k))).run #[]).1.isSome do continue
+    -- a closer bound, by halves
+    while k > 1 do
+      unless (← (omegaProve (leE m (mkNatLit (k / 2)))).run #[]).1.isSome do break
+      k := k / 2
+    if before * k > unrollLimit then return true
+    modify fun s => { s with passed := (b, k) :: s.passed.filter (·.1 != b) }
+    return false
   return true
 
 /-- One store on top of the filled part `fill off (s * i) (gen s v) f0`: the filled part of the next iteration, with the proof. -/

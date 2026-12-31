@@ -436,7 +436,7 @@ def isolated (g : MVarId) (act : MVarId → X Unit) : X Unit := do
   -- the kernel checks the theorem in one of these tasks, which also holds its error if there is one
   modifyThe Core.State fun s => { s with snapshotTasks := tasks }
   -- what this path has learnt about loops is not for the next one, or the result would depend on which paths run in the other thread
-  modify fun s => { s with nat := nat, unroll := st.unroll, opens := st.opens, due := st.due, hopeless := st.hopeless, retry := st.retry, retries := st.retries, atHead := st.atHead }
+  modify fun s => { s with nat := nat, unroll := st.unroll, opens := st.opens, due := st.due, passed := st.passed, hopeless := st.hopeless, retry := st.retry, retries := st.retries, atHead := st.atHead }
   g.assign h
 
 /-- Add the constant `n` of other environments, and all that it needs. The kernel checks each of them here. -/
@@ -1305,6 +1305,11 @@ partial def solveValue (g : MVarId) (depth : Nat := 0) : X Unit := do
     if ← bitwise g then return
     if !ty.hasFVar then
       if let some h ← observing? (m := MetaM) (decideChecked ty) then g.assign h; return
+    -- a byte of a list that is built from others
+    if depth < 9 && (ty.find? fun t => t.isAppOfArity ``List.getD 4 && [``List.drop, ``List.dropLast, ``List.take, ``HAppend.hAppend, ``List.map].any (t.getAppArgs[1]!.isAppOf ·)).isSome then
+      let gs ← script g (← `(tactic| try simp only [getD_append, getD_take, getD_drop, getD_map, getD_dropLast, List.length_take, List.length_drop, List.length_append, List.length_map, List.length_dropLast]))
+      if let [g'] := gs then
+        if (← instantiateMVars (← g'.getType)) != ty then return ← byCondition g' (depth + 1)
     -- the same bytes of a list, by indices that are equal numbers
     if (ty.find? (·.isAppOfArity ``List.getD 4)).isSome then
       if let some (_, a, b) := ty.eq? then
@@ -1710,11 +1715,13 @@ where
   solveFilled (g : MVarId) (depth : Nat) : X Unit := do
     let gs ← script g (← `(tactic| (simp only [Mm.get, fill, gen_one, Size.bytes, getD_flat, flat_len, getD_append, getD_slice, getD_take, getD_drop, getD_bytes,
       getD_replicate, getD_map, getD_dropLast, getD_cons, getD_nil, List.length_dropLast, List.length_cons, List.length_nil, List.length_replicate, List.length_map, List.length_take, List.length_drop, List.length_append]; skip)))
+    cmLog fun _ => return s!"{← IO.monoMsNow} filled {gs.length}"
     for g in gs do byCondition g depth
   byCondition (g : MVarId) (depth : Nat) (fuel : Nat := 64) : X Unit := g.withContext do
     let ty ← instantiateMVars (← g.getType)
     let c? := (ty.find? fun t => t.isAppOfArity ``ite 5 && !t.getAppArgs[1]!.hasLooseBVars).map (·.getAppArgs[1]!)
     let some c := c? | leaf g depth
+    cmLog fun _ => return s!"{← IO.monoMsNow} condition {fuel} {((toString (← ppExpr c)).replace "\n" " ").take 200}"
     if fuel == 0 then throwError "not solved: {← ppGoal g}"
     let useFact (g : MVarId) (h : Expr) : X Unit := g.withContext do
       let ts ← ({} : SimpTheorems).add (.stx `h .missing) #[] h
@@ -1732,6 +1739,17 @@ where
         let gs ← script g1 (← `(tactic| (simp [getD_append, getD_slice, getD_take, getD_drop, getD_bytes, getD_replicate, cm_val, CC2Lean.bytes, extApp, setApp, shrApp, List.getD_cons_zero, List.getD_cons_succ, -List.getD_eq_getElem?_getD])))
         for g' in gs do byCondition g' depth (fuel - 1)
         g := s2.mvarId
+      -- with the facts about `j` only: a path has many others, and arithmetic would go through all their cases
+      if let some h ← g.withContext do return (← (omegaAbout j.fvarId! (mkConst ``False)).run #[]).1 then
+        return ← g.withContext do g.assign (← mkFalseElim (← g.getType) h)
+      -- a bound says as much as the values that are ruled out, and arithmetic would try each of them on both sides
+      for upper in [true, false] do
+        let b := if upper then ltE j (mkNatLit lo) else leE (mkNatLit hi) j
+        if let some h ← g.withContext do return (← (omegaAbout j.fvarId! b).run #[]).1 then
+          let old ← g.withContext do return (← getLCtx).decls.toList.reduceOption.filter fun d => !d.isImplementationDetail && implied j lo hi upper d.type
+          let mut g' := (← (← g.assert `hoff b h).intro1P).2
+          for d in old.reverse do g' ← g'.tryClear d.fvarId
+          return ← byCondition g' depth (fuel - 1)
       if let some h ← g.withContext do return (← (omegaProve (mkConst ``False)).run #[]).1 then
         return ← g.withContext do g.assign (← mkFalseElim (← g.getType) h)
       let some h ← g.withContext do return (← (omegaProve (mkNot c)).run #[]).1 | throwError "offsets"
@@ -1742,6 +1760,19 @@ where
       let (s1, s2) ← g.byCases c `h
       useFact s1.mvarId (← s1.mvarId.withContext <| mkEqTrue (mkFVar s1.fvarId))
       useFact s2.mvarId (← s2.mvarId.withContext <| mkEqFalse (mkFVar s2.fvarId))
+  /-- Whether `t` rules out only values of `j` that `j < lo` (`upper`) or `hi ≤ j` rules out as well. -/
+  implied (j : Expr) (lo hi : Nat) (upper : Bool) (t : Expr) : Bool :=
+    let range (a b : Nat) : Bool := if upper then lo ≤ a else b ≤ hi
+    match t.not? with
+    | some p => match p.eq? with
+      | some (_, x, k) => x == j && ((natEval k).any fun k => range k (k + 1))
+      | none => match span? p with
+        | some (x, a, b) => x == j && range a b
+        | none => false
+    | none => match t.getAppFnArgs with
+      | (``LT.lt, #[_, _, x, k]) => upper && x == j && ((natEval k).any (lo ≤ ·))
+      | (``LE.le, #[_, _, k, x]) => !upper && x == j && ((natEval k).any (· ≤ hi))
+      | _ => false
   /-- `lo ≤ j ∧ j < hi` for an unknown `j` and few values. -/
   span? (c : Expr) : Option (Expr × Nat × Nat) := do
     let (``And, #[a, b]) := c.getAppFnArgs | none
