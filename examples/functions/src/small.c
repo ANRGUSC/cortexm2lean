@@ -90,3 +90,50 @@ void scale_e19(uint8_t *out, const uint8_t *in) {
   a += (uint64_t)(d5 * k3);
   out[16] = (uint8_t)a; out[17] = (uint8_t)(a >> 8); out[18] = (uint8_t)(a >> 16); out[19] = (uint8_t)(a >> 24);
 }
+/* Leading zeros of a word by halving, as a routine of its own: one path for each count. */
+__attribute__((noinline)) static uint32_t lz(uint32_t x) {
+  uint32_t n = 0;
+  if (x == 0) return 32;
+  if (x >> 16 == 0) { n += 16; x <<= 16; }
+  if (x >> 24 == 0) { n += 8; x <<= 8; }
+  if (x >> 28 == 0) { n += 4; x <<= 4; }
+  if (x >> 30 == 0) { n += 2; x <<= 2; }
+  if (x >> 31 == 0) n += 1;
+  return n;
+}
+/* 1 if all three words are below 65536, else 0. The routine is called three times; its 33 paths must not be multiplied with each other.
+   ARMv6-M only: there the routine has branches. On ARMv7-M it has IT blocks, one path, and the final goal about three nested choices stays open. */
+uint32_t all_short(uint32_t a, uint32_t b, uint32_t c) { return lz(a) >= 16 && lz(b) >= 16 && lz(c) >= 16; }
+/* The next four call a small branching routine whose five paths may not be joined at its return (docs/proofs.md, step 12): the join would lose
+   what the goal needs, so each has to be proved path by path. On ARMv6-M each has 25 or 27 paths, more than are run before the join is tried. */
+/* Unused high bits of a word below 16, by comparing: one path for each count. */
+__attribute__((noinline)) static uint32_t spare(uint32_t x) {
+  if (x >= 8) return 28;
+  if (x >= 4) return 29;
+  if (x >= 2) return 30;
+  if (x >= 1) return 31;
+  return 32;
+}
+/* Unused bits of two packed four-bit readings, added up. The contract gives the number for each range of the readings. */
+uint32_t spare_pair(uint32_t v) { return spare(v & 15) + spare(v >> 4 & 15); }
+/* The same for three two-bit lanes of a byte, in a loop of three turns. */
+uint32_t spare_lanes(uint32_t lanes) {
+  uint32_t sum = 0;
+  for (int i = 0; i < 3; i++) { sum += spare(lanes & 3); lanes >>= 2; __asm__ volatile("" : "+r"(sum)); }
+  return sum;
+}
+/* Assembly: `gear` answers 0 for every speed and leaves the gear in r1, which the calling convention lets it overwrite. The caller knows that
+   and reads r1 after each of two calls. */
+__asm__(".syntax unified\n.thumb\n.section .text.gear,\"ax\",%progbits\n.p2align 2\n.thumb_func\n.type gear,%function\ngear:\n"
+  "  movs r1, #1\n  cmp r0, #12\n  blo 1f\n  movs r1, #2\n  cmp r0, #25\n  blo 1f\n  movs r1, #3\n  cmp r0, #40\n  blo 1f\n"
+  "  movs r1, #4\n  cmp r0, #70\n  blo 1f\n  movs r1, #5\n1:\n  movs r0, #0\n  bx lr\n"
+  ".section .text.two_gears,\"ax\",%progbits\n.p2align 2\n.globl two_gears\n.thumb_func\n.type two_gears,%function\ntwo_gears:\n"
+  "  push {r4, r5, r6, lr}\n  movs r5, r1\n  bl gear\n  movs r4, r1\n  movs r0, r5\n  bl gear\n  lsls r0, r4, #8\n  adds r0, r0, r1\n"
+  "  pop {r4, r5, r6, pc}\n");
+/* A 64-bit result: the low word is a unit code, the same on every path, the high word is the price for a distance. */
+__attribute__((noinline)) static uint64_t price(uint32_t km) {
+  uint32_t p;
+  if (km < 6) p = 25; else if (km < 15) p = 40; else if (km < 60) p = 90; else if (km < 120) p = 130; else p = 210;
+  return (uint64_t)p << 32 | 9;
+}
+uint32_t two_prices(uint32_t a, uint32_t b) { return (uint32_t)(price(a) >> 32) + (uint32_t)(price(b) >> 32); }
