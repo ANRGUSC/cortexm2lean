@@ -423,12 +423,17 @@ def isolated (g : MVarId) (act : MVarId → X Unit) : X Unit := do
   let nat := (← get).nat
   let st ← get
   act g
+  let mark (what : String) : X Unit := do cmLog fun _ => return s!"iso {what} {← IO.monoMsNow}" -- DEBUG
+  mark "start"
   let ty ← instantiateMVars (← g.getType)
   let h ← instantiateMVars (mkMVar g)
+  mark "instantiated"
   if h.hasMVar || h.hasSorry then throwError "open goals"
   -- equal parts are one object from here on: comparing them again and again took most of the time for long memories
   let (ty, h) := ShareCommon.shareCommon' (ty, h)
+  cmLog fun _ => return s!"iso size {← h.numObjs} type {← ty.numObjs} {← IO.monoMsNow}" -- DEBUG
   let h ← g.withContext <| mkAuxTheorem ty h (zetaDelta := true)
+  mark "theorem"
   let env ← getEnv
   let tasks := (← getThe Core.State).snapshotTasks
   saved.restore
