@@ -1,0 +1,222 @@
+import Lean
+import Std.Data.HashMap
+/-! What the words of a repeated computation are, found by computing them on made-up inputs. Nothing here knows the machine.
+
+A loop that repeats a computation on its own results, until a test on the data lets it go, has terms that grow with every round, on the
+side of the code and on the side of the contract. The two sides are written differently, so no normal form compares them at that depth. But
+they are the same numbers: both are computed on a few inputs, and terms with equal values are a guess for one equation about one round, which
+is then proved (`Rounds.lean`). The method is that of `ContractRounds.lean` in RV2Lean. -/
+namespace CortexM.Prove
+open Lean Meta
+
+/-! A word operation on two numbers of 64 bits that are given by their halves. -/
+theorem halves_mod {a b : Nat} (h : a < 4294967296) : (a + 4294967296 * b) % 2 ^ 32 = a := by omega
+theorem halves_div {a b : Nat} (h : a < 4294967296) : (a + 4294967296 * b) / 2 ^ 32 = b := by omega
+theorem both_xor {a b c d : BitVec 32} : (a.toNat + 4294967296 * b.toNat) ^^^ (c.toNat + 4294967296 * d.toNat) =
+    (a ^^^ c).toNat + 4294967296 * (b ^^^ d).toNat := by
+  have h := Nat.mod_add_div ((a.toNat + 4294967296 * b.toNat) ^^^ (c.toNat + 4294967296 * d.toNat)) (2 ^ 32)
+  rw [Nat.xor_mod_two_pow, Nat.xor_div_two_pow, halves_mod a.isLt, halves_mod c.isLt, halves_div a.isLt, halves_div c.isLt] at h
+  rw [BitVec.toNat_xor, BitVec.toNat_xor]; exact h.symm
+theorem both_and {a b c d : BitVec 32} : (a.toNat + 4294967296 * b.toNat) &&& (c.toNat + 4294967296 * d.toNat) =
+    (a &&& c).toNat + 4294967296 * (b &&& d).toNat := by
+  have h := Nat.mod_add_div ((a.toNat + 4294967296 * b.toNat) &&& (c.toNat + 4294967296 * d.toNat)) (2 ^ 32)
+  rw [Nat.and_mod_two_pow, Nat.and_div_two_pow, halves_mod a.isLt, halves_mod c.isLt, halves_div a.isLt, halves_div c.isLt] at h
+  rw [BitVec.toNat_and, BitVec.toNat_and]; exact h.symm
+theorem both_or {a b c d : BitVec 32} : (a.toNat + 4294967296 * b.toNat) ||| (c.toNat + 4294967296 * d.toNat) =
+    (a ||| c).toNat + 4294967296 * (b ||| d).toNat := by
+  have h := Nat.mod_add_div ((a.toNat + 4294967296 * b.toNat) ||| (c.toNat + 4294967296 * d.toNat)) (2 ^ 32)
+  rw [Nat.or_mod_two_pow, Nat.or_div_two_pow, halves_mod a.isLt, halves_mod c.isLt, halves_div a.isLt, halves_div c.isLt] at h
+  rw [BitVec.toNat_or, BitVec.toNat_or]; exact h.symm
+theorem low_xor {a b c d : BitVec 32} : ((a.toNat + 4294967296 * b.toNat) ^^^ (c.toNat + 4294967296 * d.toNat)) % 4294967296 = (a ^^^ c).toNat := by
+  rw [both_xor]; exact halves_mod (BitVec.isLt _)
+theorem low_and {a b c d : BitVec 32} : ((a.toNat + 4294967296 * b.toNat) &&& (c.toNat + 4294967296 * d.toNat)) % 4294967296 = (a &&& c).toNat := by
+  rw [both_and]; exact halves_mod (BitVec.isLt _)
+theorem low_or {a b c d : BitVec 32} : ((a.toNat + 4294967296 * b.toNat) ||| (c.toNat + 4294967296 * d.toNat)) % 4294967296 = (a ||| c).toNat := by
+  rw [both_or]; exact halves_mod (BitVec.isLt _)
+/-- A number from its two halves. -/
+theorem of_halves {t a b : Nat} (h : t % 4294967296 = a) (h' : t / 4294967296 = b) : t = a + 4294967296 * b := by omega
+/-- What holds for every value with an equation holds for its value. -/
+theorem name_it {α : Type} (v : α) {P : α → Prop} (h : ∀ x, x = v → P x) : P v := h v rfl
+theorem or_left_no {a b : Prop} (h : a ∨ b) (n : a = False) : b := h.resolve_left (by simp [n])
+theorem imp_yes {a b : Prop} (h : a → b) (n : a = True) : b := h (by simp [n])
+
+namespace Rounds
+
+/-- How many inputs are made up. A carry can be the same on a few of them by chance. -/
+def samples : Nat := 8
+
+/-- A made-up number of `w` bits for the unknown with this name, the same on every run. -/
+def madeUp (name : Name) (w k : Nat) : Nat := Id.run do
+  let h := (toString name.eraseMacroScopes).foldl (fun h c => (h * 1000003 + c.toNat + 17) % 2 ^ 61) 1469598103
+  let mut v := 0
+  for j in [0:w / 16 + 1] do
+    let x := ((h + 7919 * k + 104729 * j) * 2654435761 + (k + 3) * (h % 65521 + 11 * j + 5) * 40503) % 2 ^ 64
+    v := v * 65536 + (x >>> 23) % 65536
+  return v % 2 ^ w
+
+partial def width? (ty : Expr) : Option Nat :=
+  if ty.isAppOfArity ``BitVec 1 then num ty.appArg!
+  else if ty.isConst && ty.constName!.getString! == "Word" then some 32
+  else if ty.isConst && ty.constName!.getString! == "Byte" then some 8 else none
+where
+  num (e : Expr) : Option Nat := e.nat? <|> e.rawNatLit? <|> match e.getAppFnArgs with
+    | (``HAdd.hAdd, #[_, _, _, _, a, b]) => do return (← num a) + (← num b)
+    | _ => none
+
+abbrev Ev := StateRefT (Std.HashMap Expr (Option (Array Nat))) MetaM
+
+def signed (w x : Nat) : Int := if 2 * x < 2 ^ w then (x : Int) else (x : Int) - (2 ^ w : Nat)
+def unsigned (w : Nat) (x : Int) : Nat := (x % (2 ^ w : Nat)).toNat
+
+/-- The values of a term on the made-up inputs, if every part of it is understood: of a number, of a word as a number, and of a truth value or
+a proposition as 0 or 1. What has values already is in the state. -/
+partial def value (e : Expr) : Ev (Option (Array Nat)) := do
+  if let some n := e.nat? <|> e.rawNatLit? then return some (.replicate samples n)
+  if let some r := (← get)[e]? then return r
+  if e.hasLooseBVars then return none
+  let r ← go e
+  modify (·.insert e r)
+  return r
+where
+  one (e : Expr) (f : Nat → Nat) : Ev (Option (Array Nat)) := do return (← value e).map (·.map f)
+  two (a b : Expr) (f : Nat → Nat → Nat) : Ev (Option (Array Nat)) := do
+    let some x ← value a | return none
+    let some y ← value b | return none
+    return some (x.zipWith f y)
+  bit (b : Bool) : Nat := if b then 1 else 0
+  go (e : Expr) : Ev (Option (Array Nat)) := do
+    if let .mdata _ e := e then return ← value e
+    if e.isFVar then
+      let some w := width? (← instantiateMVars (← inferType e)) | return none
+      let n ← e.fvarId!.getUserName
+      return some ((Array.range samples).map (madeUp n w))
+    let some c := e.getAppFn.constName? | return none
+    let a := e.getAppArgs
+    -- the operations that numbers and words share: the width of a word, or none for numbers
+    let ty? := if a.size == 6 then some a[2]! else if a.size == 3 || a.size == 4 then some a[0]! else none
+    let isNat := ty?.any (·.isConstOf ``Nat)
+    let w? := ty?.bind width?
+    let cut (n : Nat) : Nat := match w? with | some w => n % 2 ^ w | none => n
+    let known := isNat || w?.isSome
+    let arith (f : Nat → Nat → Nat) : Ev (Option (Array Nat)) := do
+      unless known && a.size == 6 do return none
+      return (← two a[4]! a[5]! f).map (·.map cut)
+    let comp (f : Nat → Nat → Bool) : Ev (Option (Array Nat)) := do
+      unless known && a.size == 4 do return none
+      two a[2]! a[3]! fun x y => bit (f x y)
+    match c, a.size with
+    | ``True, 0 | ``Bool.true, 0 => return some (.replicate samples 1)
+    | ``False, 0 | ``Bool.false, 0 => return some (.replicate samples 0)
+    | ``HAdd.hAdd, _ => arith (· + ·)
+    | ``HMul.hMul, _ => arith (· * ·)
+    | ``HSub.hSub, _ => match w? with
+      | some w => arith fun x y => x + (2 ^ w - y % 2 ^ w)
+      | none => arith (· - ·)
+    | ``HDiv.hDiv, _ => arith (· / ·)
+    | ``HMod.hMod, _ => arith (· % ·)
+    | ``HXor.hXor, _ => arith (· ^^^ ·)
+    | ``HAnd.hAnd, _ => arith (· &&& ·)
+    | ``HOr.hOr, _ => arith (· ||| ·)
+    | ``HPow.hPow, _ => if isNat then arith fun x y => if y ≤ 512 then x ^ y else 0 else return none
+    | ``HShiftRight.hShiftRight, _ => arith fun x y => if y ≤ 4096 then x >>> y else 0
+    | ``HShiftLeft.hShiftLeft, _ => arith fun x y => if y ≤ 4096 then x <<< y else 0
+    | ``HAppend.hAppend, 6 =>
+      let some k := width? a[1]! | return none
+      two a[4]! a[5]! fun x y => x * 2 ^ k + y
+    | ``Neg.neg, 3 => let some w := w? | return none
+                      one a[2]! fun x => (2 ^ w - x) % 2 ^ w
+    | ``Complement.complement, 3 => let some w := w? | return none
+                                    one a[2]! fun x => 2 ^ w - 1 - x
+    | ``BitVec.ofNat, 2 => let some w := width?.num a[0]! | return none
+                           one a[1]! (· % 2 ^ w)
+    | ``BitVec.toNat, 2 => value a[1]!
+    | ``BitVec.setWidth, 3 => let some w := width?.num a[1]! | return none
+                              one a[2]! (· % 2 ^ w)
+    | ``BitVec.signExtend, 3 =>
+      let (some v, some w) := (width?.num a[0]!, width?.num a[1]!) | return none
+      one a[2]! fun x => unsigned w (signed v x)
+    | ``BitVec.extractLsb', 4 =>
+      let (some s, some l) := (width?.num a[1]!, width?.num a[2]!) | return none
+      one a[3]! fun x => (x >>> s) % 2 ^ l
+    | ``BitVec.sshiftRight, 3 => let some w := width?.num a[0]! | return none
+                                 two a[1]! a[2]! fun x k => unsigned w (signed w x >>> (min k 128))
+    | ``BitVec.rotateRight, 3 => let some w := width?.num a[0]! | return none
+                                 two a[1]! a[2]! fun x k => let k := k % w; (x >>> k) ||| (x * 2 ^ (w - k)) % 2 ^ w
+    | ``BitVec.ofBool, 1 | ``Bool.toNat, 1 => value a[0]!
+    | ``Decidable.decide, 2 => value a[0]!
+    | ``Bool.not, 1 | ``Not, 1 => one a[0]! (1 - ·)
+    | ``Bool.and, 2 | ``And, 2 => two a[0]! a[1]! (· * ·)
+    | ``Bool.or, 2 | ``Or, 2 => two a[0]! a[1]! (· ||| ·)
+    | ``Eq, 3 => two a[1]! a[2]! fun x y => bit (x == y)
+    | ``Ne, 3 => two a[1]! a[2]! fun x y => bit (x != y)
+    | ``BEq.beq, 4 => two a[2]! a[3]! fun x y => bit (x == y)
+    | ``LT.lt, _ => comp (· < ·)
+    | ``LE.le, _ => comp (· ≤ ·)
+    | ``GT.gt, _ => comp (· > ·)
+    | ``GE.ge, _ => comp (· ≥ ·)
+    | ``ite, 5 =>
+      let some b ← value a[1]! | return none
+      let some x ← value a[3]! | return none
+      let some y ← value a[4]! | return none
+      return some ((Array.range samples).map fun k => if b[k]! == 1 then x[k]! else y[k]!)
+    | c, _ =>
+      -- a number that is read from a list of bytes
+      if a.size == 1 && c.getString! == "le" then
+        let mut l := a[0]!
+        let mut out := Array.replicate samples 0
+        let mut p := 1
+        while l.isAppOfArity ``List.cons 3 do
+          let some x ← value l.appFn!.appArg! | return none
+          out := out.zipWith (fun o x => o + p * x) x
+          p := 256 * p; l := l.appArg!
+        if l.isAppOf ``List.nil then return some out
+      return none
+
+/-- All terms inside `e` without bound variables that meet `p`, each once, the smaller ones first. -/
+def subterms (e : Expr) (p : Expr → Bool) : Array Expr := Id.run do
+  let mut seen : Std.HashSet Expr := {}
+  let mut out : Array Expr := #[]
+  let mut todo := #[e]
+  while !todo.isEmpty do
+    let x := todo.back!; todo := todo.pop
+    if seen.contains x then continue
+    seen := seen.insert x
+    if !x.hasLooseBVars && p x then out := out.push x
+    match x with
+    | .app f a => todo := (todo.push f).push a
+    | .lam _ t b _ | .forallE _ t b _ => todo := (todo.push t).push b
+    | .mdata _ b | .proj _ _ b => todo := todo.push b
+    | .letE _ t v b _ => todo := ((todo.push t).push v).push b
+    | _ => pure ()
+  return out.qsort fun a b => a.approxDepth < b.approxDepth
+
+/-- A number that is computed with the operations of numbers, or read from a list of bytes. -/
+def isNumber (e : Expr) : Bool :=
+  let a := e.getAppArgs
+  match e.getAppFn.constName? with
+  | some c =>
+    if a.size == 6 then a[2]!.isConstOf ``Nat && e.nat?.isNone && e.hasFVar &&
+      [``HAdd.hAdd, ``HMul.hMul, ``HMod.hMod, ``HDiv.hDiv, ``HXor.hXor, ``HAnd.hAnd, ``HOr.hOr, ``HSub.hSub, ``HShiftRight.hShiftRight, ``HShiftLeft.hShiftLeft].contains c
+    else a.size == 1 && c.getString! == "le" && a[0]!.isAppOf ``List.cons
+  | none => false
+
+/-- The operations that a word is made of, counted up to `max`. Joining, cutting and widening count as none. -/
+def ops (e : Expr) (max : Nat := 2) : Nat := Id.run do
+  let mut seen : Std.HashSet Expr := {}
+  let mut n := 0
+  let mut todo := #[e]
+  while !todo.isEmpty && n < max do
+    let x := todo.back!; todo := todo.pop
+    if seen.contains x then continue
+    seen := seen.insert x
+    if x.isApp then
+      let a := x.getAppArgs
+      if let some c := x.getAppFn.constName? then
+        if a.size == 6 && [``HAdd.hAdd, ``HMul.hMul, ``HMod.hMod, ``HDiv.hDiv, ``HXor.hXor, ``HAnd.hAnd, ``HOr.hOr, ``HSub.hSub, ``HShiftRight.hShiftRight, ``HShiftLeft.hShiftLeft].contains c
+            || c == ``Neg.neg || c == ``Complement.complement || c == ``ite || c == ``BitVec.sshiftRight || c == ``BitVec.rotateRight then
+          n := n + 1
+      todo := todo ++ a
+  return n
+
+end Rounds
+end CortexM.Prove

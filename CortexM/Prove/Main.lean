@@ -1,4 +1,5 @@
 import CortexM.Prove.LoopCell
+import CortexM.Prove.Rounds
 import CortexM.Prove.Lists
 import CortexM.Prove.TruthTac
 /-! The tactic `prove_contract` for goals `MeetsContract image signature contract`. -/
@@ -493,6 +494,81 @@ def forked (g : MVarId) (act : MVarId → X Unit) : X (X Unit) := do
     let some h ← j.proof.get | throwError "path without a proof"
     g.assign h
 
+/-- Four bytes that are the digits of a sum, as one word. -/
+theorem le4_more (b0 b1 b2 b3 : Byte) (r : Nat) : b0.toNat + 256 * (b1.toNat + 256 * (b2.toNat + 256 * (b3.toNat + 256 * r))) =
+    (b3 ++ b2 ++ b1 ++ b0 : BitVec 32).toNat + 4294967296 * r := by
+  have := tn_app (b3 ++ b2 ++ b1) b0; have := tn_app (b3 ++ b2) b1; have := tn_app b3 b2
+  simp only [Nat.reducePow] at *; omega
+theorem le4_end (b0 b1 b2 b3 : Byte) : b0.toNat + 256 * (b1.toNat + 256 * (b2.toNat + 256 * b3.toNat)) =
+    (b3 ++ b2 ++ b1 ++ b0 : BitVec 32).toNat := by
+  have := tn_app (b3 ++ b2 ++ b1) b0; have := tn_app (b3 ++ b2) b1; have := tn_app b3 b2
+  simp only [Nat.reducePow] at *; omega
+
+/-- `omegaProve` after groups of four bytes were replaced by words. If a byte of such a group also occurs alone, as in code that loads
+a word byte by byte or multiplies its halves, a word of its own would know nothing about that byte: then the claim is first tried as it
+stands, in bytes. -/
+def omegaWords (p : Expr) : Y (Option Expr) := do
+  -- `x` as `b.toNat + 256 * r`
+  let digit (x : Expr) : Option (Expr × Expr) :=
+    match x.getAppFnArgs with
+    | (``HAdd.hAdd, #[_, _, _, _, a, m]) =>
+      match a.getAppFnArgs, m.getAppFnArgs with
+      | (``BitVec.toNat, #[w, b]), (``HMul.hMul, #[_, _, _, _, k, r]) => if w.nat? == some 8 && k.nat? == some 256 then some (b, r) else none
+      | _, _ => none
+    | _ => none
+  let last (x : Expr) : Option Expr := match x.getAppFnArgs with
+    | (``BitVec.toNat, #[w, b]) => if w.nat? == some 8 then some b else none
+    | _ => none
+  let fold? (x : Expr) : Option Expr := do
+    let (b0, x) ← digit x; let (b1, x) ← digit x; let (b2, x) ← digit x
+    match digit x with
+    | some (b3, r) => return mkAppN (mkConst ``le4_more) #[b0, b1, b2, b3, r]
+    | none => return mkAppN (mkConst ``le4_end) #[b0, b1, b2, ← last x]
+  let mut q := p
+  let mut pr ← mkEqRefl p
+  for _ in [0:20] do
+    let some x := q.find? fun x => !x.hasLooseBVars && (fold? x).isSome | break
+    let some h := fold? x | break
+    let f ← withLocalDeclD `x (mkConst ``Nat) fun y => mkLambdaFVars #[y] (q.replace fun t => if t == x then some y else none)
+    let h ← mkCongrArg f h
+    let some (_, _, r) := (← instantiateMVars (← inferType h)).eq? | break
+    let r := r.headBeta
+    pr ← mkEqTrans pr (mkExpectedPropHint h (← mkEq q r))
+    q := r
+  let isB (e : Expr) : Bool := (e.isFVar || e.isAppOf ``List.getD)
+  let four (e : Expr) : Bool :=
+    match e.getAppFnArgs with
+    | (``HAppend.hAppend, #[_, _, _, _, abc, d]) => isB d && (match abc.getAppFnArgs with
+      | (``HAppend.hAppend, #[_, _, _, _, ab, c]) => isB c && (match ab.getAppFnArgs with
+        | (``HAppend.hAppend, #[_, _, _, _, a, b]) => isB a && isB b
+        | _ => false)
+      | _ => false)
+    | _ => false
+  -- whether a byte of the word `w` also occurs outside of it (code that loads byte by byte, or uses halves of a word)
+  let lone (e w : Expr) : Bool :=
+    let abc := w.getAppArgs[4]!; let ab := abc.getAppArgs[4]!
+    let bs := #[ab.getAppArgs[4]!, ab.getAppArgs[5]!, abc.getAppArgs[5]!, w.getAppArgs[5]!]
+    ((e.replace fun t => if t == w then some (mkNatLit 0) else none).find? fun t => bs.contains t).isSome
+  let rec go (e : Expr) (fuel : Nat) (k : Expr → Y (Option Expr)) : Y (Option Expr) := do
+    match fuel, e.find? four with
+    | fuel + 1, some w =>
+      let ty ← inferType w
+      withLocalDeclD `W ty fun x => do
+        let some h ← go (e.replace fun t => if t == w then some x else none) fuel k | return none
+        return some (mkApp (← mkLambdaFVars #[x] h) w)
+    | _, _ => k e
+  let anyLone : Bool := Id.run do
+    let mut seen : Array Expr := #[]
+    for _ in [0:20] do
+      let some w := q.find? fun t => four t && !seen.contains t | break
+      if lone q w then return true
+      seen := seen.push w
+    return false
+  if anyLone then
+    if let some h ← omegaProve p then return some h
+  let some h ← go q 20 omegaProve | return none
+  return some (mkApp4 (mkConst ``Eq.mpr [0]) p q pr (mkExpectedPropHint h q))
+
 /-- What one instruction made of a path. -/
 inductive Stepped where
   /-- at the return address of the function -/
@@ -784,8 +860,15 @@ partial def runAll (finish : MVarId → X Unit) (g : MVarId) : X Unit := do
   match wp? ty with
   | none => finish g
   | some w =>
+    if (← get).rounds then
+      if (← get).named then modify fun s => { s with named := false } else
+        if let some a := wordLit? w.pc then
+          if ← isHead a then
+            let some g ← advance omegaWords (← nameState g false) | return
+            modify fun s => { s with named := true }
+            return ← runAll finish g
     -- loops with an unknown number of iterations
-    if (← get).summ then
+    else if (← get).summ then
       let a? := wordLit? w.pc
       let isIn (h e : Nat) : Bool := match a? with | some a => h ≤ a && a ≤ e | none => false
       if (← get).atHead then modify fun s => { s with atHead := false } else
@@ -868,6 +951,8 @@ def otherRun (g : MVarId) (run : MetaM Unit) (found : IO.Ref (Option Proved)) : 
 elab "cm_shape" : tactic => do
   startEnv.set (some (← getEnv))
   codeCache.set {}
+  backTargets.set none
+  provedRounds.set {}
   tableLits.set {}
   let g ← getMainGoal
   let ty ← instantiateMVars (← g.getType)
@@ -1107,81 +1192,6 @@ def postGoal (table : Bool) : TacticM Unit := do
 elab "cm_post" : tactic => postGoal false
 /-- `cm_post` for a path that reads a long table of the image, or for one that `cm_post` and `cm_solve` leave open. -/
 elab "cm_post_table" : tactic => postGoal true
-
-/-- Four bytes that are the digits of a sum, as one word. -/
-theorem le4_more (b0 b1 b2 b3 : Byte) (r : Nat) : b0.toNat + 256 * (b1.toNat + 256 * (b2.toNat + 256 * (b3.toNat + 256 * r))) =
-    (b3 ++ b2 ++ b1 ++ b0 : BitVec 32).toNat + 4294967296 * r := by
-  have := tn_app (b3 ++ b2 ++ b1) b0; have := tn_app (b3 ++ b2) b1; have := tn_app b3 b2
-  simp only [Nat.reducePow] at *; omega
-theorem le4_end (b0 b1 b2 b3 : Byte) : b0.toNat + 256 * (b1.toNat + 256 * (b2.toNat + 256 * b3.toNat)) =
-    (b3 ++ b2 ++ b1 ++ b0 : BitVec 32).toNat := by
-  have := tn_app (b3 ++ b2 ++ b1) b0; have := tn_app (b3 ++ b2) b1; have := tn_app b3 b2
-  simp only [Nat.reducePow] at *; omega
-
-/-- `omegaProve` after groups of four bytes were replaced by words. If a byte of such a group also occurs alone, as in code that loads
-a word byte by byte or multiplies its halves, a word of its own would know nothing about that byte: then the claim is first tried as it
-stands, in bytes. -/
-def omegaWords (p : Expr) : Y (Option Expr) := do
-  -- `x` as `b.toNat + 256 * r`
-  let digit (x : Expr) : Option (Expr × Expr) :=
-    match x.getAppFnArgs with
-    | (``HAdd.hAdd, #[_, _, _, _, a, m]) =>
-      match a.getAppFnArgs, m.getAppFnArgs with
-      | (``BitVec.toNat, #[w, b]), (``HMul.hMul, #[_, _, _, _, k, r]) => if w.nat? == some 8 && k.nat? == some 256 then some (b, r) else none
-      | _, _ => none
-    | _ => none
-  let last (x : Expr) : Option Expr := match x.getAppFnArgs with
-    | (``BitVec.toNat, #[w, b]) => if w.nat? == some 8 then some b else none
-    | _ => none
-  let fold? (x : Expr) : Option Expr := do
-    let (b0, x) ← digit x; let (b1, x) ← digit x; let (b2, x) ← digit x
-    match digit x with
-    | some (b3, r) => return mkAppN (mkConst ``le4_more) #[b0, b1, b2, b3, r]
-    | none => return mkAppN (mkConst ``le4_end) #[b0, b1, b2, ← last x]
-  let mut q := p
-  let mut pr ← mkEqRefl p
-  for _ in [0:20] do
-    let some x := q.find? fun x => !x.hasLooseBVars && (fold? x).isSome | break
-    let some h := fold? x | break
-    let f ← withLocalDeclD `x (mkConst ``Nat) fun y => mkLambdaFVars #[y] (q.replace fun t => if t == x then some y else none)
-    let h ← mkCongrArg f h
-    let some (_, _, r) := (← instantiateMVars (← inferType h)).eq? | break
-    let r := r.headBeta
-    pr ← mkEqTrans pr (mkExpectedPropHint h (← mkEq q r))
-    q := r
-  let isB (e : Expr) : Bool := (e.isFVar || e.isAppOf ``List.getD)
-  let four (e : Expr) : Bool :=
-    match e.getAppFnArgs with
-    | (``HAppend.hAppend, #[_, _, _, _, abc, d]) => isB d && (match abc.getAppFnArgs with
-      | (``HAppend.hAppend, #[_, _, _, _, ab, c]) => isB c && (match ab.getAppFnArgs with
-        | (``HAppend.hAppend, #[_, _, _, _, a, b]) => isB a && isB b
-        | _ => false)
-      | _ => false)
-    | _ => false
-  -- whether a byte of the word `w` also occurs outside of it (code that loads byte by byte, or uses halves of a word)
-  let lone (e w : Expr) : Bool :=
-    let abc := w.getAppArgs[4]!; let ab := abc.getAppArgs[4]!
-    let bs := #[ab.getAppArgs[4]!, ab.getAppArgs[5]!, abc.getAppArgs[5]!, w.getAppArgs[5]!]
-    ((e.replace fun t => if t == w then some (mkNatLit 0) else none).find? fun t => bs.contains t).isSome
-  let rec go (e : Expr) (fuel : Nat) (k : Expr → Y (Option Expr)) : Y (Option Expr) := do
-    match fuel, e.find? four with
-    | fuel + 1, some w =>
-      let ty ← inferType w
-      withLocalDeclD `W ty fun x => do
-        let some h ← go (e.replace fun t => if t == w then some x else none) fuel k | return none
-        return some (mkApp (← mkLambdaFVars #[x] h) w)
-    | _, _ => k e
-  let anyLone : Bool := Id.run do
-    let mut seen : Array Expr := #[]
-    for _ in [0:20] do
-      let some w := q.find? fun t => four t && !seen.contains t | break
-      if lone q w then return true
-      seen := seen.push w
-    return false
-  if anyLone then
-    if let some h ← omegaProve p then return some h
-  let some h ← go q 20 omegaProve | return none
-  return some (mkApp4 (mkConst ``Eq.mpr [0]) p q pr (mkExpectedPropHint h q))
 
 theorem all_getD {l : List Byte} {P : Byte → Prop} (h : ∀ x ∈ l, P x) (h0 : P 0) (i : Nat) : P (l.getD i 0) := by
   rw [List.getD_eq_getElem?_getD]
@@ -1928,6 +1938,40 @@ elab "cm_solve" : tactic => do
       ((solveValue g).run cx).run' {}
   setGoals []
 
+/-- In the run by rounds: write a goal at the end of a path with names and words of the run, and take the branches that the tests of the path
+decide, from the outside in. -/
+partial def roundGoal (g : MVarId) (fuel : Nat := 40) : X (Option MVarId) := g.withContext do
+  let T ← instantiateMVars (← g.getType)
+  let t0 ← IO.monoMsNow
+  let (T', pf?) ← matchWords omegaWords T
+  let t1 ← IO.monoMsNow
+  cmLog fun _ => return s!"{t1} matched the goal in {t1 - t0} ms"
+  let mut g := g
+  if let some pf := pf? then g ← g.replaceTargetEq T' pf
+  let some c := (T'.find? fun t => t.isAppOfArity ``ite 5 && !t.getAppArgs[1]!.hasLooseBVars).map (·.getAppArgs[1]!) | return some g
+  let d ← (decideP c).run #[]
+  let h ← match d.1 with
+    | .yes h | .no h => pure h
+    | .open_ => return some g
+  let ts ← ({} : SimpTheorems).add (.stx `h .missing) #[] h
+  let cx ← Simp.mkContext (config := { failIfUnchanged := false }) (simpTheorems := #[ts]) (congrTheorems := ← getSimpCongrTheorems)
+  let (some g, _) ← simpTarget g cx #[← Simp.getSimprocs] | return none
+  if fuel == 0 || (← instantiateMVars (← g.getType)) == T then return some g
+  roundGoal g (fuel - 1)
+
+elab "cm_rounds" : tactic => do
+  let mut left := []
+  for g in ← getUnsolvedGoals do
+    let img ← g.withContext do
+      for d in ← getLCtx do if d.type.isAppOf ``Env.Ok then return d.type.getAppArgs[1]!
+      throwError "no image"
+    cmLog fun _ => return s!"at the end: {← ppGoal g}"
+    let cx ← unsafe mkCx img
+    if let some g ← ((roundGoal g).run cx).run' {} then
+      cmLog fun _ => return s!"goal by rounds: {← ppGoal g}"
+      left := g :: left
+  setGoals left.reverse
+
 /-- One step, for debugging. -/
 elab "cm_step" : tactic => do
   let g ← getMainGoal
@@ -1953,6 +1997,11 @@ elab "cm_run" : tactic => do
     let imgE := (← inferType hE).getAppArgs[1]!
     let t0 ← IO.monoMsNow
     let finish (g : MVarId) : X Unit := do
+     if (← get).rounds then
+       let g ← nameState g true
+       let (gs, _) ← Elab.runTactic g (← `(tactic| cm_strict (cm_post <;> cm_rounds <;> cm_solve)))
+       unless gs.isEmpty do throwError "open goals"
+       return
      let gs ← (do
        -- the contract may ask for `x ^ n`, or for `n` bytes: `n` is known at the end of most paths
        let xs ← g.withContext exponents
@@ -1973,6 +2022,11 @@ elab "cm_run" : tactic => do
         try run (!first) catch ex' =>
           cmLog fun _ => return s!"path end, table route {!first}: {((← ex'.toMessageData.toString).replace "\n" " ").take 400}"
           throw ex
+    if (← IO.getEnv "CMROUNDS").isSome then
+      let g ← holdPremises g
+      g.withContext do discard <| ((runAll finish g).run (← unsafe mkCx imgE)).run { rounds := true }
+      replaceMainGoal []
+      return
     let found : IO.Ref (Option Proved) ← IO.mkRef none
     -- first without loop summaries, then once more with them
     let runs (join : Bool) (stat : IO.Ref LoopStat) (other : Option (IO.Ref (Option Exception) → IO.Ref (Option (Task Unit)) → MetaM Unit)) : MetaM ES := do
