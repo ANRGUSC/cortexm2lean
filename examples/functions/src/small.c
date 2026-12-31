@@ -21,3 +21,11 @@ uint32_t mix4_cap(uint32_t a, uint32_t b, uint32_t c, uint32_t d) { uint32_t x =
 uint32_t any_below(uint8_t a, uint8_t b, uint8_t c, uint8_t d) {
   return (((uint32_t)a - 33) | ((uint32_t)b - 12) | ((uint32_t)c - 200) | ((uint32_t)d - 77)) >> 31;
 }
+/* 2^n - 1 for n up to 8. The code tells the multiples of 4 apart and ends their loop on another counter than n, so a path is known to
+   fit some n only by its facts about the low bits. */
+uint32_t ones_groups(uint32_t n) {
+  uint32_t r = 0;
+  if ((n & 3) == 0) { for (uint32_t i = 0; i != n; i += 4) r = r << 4 | 15; }
+  else { for (uint32_t i = 0; i != n; i++) r = r << 1 | 1; }
+  return r;
+}
