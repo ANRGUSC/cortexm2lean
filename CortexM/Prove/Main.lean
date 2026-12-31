@@ -1805,6 +1805,10 @@ where
       else solveFilled g2 depth
   /-- Byte `j` of contents that a loop has filled, for any `j`: it is in the filled part or not. -/
   solveFilled (g : MVarId) (depth : Nat) : X Unit := do
+    let g ← if (← IO.getEnv "CMWIRE").isNone then pure g else do
+      match ← script g (← `(tactic| (try simp only [getD_append, bytes_length, List.length_append, List.length_cons, List.length_nil, Nat.sub_zero, Nat.zero_add, Nat.add_zero, Nat.reduceAdd]))) with
+      | [g] => pure g
+      | _ => return
     let gs ← script g (← `(tactic| (simp only [Mm.get, fill, gen_one, Size.bytes, getD_flat, flat_len, getD_append, getD_slice, getD_take, getD_drop, getD_bytes,
       getD_replicate, getD_map, getD_dropLast, getD_cons, getD_nil, List.length_dropLast, List.length_cons, List.length_nil, List.length_replicate, List.length_map, List.length_take, List.length_drop, List.length_append]; skip)))
     cmLog fun _ => return s!"{← IO.monoMsNow} filled {gs.length}"
@@ -1820,6 +1824,12 @@ where
       let cx ← Simp.mkContext (config := { failIfUnchanged := false }) (simpTheorems := #[ts]) (congrTheorems := ← getSimpCongrTheorems)
       let (some g, _) ← simpTarget g cx #[← Simp.getSimprocs] | return
       byCondition g depth (fuel - 1)
+    -- few facts are about the index, and they settle most conditions on it
+    if (← IO.getEnv "CMWIRE").isSome then
+      let ns ← (collectFVars {} c).fvarIds.filterM fun x => return (← x.getType).isConstOf ``Nat
+      if let #[j] := ns then
+        if let some h := (← (omegaAbout j (mkNot c)).run #[]).1 then return ← useFact g (← mkEqFalse h)
+        if let some h := (← (omegaAbout j c).run #[]).1 then return ← useFact g (← mkEqTrue h)
     let known ← (decideP c).run #[]
     if let .no h := known.1 then return ← useFact g h
     -- inside one stored value: each of its bytes alone
