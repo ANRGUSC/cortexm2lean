@@ -98,6 +98,12 @@ theorem getD_map (l : List Byte) (f : Byte → Byte) (j : Nat) : (l.map f).getD 
   · simp [h]
   · simp [h, List.getElem?_eq_none (Nat.not_lt.1 h)]
 
+theorem getD_dropLast (l : List Byte) (j : Nat) : l.dropLast.getD j 0 = if j < l.length - 1 then l.getD j 0 else 0 := by
+  rw [List.dropLast_eq_take, getD_take]
+theorem getD_cons (a : Byte) (l : List Byte) (j : Nat) : (a :: l).getD j 0 = if j = 0 then a else l.getD (j - 1) 0 := by
+  cases j <;> simp
+theorem getD_nil (j : Nat) : ([] : List Byte).getD j 0 = 0 := by simp
+
 /-- Contents of a region of a size that is not known. -/
 def mout (n : Nat) (m : Mm) : List Byte := (List.range n).map m.get
 @[cm_post] theorem mout_base (B : List Byte) : mout B.length (.base fun j => B.getD j 0) = B := map_getD_range B
