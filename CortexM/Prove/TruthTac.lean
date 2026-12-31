@@ -1357,8 +1357,9 @@ def numberStride (t : Expr) (least : Nat) : MetaM (Option (Nat × Nat × Expr)) 
     let mut base := #[]
     for at_ in st.atoms do base := base.push at_.h
     let facts := base ++ (← modFree base (← nodeFacts st root))
-    let some h ← omegaFacts facts (← mkEq (← mkAppM ``HMod.hMod #[t, mkNatLit g]) (mkNatLit r)) | saved.restore; return none
-    return some (g, r, h)
+    let goal ← mkEq (← mkAppM ``HMod.hMod #[t, mkNatLit g]) (mkNatLit r)
+    let some h ← omegaFacts facts goal | saved.restore; return none
+    return some (g, r, ← auxThm "stride" goal h)
   catch _ =>
     saved.restore
     return none
