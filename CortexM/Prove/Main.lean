@@ -987,7 +987,7 @@ macro "cm_lengths" : tactic => `(tactic| try simp only [mout_length, splice_len,
 
 /-- Close a goal about values. -/
 partial def solveValue (g : MVarId) (depth : Nat := 0) : X Unit := do
-  if depth ≤ 1 then IO.eprintln s!"diag value goal at depth {depth} starts at {← IO.monoMsNow} ms"
+  if depth ≤ 1 then cmDiagLine s!"diag value goal at depth {depth} starts at {← IO.monoMsNow} ms"
   cmLog fun _ => return s!"{← IO.monoMsNow} value {depth} {((toString (← ppExpr (← instantiateMVars (← g.getType)))).replace "\n" " ").take 160}"
   let g ← (do let (_, g) ← g.intros; return g : MetaM MVarId)
   -- facts about several inputs at once, one fact for each

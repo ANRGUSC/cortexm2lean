@@ -11,9 +11,13 @@ def cmLog (s : Unit → Lean.MetaM String) : Lean.MetaM Unit := do
     let h ← IO.FS.Handle.mk f .append
     h.putStrLn (← s ()); h.flush
 /-- DIAG (temporary): one line of plain words and numbers on stderr, so that a run that is cut off still shows where its time went. -/
+def cmDiagLine (s : String) : IO Unit := do
+  -- from a thread of its own: Lean keeps what the elaborator's thread prints until the command ends, and a run that is cut off never gets there
+  let t ← IO.asTask (prio := .dedicated) (IO.eprintln s)
+  let _ ← IO.wait t
 def cmDiag (what : String) (t0 : Nat) (min : Nat := 2000) : IO Unit := do
   let t ← IO.monoMsNow
-  if t - t0 ≥ min then IO.eprintln s!"diag {what} took {t - t0} ms"
+  if t - t0 ≥ min then cmDiagLine s!"diag {what} took {t - t0} ms"
 open CortexM.Machine
 
 theorem WP.cast {E G r pc f it C Q r' f' C'} (hr : r = r') (hf : f = f') (hC : C = C')
