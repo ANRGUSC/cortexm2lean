@@ -91,7 +91,7 @@ python3 examples/functions/run.py                    # all example functions, al
     of the byte in the contract (`level == 255` in the example `dim_lamp`; the same said of `level.toNat` was not enough). When this shape starts the second run, the other loops with at most 64 iterations are
     unrolled as before. A loop that tests its flag at the top, so that the last iteration comes back to the head, has no summary yet.
 
-11. `Blocks.lean` and the block rule in `TruthTac.lean` (`blockVals`), a port of the rule in ARM2Lean: a value read from a constant table at an
+12. `Blocks.lean` and the block rule in `TruthTac.lean` (`blockVals`), a port of the rule in ARM2Lean: a value read from a constant table at an
     index of more than 12 bits, directly or through a first table (`zone_price[seat_zone[seat]]`). Its truth table is not built entry by
     entry. The inputs are cut into blocks of `2 ^ o` consecutive values, inside a block the index runs through consecutive entries, and so the
     block is a stretch of the bit planes of the table. The kernel compares stretches (`TV.blk`): one pass over the entries, 512 in one check, and
@@ -152,7 +152,7 @@ is not in this repository. For a function in that file no proof is tried: the ru
 - Loops without a summary need a bound that follows from the contract and are unrolled, one path per count. Several consecutive ones with
   independent counts up to 64 or more exceed the 5 minutes.
 - A result that depends on more than 24 input bits through a table or a mix of sums and bit operations stays open.
-- Tables at an index of more than 12 bits need step 11: one input word with at most 22 open bits, an index that is linear in the low bits and
+- Tables at an index of more than 12 bits need step 12: one input word with at most 22 open bits, an index that is linear in the low bits and
   in the entry of at most one first table, tables that are aligned and lie inside one piece of the image. An index that mixes two inputs is not covered.
 - A contract with several thousand ranges doesn't fit into the memory limit, since each comparison at 21 input bits is a number of 262 KB. A few hundred fit.
 - Linked data in a region (trees, reference counts) is only followed as far as the facts give literal offsets.
