@@ -25,7 +25,7 @@ lake build CortexM.Prove checkproof
 python3 -m tools.prove --elf examples/functions/elf/clamp_u32-armv7m.elf --profile armv7m \
   --signature examples/functions/contracts/clamp_u32.json --contract examples/functions/contracts/clamp_u32.lean \
   --name clamp_u32.contract --out build/clamp        # exit code 0: proved
-python3 examples/functions/run.py                    # all 17 example functions, 16 of them on both profiles
+python3 examples/functions/run.py                    # all 18 example functions, 17 of them on both profiles
 ```
 
 ## How it works
@@ -37,9 +37,10 @@ python3 examples/functions/run.py                    # all 17 example functions,
    linear normal form, shows each access to be inside a segment with `omega`, and splits the path at a condition that the
    facts don't decide. Loops are unrolled, so only loops whose end follows from the facts and the path are possible. What the
    conditions of a loop say about its counter is kept as one lower and one upper bound. After a split, each path is a theorem of its own,
-   and the paths of a split run on both cores: a path in a thread of its own leaves out the kernel, and the main thread has the kernel check
-   every theorem it hands back. When a path in a thread of its own fails, the others stop and its error is the one reported. A failure in
-   the main thread ends the proof without telling the threads to stop.
+   and the paths of a split run on both cores: at most one path at a time runs in a second thread. That thread leaves out the kernel, and the
+   main thread has the kernel check every theorem it hands back. This happens as soon as the thread is done, and its environment is then
+   dropped: kept until the end, the environments of all paths reached the memory limit. When a path in a thread fails, the
+   others stop and its error is the one reported; a failure in the main thread ends the proof without telling the thread. When a split replaces a word by one of its values, a fact that is false for this value ends the path.
 4. `Main.lean`: at the return address, the remaining goals are about values and lists. They are closed by unfolding
    the contract, linear arithmetic, bit by bit comparison, truth tables, or enumeration.
 5. `Truth.lean`, `TruthTac.lean`: goals and conditions on at most 24 input bits are checked for all inputs at once. A

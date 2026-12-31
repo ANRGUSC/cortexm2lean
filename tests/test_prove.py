@@ -1,5 +1,5 @@
 """The proof tool: a theorem about no input doesn't count, limits are enforced, the image is compared with the ELF."""
-import json, pathlib, shutil, subprocess, sys, tempfile, unittest
+import json, os, pathlib, shutil, subprocess, sys, tempfile, unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -28,6 +28,11 @@ class Prove(unittest.TestCase):
         for more in ((), ('--witness', '{"scalars": [5, 1, 3], "regions": []}')):
             rc, row, _ = self.tool(text, *more)
             self.assertEqual((rc, row['label'], row['callable'], row['bytes_checked'] > 0), (0, 'unconditional', True, True))
+
+    def test_facts_without_variables(self):
+        r = subprocess.run(['lean', ROOT / 'tests/fixtures/drop_closed.lean'], cwd=ROOT, capture_output=True, text=True,
+                           env={**os.environ, 'LEAN_PATH': str(ROOT / '.lake/build/lib/lean')})
+        self.assertEqual((r.returncode, 'sorryAx' in r.stdout), (0, False), r.stdout + r.stderr)
 
     def test_theorem_about_nothing(self):
         text = (EX / 'contracts/clamp_u32.lean').read_text().replace('lo.toNat ≤ hi.toNat', 'lo.toNat ≤ hi.toNat && hi.toNat < lo.toNat')
