@@ -477,6 +477,31 @@ def Job.collect (j : Job) : CoreM Unit := do
     j.proof.set (some h)
   | .error e => throw e
 
+/-- Processor time of this process so far, all threads together, in ms (Linux counts it in units of 10 ms). -/
+def cpuMs : IO (Option Nat) := do
+  try
+    -- the name of the program is in parentheses and may contain spaces: count from its end
+    let rest := ((← IO.FS.readFile "/proc/self/stat").splitOn ")").getLast!
+    let xs := (rest.splitOn " ").toArray
+    let (some u, some k) := (xs[12]?.bind (·.toNat?), xs[13]?.bind (·.toNat?)) | return none
+    return some (10 * (u + k))
+  catch _ => return none
+
+/-- Wall time and processor time in ms at the last look, and whether a core was idle then. -/
+initialize lastLook : IO.Ref (Nat × Nat × Bool) ← IO.mkRef (0, 0, false)
+
+/-- Whether less than one and a half cores were in use over the last second or more. The kernel checks finished paths beside the main
+thread, and where that keeps the second core busy a path in a thread only slows both down. Not known yet, or not told: no. -/
+def coreIdle : IO Bool := do
+  let some cpu ← cpuMs | return false
+  let now ← IO.monoMsNow
+  let (t, c, idle) ← lastLook.get
+  if t == 0 then lastLook.set (now, cpu, false); return false
+  if now - t < 1000 then return idle
+  let idle := 2 * (cpu - c) < 3 * (now - t)
+  lastLook.set (now, cpu, idle)
+  return idle
+
 /-- Stop the threads of a run that has failed and wait until they have: their theorems, errors and memory are not for the next run. -/
 def stopThread (cx : Cx) (ex : Exception) : CoreM Unit := do
   cx.failed.modify (·.or (some ex))
@@ -486,7 +511,7 @@ def stopThread (cx : Cx) (ex : Exception) : CoreM Unit := do
   running.set #[]
 
 /-- Prove `g` in a thread of its own if there is memory for it, otherwise here. The result is the action that waits for the proof and
-assigns `g`. The thread leaves out the kernel; `adopt` has the kernel check its theorems in the main thread. A thread starts no other one. -/
+assigns `g`. A thread also needs an idle core, see `coreIdle`. It leaves out the kernel; `adopt` has the kernel check its theorems in the main thread. A thread starts no other one. -/
 def forked (g : MVarId) (act : MVarId → X Unit) : X (X Unit) := do
   let here : X (X Unit) := do isolated g act; return pure ()
   if (← get).inThread then return ← here
@@ -500,6 +525,7 @@ def forked (g : MVarId) (act : MVarId → X Unit) : X (X Unit) := do
   -- one for each core: more would only wait, and start later without a look at the memory
   if left.size ≥ 2 then return ← here
   if (← residentKB).getD threadsBelow ≥ threadsBelow then return ← here
+  unless ← coreIdle do return ← here
   let cx ← read; let es ← get
   let mc ← readThe Meta.Context; let ms ← getThe Meta.State
   let body (_ : Unit) : CoreM (Expr × Environment) := do
@@ -595,6 +621,7 @@ elab "cm_shape" : tactic => do
   startEnv.set (some (← getEnv))
   codeCache.set {}; loopStat.set {}; asked.set {}
   running.set #[]
+  lastLook.set (0, 0, false)
   tableLits.set {}
   let g ← getMainGoal
   let ty ← instantiateMVars (← g.getType)
