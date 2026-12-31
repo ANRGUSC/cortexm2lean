@@ -141,9 +141,69 @@ def polyE (p : Poly) : FM Expr := do
 
 def iDivE (a b : Expr) : MetaM Expr := mkAppM ``HDiv.hDiv #[a, b]
 
+/-- A linear identity holds if both sides have one list of coefficients. The kernel computes the lists, and `Int.Internal.Linear.norm_eq` of
+Lean's library says that this suffices. -/
+theorem lin_eq (ctx : Int.Internal.Linear.Context) (l r : Int.Internal.Linear.Expr) (h : Int.Internal.Linear.norm_eq_cert l r (.num 0) = true) :
+    l.denote ctx = r.denote ctx :=
+  (Int.Internal.Linear.norm_eq ctx l r (.num 0) h).mpr rfl
+
+/-- A sum of multiples of unknowns as data. -/
+inductive Lin where
+  | num (k : Int) | var (i : Nat) | add (a b : Lin) | sub (a b : Lin) | mulL (k : Int) (a : Lin) | mulR (a : Lin) (k : Int)
+  deriving Inhabited
+
+def Lin.toExpr : Lin → Expr
+  | .num k => mkApp (mkConst ``Int.Internal.Linear.Expr.num) (iLit k)
+  | .var i => mkApp (mkConst ``Int.Internal.Linear.Expr.var) (mkRawNatLit i)
+  | .add a b => mkApp2 (mkConst ``Int.Internal.Linear.Expr.add) a.toExpr b.toExpr
+  | .sub a b => mkApp2 (mkConst ``Int.Internal.Linear.Expr.sub) a.toExpr b.toExpr
+  | .mulL k a => mkApp2 (mkConst ``Int.Internal.Linear.Expr.mulL) (iLit k) a.toExpr
+  | .mulR a k => mkApp2 (mkConst ``Int.Internal.Linear.Expr.mulR) a.toExpr (iLit k)
+
+/-- `k` times the sum, added to the coefficients `acc` (unknown, or `none` for the constant). -/
+def Lin.addTo (k : Int) (acc : Std.HashMap (Option Nat) Int) : Lin → Std.HashMap (Option Nat) Int
+  | .num c => acc.insert none (acc.getD none 0 + k * c)
+  | .var i => acc.insert (some i) (acc.getD (some i) 0 + k)
+  | .add a b => b.addTo k (a.addTo k acc)
+  | .sub a b => b.addTo (-k) (a.addTo k acc)
+  | .mulL c a => a.addTo (k * c) acc
+  | .mulR a c => a.addTo (k * c) acc
+
+/-- Read a term as such a sum. A product of two terms that are not numbers is an unknown, as is anything else. -/
+partial def reifyLin (e : Expr) : StateM (Array Expr) Lin := do
+  if let some n := e.int? then return .num n
+  match e.getAppFnArgs with
+  | (``HAdd.hAdd, #[_, _, _, _, a, b]) => return .add (← reifyLin a) (← reifyLin b)
+  | (``HSub.hSub, #[_, _, _, _, a, b]) => return .sub (← reifyLin a) (← reifyLin b)
+  | (``HMul.hMul, #[_, _, _, _, a, b]) =>
+    if let some n := a.int? then return .mulL n (← reifyLin b)
+    if let some n := b.int? then return .mulR (← reifyLin a) n
+    atom
+  | _ => atom
+where
+  atom : StateM (Array Expr) Lin := do
+    let xs ← get
+    let i := (xs.findIdx? (· == e)).getD xs.size
+    if i == xs.size then set (xs.push e)
+    return .var i
+
+/-- A linear identity between integers by reflection: no search, and the kernel only adds up coefficients. `none` if the two sides
+do not have the same coefficients when read this way. -/
+def identity? (goal : Expr) : MetaM (Option Expr) := do
+  let some (_, l, r) := goal.eq? | return none
+  let ((a, b), xs) := (do return (← reifyLin l, ← reifyLin r) : StateM (Array Expr) (Lin × Lin)).run #[]
+  if ((b.addTo (-1) (a.addTo 1 {})).toList.any fun (_, c) => c != 0) then return none
+  let xs := if xs.isEmpty then #[iLit 0] else xs
+  let some h := (if h : 0 < xs.size then some (Lean.RArray.ofArray xs h) else none) | return none
+  let ctx ← h.toExpr intTy id
+  return some (mkExpectedPropHint (mkApp4 (mkConst ``lin_eq) ctx a.toExpr b.toExpr eagerReflBoolTrue) goal)
+
 /-- Linear arithmetic where each product in `mons` is an unknown of its own. `f` states the goal from their values. -/
 def linear (mons : Array Mon) (f : (Mon → Expr) → MetaM Expr) (facts : Bool := false) : FM Expr := do
   let s ← get
+  -- an identity needs no search
+  if !facts then
+    if let some h ← identity? (← f (monE fun i => s.atoms[i]!.e)) then return h
   let mut floors := #[]
   if facts then
     let mut seen : Std.HashSet Mon := {}
