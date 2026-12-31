@@ -40,7 +40,7 @@ python3 examples/functions/run.py                    # all example functions, al
    and the paths of a split run on both cores: at most one path at a time runs in a second thread. The main thread keeps a path that can come back to the
    split, read off the branches of the code (`longLast`), and the others go to the thread: they end soon, and the next split finds it free. A way back through the head
    of a loop with a summary (step 10) doesn't count, since the path ends there. The order
-   decides only where a path is proved, not how (`usher` and `parcels` in the examples have a split of each kind). That thread leaves out the kernel, and the
+   decides where a path is proved, and with that also what it can use: all paths share the counters of trial runs for loops (`usher` and `parcels` in the examples have a split of each kind). That thread leaves out the kernel, and the
    main thread has the kernel check every theorem it hands back. This happens as soon as the thread is done, and its environment is then
    dropped: kept until the end, the environments of all paths reached the memory limit. When a path in a thread fails, the
    others stop and its error is the one reported; after a failure in the main thread, the thread is told, and waited for if another run follows (steps 10 and 12). When a split replaces a word by one of its values, a fact that is false for this value ends the path.
