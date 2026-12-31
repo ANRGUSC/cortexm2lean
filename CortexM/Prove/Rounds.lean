@@ -91,7 +91,7 @@ partial def nameState (g : MVarId) (atEnd : Bool) (fuel : Nat := 64) : X MVarId 
     let ty ← instantiateMVars (← g.getType)
     let ty := ty.replace fun e => if e == v then some (.bvar 0) else none
     let P := Expr.lam `x wordTy ty .default
-    let all ← withLocalDeclD `n wordTy fun x => withLocalDeclD `__name (← mkEq x v) fun h => do
+    let all ← withLocalDeclD `n wordTy fun x => do withLocalDeclD `__name (← mkEq x v) fun h => do
       mkForallFVars #[x, h] (P.beta #[x])
     let m ← mkFreshExprSyntheticOpaqueMVar all
     g.assign (mkApp4 (mkConst ``name_it) wordTy v P m)
@@ -182,7 +182,9 @@ def proveMatch (prove : Expr → Y (Option Expr)) (ns : Array (Expr × Expr × F
     if h.hasFVar || h.hasMVar then return none
     return some (← auxThm "a round" stmt h)
   let t1 ← IO.monoMsNow
-  cmLog fun _ => return s!"round: {if h?.isSome then "proved" else "OPEN"} in {t1 - t0} ms: {if h?.isSome then "" else toString (← ppExpr goal)}"
+  cmLog fun _ => do
+    if h?.isSome then return s!"round: proved in {t1 - t0} ms"
+    return s!"round: OPEN in {t1 - t0} ms: {← ppExpr goal}"
   let n? := h?.bind (·.getAppFn.constName?)
   provedRounds.modify (·.insert stmt n?)
   let some n := n? | return none
@@ -209,7 +211,7 @@ def matchWords (prove : Expr → Y (Option Expr)) (T : Expr) : X (Expr × Option
   for d in ← visibleFacts do from_ := from_.push (← instantiateMVars d.type)
   for e in from_ do
     for t in (Rounds.subterms e isWord).reverse do
-      if (← observing? (widthOf? t)).join == some 32 then unless words.contains t do words := words.push t
+      if (← (do try widthOf? t catch _ => return none : MetaM (Option Nat))) == some 32 then unless words.contains t do words := words.push t
     -- the halves of numbers of eight bytes
     for t in Rounds.subterms e fun t => t.isAppOfArity ``CC2Lean.le 1 do
       let bs := listElems t.appArg!
