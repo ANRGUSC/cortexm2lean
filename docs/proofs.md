@@ -54,7 +54,8 @@ python3 examples/functions/run.py                    # all example functions, al
    (`lin_eq`: the kernel adds up the coefficients of both sides). A bound, such as "this remainder is below the divisor", first gets one
    inequality for each unknown (`sweep`): a quotient `f = r / d` is either left as an unknown in its range or replaced through one side of
    `d f ≤ r < d f + d`, whichever the bound needs. Only if that is not enough does the linear solver get all facts about all quotients, as
-   before. With all facts, a chain of carries over five words (example `scale_e19`) passed the memory limit.
+   before. With all facts, a chain of carries over five words (example `scale_e19`) passed the memory limit. Of the examples of this kind only
+   `scale_e19` needs the route: `to_micros` and `micros96` are also proved without it, about three to four times slower.
    An output word is compared with the contract's number in one claim. The claim is stated in words if the code loads words, and in
    bytes if a byte of a word also occurs alone, as in code that loads byte by byte or multiplies 16-bit halves (ARMv6-M has no wide multiply).
 7. `Wire.lean`: words whose bits are only moved around (shifts and rotations by constants, masks, fields, extensions, bytes or
