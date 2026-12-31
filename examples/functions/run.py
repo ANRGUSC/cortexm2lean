@@ -8,7 +8,8 @@ D = pathlib.Path(__file__).resolve().parent
 ROOT = D.parents[1]
 TARGET = {'armv6m': 'thumbv6m-none-eabi', 'armv7m': 'thumbv7m-none-eabi'}
 RUST = {'hex_value', 'saturating_sub', 'round_up8', 'swap_ends'}
-ONLY = {'flag_swap': ['armv7m']}  # exclusive accesses, which ARMv6-M does not have
+ONLY = {'flag_swap': ['armv7m'],  # exclusive accesses, which ARMv6-M does not have
+        'scale_e19': ['armv6m']}  # digits and carries of a core without a wide multiply; the ARMv7-M code has byte goals that stay open
 
 
 def build(name, profile, tmp):

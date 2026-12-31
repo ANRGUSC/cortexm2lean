@@ -25,7 +25,7 @@ lake build CortexM.Prove checkproof
 python3 -m tools.prove --elf examples/functions/elf/clamp_u32-armv7m.elf --profile armv7m \
   --signature examples/functions/contracts/clamp_u32.json --contract examples/functions/contracts/clamp_u32.lean \
   --name clamp_u32.contract --out build/clamp        # exit code 0: proved
-python3 examples/functions/run.py                    # all example functions, all but one of them on both profiles
+python3 examples/functions/run.py                    # all example functions, all but two of them on both profiles
 ```
 
 ## How it works
@@ -50,6 +50,13 @@ python3 examples/functions/run.py                    # all example functions, al
 6. `Floor.lean`: sums, products, quotients and remainders by constants in one normal form over the integers. Carries
    become quotients, a multiplication by a rounded inverse becomes a division, so arithmetic on 64 or 128 bits in words is compared
    with one number. Divisibility tests that a compiler wrote as a product, a rotation and a comparison become `x % d = 0`.
+   The steps of the normal form are proved without search where that is possible. A linear identity is proved by reflection
+   (`lin_eq`: the kernel adds up the coefficients of both sides). A bound, such as "this remainder is below the divisor", first gets one
+   inequality for each unknown (`sweep`): a quotient `f = r / d` is either left as an unknown in its range or replaced through one side of
+   `d f ≤ r < d f + d`, whichever the bound needs. Only if that is not enough does the linear solver get all facts about all quotients, as
+   before. With all facts, a chain of carries over five words (example `scale_e19`) passed the memory limit.
+   An output word is compared with the contract's number in one claim. The claim is stated in words if the code loads words, and in
+   bytes if a byte of a word also occurs alone, as in code that loads byte by byte or multiplies 16-bit halves (ARMv6-M has no wide multiply).
 7. `Wire.lean`: words whose bits are only moved around (shifts and rotations by constants, masks, fields, extensions, bytes or
    words put together, exclusive or). `nb` computes where each bit of such a word comes from, the kernel evaluates it, and two words
    with the same bits are equal. A 64-bit value is two words here, so a goal about `hi ++ lo` and a result built from the two registers

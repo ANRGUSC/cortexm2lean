@@ -434,6 +434,14 @@ def isolated (g : MVarId) (act : MVarId → X Unit) : X Unit := do
   cmLog fun _ => return s!"iso size {← h.numObjs} type {← ty.numObjs} {← IO.monoMsNow}" -- DEBUG
   let h ← g.withContext <| mkAuxTheorem ty h (zetaDelta := true)
   mark "theorem"
+  if let some n := h.getAppFn.constName? then -- DEBUG
+    if let some v := ((← getEnv).find? n).bind (·.value? (allowOpaque := true)) then
+      let used := v.getUsedConstants.filterMap fun c => [``count_up, ``cell_store, ``cell_start_b, ``Mm.get, ``WP.conv].findIdx? (· == c)
+      cmLog fun _ => return s!"iso kernel {← IO.monoMsNow} uses {used}"
+      let r := Kernel.check (← getEnv) {} v
+      let ok := match r with | .ok _ => 1 | .error _ => 0
+      cmLog fun _ => return s!"iso checked {ok}"
+      mark "after"
   let env ← getEnv
   let tasks := (← getThe Core.State).snapshotTasks
   saved.restore
@@ -803,7 +811,9 @@ theorem le4_end (b0 b1 b2 b3 : Byte) : b0.toNat + 256 * (b1.toNat + 256 * (b2.to
   have := tn_app (b3 ++ b2 ++ b1) b0; have := tn_app (b3 ++ b2) b1; have := tn_app b3 b2
   simp only [Nat.reducePow] at *; omega
 
-/-- `omegaProve` after groups of four bytes were replaced by words, if the bytes do not occur alone. -/
+/-- `omegaProve` after groups of four bytes were replaced by words. If a byte of such a group also occurs alone, as in code that loads
+a word byte by byte or multiplies its halves, a word of its own would know nothing about that byte: then the claim is first tried as it
+stands, in bytes. -/
 def omegaWords (p : Expr) : Y (Option Expr) := do
   -- `x` as `b.toNat + 256 * r`
   let digit (x : Expr) : Option (Expr × Expr) :=
@@ -841,6 +851,11 @@ def omegaWords (p : Expr) : Y (Option Expr) := do
         | _ => false)
       | _ => false)
     | _ => false
+  -- whether a byte of the word `w` also occurs outside of it (code that loads byte by byte, or uses halves of a word)
+  let lone (e w : Expr) : Bool :=
+    let abc := w.getAppArgs[4]!; let ab := abc.getAppArgs[4]!
+    let bs := #[ab.getAppArgs[4]!, ab.getAppArgs[5]!, abc.getAppArgs[5]!, w.getAppArgs[5]!]
+    ((e.replace fun t => if t == w then some (mkNatLit 0) else none).find? fun t => bs.contains t).isSome
   let rec go (e : Expr) (fuel : Nat) (k : Expr → Y (Option Expr)) : Y (Option Expr) := do
     match fuel, e.find? four with
     | fuel + 1, some w =>
@@ -849,6 +864,15 @@ def omegaWords (p : Expr) : Y (Option Expr) := do
         let some h ← go (e.replace fun t => if t == w then some x else none) fuel k | return none
         return some (mkApp (← mkLambdaFVars #[x] h) w)
     | _, _ => k e
+  let anyLone : Bool := Id.run do
+    let mut seen : Array Expr := #[]
+    for _ in [0:20] do
+      let some w := q.find? fun t => four t && !seen.contains t | break
+      if lone q w then return true
+      seen := seen.push w
+    return false
+  if anyLone then
+    if let some h ← omegaProve p then return some h
   let some h ← go q 20 omegaProve | return none
   return some (mkApp4 (mkConst ``Eq.mpr [0]) p q pr (mkExpectedPropHint h q))
 

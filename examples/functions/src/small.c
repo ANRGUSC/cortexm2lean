@@ -37,8 +37,56 @@ void flip_bytes(uint8_t *p, uint32_t n, uint8_t k) { for (uint32_t i = 0; i < n;
 uint32_t any_over(uint8_t a, uint8_t b, uint8_t c, uint8_t d) { return ((a + 412u) | (b + 312u) | (c + 462u) | (d + 502u)) & 512; }
 /* A loop that the data ends: every byte before the first 0 changes. */
 void flip_text(uint8_t *s) { while (*s) { *s = *s ^ 0x55; s++; } }
+<<<<<<< HEAD
 /* Counts the byte up until it is stop, and returns what it was told to return then. The number of rounds is not known. */
 uint32_t count_to(volatile uint8_t *t, volatile uint8_t *done, uint8_t stop, uint8_t value) {
   do { *t = *t + 1; if (*t == stop) *done = value; } while (*done == 0);
   return *done;
+=======
+/* Seconds, given as four little-endian bytes, in microseconds as eight. No wide multiply is used: the factor 1000000 is
+   15 * 65536 + 16960, and the product is put together from 16-bit halves with their carry, as a core without a wide multiply does. */
+void to_micros(uint8_t *out, const uint8_t *in) {
+  uint32_t s = in[0] | (uint32_t)in[1] << 8 | (uint32_t)in[2] << 16 | (uint32_t)in[3] << 24;
+  uint32_t lo = s & 0xffff, hi = s >> 16;
+  uint32_t mid = lo * 15 + hi * 16960;
+  uint32_t low = lo * 16960 + (mid << 16);
+  uint32_t high = hi * 15 + (mid >> 16) + (low < mid << 16);
+  for (int i = 0; i < 4; i++) { out[i] = (uint8_t)(low >> 8 * i); out[4 + i] = (uint8_t)(high >> 8 * i); }
+}
+/* A 64-bit count of seconds, given as eight little-endian bytes, in microseconds as twelve. As in to_micros there is no wide multiply:
+   the count is read in 16-bit digits, each is multiplied by the two digits of 1000000, and three words are put together with their carries. */
+void micros96(uint8_t *out, const uint8_t *in) {
+  uint32_t d[4], c[5];
+  for (int i = 0; i < 4; i++) d[i] = in[2 * i] | (uint32_t)in[2 * i + 1] << 8;
+  c[0] = d[0] * 16960; c[4] = d[3] * 15;
+  for (int j = 1; j < 4; j++) c[j] = d[j] * 16960 + d[j - 1] * 15;
+  uint32_t w0 = c[0] + (c[1] << 16), k = w0 < c[0];
+  uint32_t t = (c[1] >> 16) + k, u = t + c[2];
+  k = u < t;
+  uint32_t w1 = u + (c[3] << 16);
+  k += w1 < u;
+  uint32_t w2 = (c[3] >> 16) + c[4] + k;
+  for (int i = 0; i < 4; i++) { out[i] = (uint8_t)(w0 >> 8 * i); out[4 + i] = (uint8_t)(w1 >> 8 * i); out[8 + i] = (uint8_t)(w2 >> 8 * i); }
+}
+/* A 96-bit number, given as twelve little-endian bytes, times 10^19 (the largest power of ten below 2^64), as twenty bytes. Again without a
+   wide multiply: 10^19 = 0x8ac7 * 2^48 + 0x2304 * 2^32 + 0x89e8 * 2^16, the number is read in 16-bit digits, and each 16-bit column of the
+   result is the sum of its products and the carry of the column before. The carries run through all five words of the result.
+   ARMv6-M only: on ARMv7-M the compiler stores the bytes of the columns in a form whose goals stay open, with or without this route. */
+#define DIGIT(i) (in[2 * (i)] | (uint32_t)in[2 * (i) + 1] << 8)
+#define COLUMN(j) out[2 * (j)] = (uint8_t)a; out[2 * (j) + 1] = (uint8_t)(a >> 8); a >>= 16;
+void scale_e19(uint8_t *out, const uint8_t *in) {
+  const uint32_t k1 = 0x89e8, k2 = 0x2304, k3 = 0x8ac7;
+  uint32_t d0 = DIGIT(0), d1 = DIGIT(1), d2 = DIGIT(2), d3 = DIGIT(3), d4 = DIGIT(4), d5 = DIGIT(5);
+  uint64_t a = 0;
+  COLUMN(0)
+  a += (uint64_t)(d0 * k1); COLUMN(1)
+  a += (uint64_t)(d0 * k2); a += (uint64_t)(d1 * k1); COLUMN(2)
+  a += (uint64_t)(d0 * k3); a += (uint64_t)(d1 * k2); a += (uint64_t)(d2 * k1); COLUMN(3)
+  a += (uint64_t)(d1 * k3); a += (uint64_t)(d2 * k2); a += (uint64_t)(d3 * k1); COLUMN(4)
+  a += (uint64_t)(d2 * k3); a += (uint64_t)(d3 * k2); a += (uint64_t)(d4 * k1); COLUMN(5)
+  a += (uint64_t)(d3 * k3); a += (uint64_t)(d4 * k2); a += (uint64_t)(d5 * k1); COLUMN(6)
+  a += (uint64_t)(d4 * k3); a += (uint64_t)(d5 * k2); COLUMN(7)
+  a += (uint64_t)(d5 * k3);
+  out[16] = (uint8_t)a; out[17] = (uint8_t)(a >> 8); out[18] = (uint8_t)(a >> 16); out[19] = (uint8_t)(a >> 24);
+>>>>>>> origin/multi-agent
 }

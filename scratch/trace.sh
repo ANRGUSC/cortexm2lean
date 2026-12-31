@@ -31,7 +31,7 @@ for l in L:
     if (m:=re.match(r'tt: bits (\d+), nodes (\d+), facts (\d+)',l)): bits[int(m[1])]+=1
 print(sys.argv[1:],'tables by input bits',sorted(bits.items()))
 def kind(l):
-    m=re.match(r'(tt: bits \d+, nodes \d+, facts \d+|tt: [a-z ]+|omega \d+ ms|\d+ value \d+|\d+ pc \d+ steps \d+|loop|plan|open|with loop|close \w+ \d+|iso [a-z]+ \d+(?: type \d+ \d+)?|fnf)',l); return re.sub(r'pc \d+ steps \d+','pc steps',m[1]) if m else None
+    m=re.match(r'(tt: bits \d+, nodes \d+, facts \d+|tt: [a-z ]+|omega \d+ ms|\d+ value \d+|\d+ pc \d+ steps \d+|loop|plan|open|with loop|close \w+ \d+|iso [a-z]+ \d+(?: type \d+ \d+| uses #\[[0-9, ]*\])?|fnf)',l); return re.sub(r'pc \d+ steps \d+','pc steps',m[1]) if m else None
 T=[(int(m[1]),k) for k,l in enumerate(L) if (m:=re.match(r'(\d{5,}) (pc|value)',l))]
 for (a,i),(b,j) in sorted(zip(T,T[1:]),key=lambda x:x[0][0]-x[1][0])[:6]:
     print('  pause ms',b-a,'at',a,':',' | '.join(x for x in map(kind,L[i:j+1]) if x)[:500])
