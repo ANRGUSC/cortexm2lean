@@ -2000,7 +2000,17 @@ elab "cm_run" : tactic => do
     let finish (g : MVarId) : X Unit := do
      if (← get).rounds then
        let g ← nameState g true
+       let g0 := g
        let (gs, _) ← Elab.runTactic g (← `(tactic| cm_strict (cm_post <;> cm_rounds <;> cm_solve)))
+       if (← IO.getEnv "CMONE").isSome then g0.withContext do
+         let e ← instantiateMVars (mkMVar g0)
+         let mut todo := #[(e, ← getLCtx, 0)]
+         while !todo.isEmpty do
+           let (e, lctx, d) := todo.back!; todo := todo.pop
+           let t0 ← IO.monoMsNow
+           let r ← tryCatchRuntimeEx (do return match Kernel.check (← getEnv) lctx e with | .ok _ => "ok" | .error _ => "bad") fun _ => return "too long"
+           let t1 ← IO.monoMsNow
+           cmLog fun _ => return s!"dbg {d} leaf {r} {t1 - t0} ms {e.getAppFn.constName?}"
        unless gs.isEmpty do throwError "open goals"
        return
      let gs ← (do
@@ -2025,7 +2035,7 @@ elab "cm_run" : tactic => do
           throw ex
     if (← IO.getEnv "CMROUNDS").isSome then
       let g ← holdPremises g
-      g.withContext do discard <| ((runAll finish g).run (← unsafe mkCx imgE)).run { rounds := true }
+      g.withContext do discard <| ((runAll finish g).run (← unsafe mkCx imgE)).run { rounds := true, inThread := (← IO.getEnv "CMONE").isSome }
       cmLog fun _ => return s!"{← IO.monoMsNow} dbg run done"
       let h ← instantiateMVars (mkMVar g)
       cmLog fun _ => return s!"{← IO.monoMsNow} dbg instantiated"

@@ -78,6 +78,8 @@ abbrev Ev := StateRefT (Std.HashMap Expr (Option (Array Nat))) MetaM
 def signed (w x : Nat) : Int := if 2 * x < 2 ^ w then (x : Int) else (x : Int) - (2 ^ w : Nat)
 def unsigned (w : Nat) (x : Int) : Nat := (x % (2 ^ w : Nat)).toNat
 
+initialize notUnderstood : IO.Ref (Std.HashSet Name) ← IO.mkRef {}
+
 /-- The values of a term on the made-up inputs, if every part of it is understood: of a number, of a word as a number, and of a truth value or
 a proposition as 0 or 1. What has values already is in the state. -/
 partial def value (e : Expr) : Ev (Option (Array Nat)) := do
@@ -180,6 +182,7 @@ where
           out := out.zipWith (fun o x => o + p * x) x
           p := 256 * p; l := l.appArg!
         if l.isAppOf ``List.nil then return some out
+      notUnderstood.modify (·.insert c)
       return none
 
 /-- All terms inside `e` without bound variables that meet `p`, each once, the smaller ones first. -/

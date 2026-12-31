@@ -240,7 +240,7 @@ def matchWords (prove : Expr → Y (Option Expr)) (T : Expr) : X (Expr × Option
     let old := table.getD vs #[]
     if old.size < 3 then table := table.insert vs (old.push x)
   let mut T := T
-  cmLog fun _ => return s!"dbg {ns.size} names, {words.size} words, {table.size} with values, {(Rounds.subterms T Rounds.isNumber).size} numbers"
+  cmLog fun _ => return s!"dbg {ns.size} names, {words.size} words, {table.size} with values, {(Rounds.subterms T Rounds.isNumber).size} numbers, not understood {(← Rounds.notUnderstood.get).toList}"
   let mut pf : Option Expr := none
   let mut failed : Std.HashSet Expr := {}
   for _ in [0:400] do
