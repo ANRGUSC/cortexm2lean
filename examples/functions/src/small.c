@@ -18,3 +18,9 @@ uint32_t flag_swap(uint8_t *p) { return __atomic_exchange_n(p, 1, __ATOMIC_SEQ_C
 uint32_t xor3_floor(uint32_t a, uint32_t b, uint32_t c) { uint32_t x = a ^ b ^ c; return x < 2 ? 2 : x; }
 /* Bit 8 of an or of two sums, returned as a 16-bit value. The code does not extend it: it is 0 or 1. */
 int16_t high_flag(uint32_t x, uint32_t y) { return (int16_t)(((x + 0xFFC6u) | (y + 0xFFD3u)) >> 8) & 1; }
+/* Sets the first n bytes to c: four at a time when n is a multiple of 4, otherwise one at a time. */
+void fill_groups(uint8_t *p, uint32_t n, uint8_t c) {
+  uint8_t *e = p + n;
+  if ((n & 3) == 0) { while (p != e) { p[0] = c; p[1] = c; p[2] = c; p[3] = c; p += 4; } }
+  else { while (p != e) *p++ = c; }
+}
