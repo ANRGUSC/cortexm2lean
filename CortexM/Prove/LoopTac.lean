@@ -174,7 +174,7 @@ def boundsFrom (P i : Expr) : MetaM (Option (Array Expr)) := do
 
 /-- A literal bound on the index above 32: from there on a summary is cheaper than the iterations. -/
 def longCount (b : Expr) : Bool :=
-  (b.find? fun e => e.isAppOfArity ``LE.le 4 && ((offNat? e.appArg!).map (· ≥ 32)).getD false).isSome
+  (b.find? fun e => e.isAppOfArity ``LE.le 4 && (offNat? e.appArg!).any (fun n => decide (32 ≤ n))).isSome
 where
   offNat? (e : Expr) : Option Nat := natLit? e <|> if e.isAppOfArity ``BitVec.toNat 2 then wordLit? e.appArg! else none
 
