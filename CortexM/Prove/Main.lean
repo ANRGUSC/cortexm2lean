@@ -1475,7 +1475,7 @@ elab "cm_run" : tactic => do
     let saved ← Meta.saveState
     let (_, st) ← try ((runAll finish g).run cx).run {} catch ex => do
       -- an unknown number of iterations, or one that this path could not count: once more with loop summaries
-      unless (← loopStat.get).opens ≥ 2 || (← loopStat.get).trials ≥ 1 do throw ex
+      unless ← (anyLoop.run cx).run' {} do throw ex
       -- threads of the first run stop at their next step
       cx.failed.modify (·.or (some ex))
       cmLog fun _ => return s!"with loop summaries, since: {← ex.toMessageData.toString}"

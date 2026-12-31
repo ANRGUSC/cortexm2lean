@@ -53,6 +53,21 @@ def lastBranch? (h : Nat) : X (Option (Nat × Nat)) := do
   let some (e, n, k) := last | return none
   return if k ≤ 4 then some (e, n) else none
 
+/-- Whether the image has a loop that a summary could be about. Read off the code alone: what the threads of a run have seen so far
+depends on their timing. -/
+def anyLoop : X Bool := do
+  for c in (← read).image.code do
+    let mut a := c.base.toNat
+    while a < c.base.toNat + c.size do
+      match ← peek a with
+      | some (.b _ d, len) =>
+        let h := (a + 4 + d.toNat) % 2 ^ 32
+        if h ≤ a && c.base.toNat ≤ h then if (← lastBranch? h).isSome then return true
+        a := a + len
+      | some (_, len) => a := a + max len 2
+      | none => a := a + 2
+  return false
+
 /-- The loops that the goal is in: the newest hypothesis, first and last instruction. -/
 def insideLoop? (g : MVarId) : MetaM (Option (LocalDecl × Nat × Nat)) := do
   let mut out := none

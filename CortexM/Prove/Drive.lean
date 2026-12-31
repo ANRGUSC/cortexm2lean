@@ -1196,6 +1196,68 @@ partial def listElems (e : Expr) : Array Expr := Id.run do
     r := r.push e.appFn!.appArg!; e := e.appArg!
   return r
 
+/-- Read bytes at literal places of contents that a loop has filled: from the filled part, or from below it. `none` if there are none. -/
+partial def noFills (e0 : Expr) (fuel : Nat := 8) : Y (Option (Expr × Expr)) := do
+  let mut e := e0; let mut pr : Option Expr := none
+  for _ in [0:fuel] do
+    let mut ts : Array Expr := #[]
+    let mut seen : Std.HashSet Expr := {}
+    let mut todo := #[e]
+    while !todo.isEmpty do
+      let x := todo.back!; todo := todo.pop
+      if let .app .. := x then
+        if seen.contains x then continue
+        seen := seen.insert x
+        if (x.isAppOfArity ``fill 5 || x.isAppOfArity ``Mm.get 2) && !x.hasLooseBVars && (natLit? x.appArg!).isSome then ts := ts.push x
+        else todo := todo ++ x.getAppArgs
+    if ts.isEmpty then break
+    let mut thms : SimpTheorems := {}
+    let mut any := false
+    for t in ts do
+      let some h ← one t | continue
+      any := true
+      thms ← thms.add (.stx `h .missing) #[] h
+    unless any do break
+    let cx ← Simp.mkContext (config := { failIfUnchanged := false }) (simpTheorems := #[thms]) (congrTheorems := ← getSimpCongrTheorems)
+    let (r, _) ← simp e cx #[]
+    let h ← r.getProof
+    pr ← match pr with | none => pure (some h) | some p => some <$> mkEqTrans p h
+    e := r.expr
+  let some p := pr | return none
+  let r ← sv e
+  return some (r.expr, ← mkEqTrans p (← r.getProof))
+where
+  one (t : Expr) : Y (Option Expr) := do
+    let some j := natLit? t.appArg! | return none
+    if t.isAppOfArity ``Mm.get 2 then
+      let some v ← byteAt t.appFn!.appArg! j | return none
+      if v == t then return none
+      return some (← mkExpectedTypeHint (← mkEqRefl v) (← mkEq t v))
+    let #[a, n, g, f, jE] := t.getAppArgs | return none
+    let out := mkOr (ltE jE a) (leE (natAdd a n) jE)
+    if let some h ← omegaProve out then
+      let v := (mkApp f jE).headBeta
+      return some (← mkExpectedTypeHint (mkAppN (mkConst ``fill_out) #[a, n, jE, g, f, h]) (← mkEq t v))
+    let inside := mkAnd (leE a jE) (ltE jE (natAdd a n))
+    let (some h, some a', (``gen, #[sE, v])) := (← omegaProve inside, natLit? a, g.getAppFnArgs) | return none
+    let some s := natLit? sE | return none
+    let k := j - a'
+    let w := (mkApp v (wordLit (k / s))).headBeta
+    let b := mkApp4 (mkConst ``BitVec.extractLsb') (mkNatLit 32) (mkNatLit (8 * (k % s))) (mkNatLit 8) w
+    return some (← mkExpectedTypeHint (mkAppN (mkConst ``fill_in) #[a, n, jE, g, f, h]) (← mkEq t b))
+
+/-- `noFills` for the arguments of `regs ..`. -/
+def regsNoFills (r : Expr) : Y (Option (Expr × Expr)) := do
+  unless r.isAppOfArity ``regs 16 && (r.find? (·.isAppOf ``fill)).isSome do return none
+  let mut out := #[]; let mut hs := #[]
+  for x in r.getAppArgs do
+    match ← if (x.find? (·.isAppOf ``fill)).isSome then noFills x else pure none with
+    | some (y, h) => out := out.push y; hs := hs.push h
+    | none => out := out.push x; hs := hs.push (← mkEqRefl x)
+  let r' := mkAppN r.getAppFn out
+  if r' == r then return none
+  return some (r', mkAppN (mkConst ``regs_congr) (r.getAppArgs ++ out ++ hs))
+
 /-- Proof of a raw `WP` from a new goal in normal form. -/
 def next (w0 : WPv) (ty : Expr) : Y Expr := do
   let some w := wp? ty | throwError "WP expected, got {ty}"
@@ -1206,6 +1268,11 @@ def next (w0 : WPv) (ty : Expr) : Y Expr := do
   -- the contents before this step stay closed: only the new stores are evaluated
   let (C1, hC1) ← evAbs (listElems w0.C ++ vals) w.C evC
   let (r', pr) ← normRegs r1
+  let (r', pr) ← match ← regsNoFills r' with
+    | none => pure (r', pr)
+    | some (r2, h) => do
+      for x in r2.getAppArgs do discard <| markDone x
+      return (r2, some (← match pr with | some p => mkEqTrans p h | none => pure h))
   let (f', pf) ← normFlags f1
   let (C', pC) ← normC C1 k?
   let w' := { w with r := r', f := f', C := C', pc := evalPc w.pc }
@@ -1240,6 +1307,8 @@ def rule (n : Name) (w : WPv) (named : List (Name × Expr)) : Y Expr := do
 /-- Evaluate and simplify; proof of `raw = result`. -/
 def evS (w : WPv) (raw : Expr) : Y (Expr × Expr) := do
   let (e, h?) ← evAbs (valuesOf w.r w.f w.C) raw ev
+  if (e.find? (·.isAppOf ``fill)).isSome then
+    if let some (e', h') ← noFills e then return (e', ← match h? with | some h => mkEqTrans h h' | none => pure h')
   let r ← sv e
   let some h := h? | return (r.expr, ← r.getProof)
   match r.proof? with
