@@ -236,7 +236,7 @@ def pairE (x y : Expr) : Expr := natAdd (wordNat x) (natMul 4294967296 (wordNat 
 input, with the proof of the equation. The recursive definitions `recs` are unknown functions in that proof: the kernel would otherwise compute
 with them where it only has to unfold `f`. -/
 def openContract (T : Expr) (recs : Array Name) : MetaM (Expr × Expr) := do
-  let same : MetaM (Expr × Expr) := return (T, ← mkEqRefl T)
+  let same := (T, ← mkEqRefl T)
   let some (ty, e, tr) := T.eq? | return same
   let f := e.getAppFn
   unless e.isAppOfArity ``CC2Lean.Contract.pre 2 || e.isAppOfArity ``CC2Lean.Contract.post 3 do return same
@@ -259,8 +259,7 @@ def openContract (T : Expr) (recs : Array Name) : MetaM (Expr × Expr) := do
     return ((← mkLambdaFVars ys r).beta cs, mkAppN (← mkLambdaFVars ys pf) cs)
   let mut h1 := mkExpectedPropHint (← mkEqRefl L) (← mkEq fc L)
   for x in xs do h1 ← mkCongrFun h1 x
-  let h1 := mkExpectedPropHint h1 (← mkEq e (L.beta xs))
-  let h ← mkEqTrans h1 h
+  let h ← mkEqTrans (mkExpectedPropHint h1 (← mkEq e (L.beta xs))) h
   let g ← withLocalDeclD `b ty fun b => do mkLambdaFVars #[b] (← mkEq b tr)
   let R ← mkEq R tr
   return (R, mkExpectedPropHint (← mkCongrArg g h) (← mkEq T R))
