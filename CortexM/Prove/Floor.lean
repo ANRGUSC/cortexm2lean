@@ -204,9 +204,6 @@ def identity? (goal : Expr) : MetaM (Option Expr) := do
 /-- Linear arithmetic where each product in `mons` is an unknown of its own. `f` states the goal from their values. -/
 def linear (mons : Array Mon) (f : (Mon → Expr) → MetaM Expr) (facts : Bool := false) : FM Expr := do
   let s ← get
-  -- an identity needs no search
-  if !facts then
-    if let some h ← identity? (← f (monE fun i => s.atoms[i]!.e)) then return h
   let mut floors := #[]
   if facts then
     let mut seen : Std.HashSet Mon := {}
