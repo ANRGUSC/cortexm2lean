@@ -24,6 +24,8 @@ structure Cx where
   sctx : Simp.Context
   procs : Simp.SimprocsArray
   maxSteps : Nat := 200000
+  /-- the first error of a path, so that the others stop -/
+  failed : IO.Ref (Option Exception)
 
 structure Site where
   i : Instr
@@ -52,6 +54,19 @@ structure ES where
   /-- how often a condition on this word was decided without bounds; only counted while `loops` -/
   asked : Std.HashMap Expr Nat := {}
   loops : Bool := false
+  /-- in a trial run of a loop, which is thrown away: a side condition without a proof is left open instead of ending the run -/
+  probing : Bool := false
+  /-- summarise loops with an unknown number of iterations -/
+  summ : Bool := false
+  /-- the goal is the start of an iteration that a summary asks for -/
+  atHead : Bool := false
+  /-- loops that the run is in and that are unrolled -/
+  unroll : List (Nat × Nat) := []
+  /-- how often each branch was open on this path, and the last branch that was -/
+  opens : Std.HashMap Nat Nat := {}
+  due : Option Nat := none
+  /-- heads of loops for which a trial run on this path has failed -/
+  hopeless : List Nat := []
   /-- in a thread of its own, which starts no other one -/
   inThread : Bool := false
   nat : Std.HashMap FVarId (Expr × Array FVarId) := {}
