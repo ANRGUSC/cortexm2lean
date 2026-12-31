@@ -8,9 +8,16 @@ uint32_t load_be16(const uint8_t *p) { return (uint32_t)p[0] << 8 | p[1]; }
 void store_le32(uint8_t *p, uint32_t v) { for (int i = 0; i < 4; i++) p[i] = (uint8_t)(v >> 8 * i); }
 void clear16(uint8_t *p) { for (int i = 0; i < 16; i++) p[i] = 0; }
 uint32_t sum8(const uint8_t *p) { uint32_t s = 0; for (int i = 0; i < 8; i++) s += p[i]; return s; }
-/* The low word of an exclusive or of a 64-bit value, which comes in two registers, with two words. */
-uint32_t xor_low(uint64_t a, uint32_t b, uint32_t c) { return (uint32_t)(a ^ b ^ c); }
+/* The middle 32 bits of a 64-bit value, which comes in two registers. */
+uint32_t mid_word(uint64_t v) { return (uint32_t)(v >> 16); }
 /* Sets the byte to 1 and returns what it was. ARMv7-M only: LDREXB and STREXB. */
 #if defined(__ARM_ARCH) && __ARM_ARCH >= 7
 uint32_t flag_swap(uint8_t *p) { return __atomic_exchange_n(p, 1, __ATOMIC_SEQ_CST); }
 #endif
+/* An exclusive or of four words, cut off at 70000. The contract names the operands in another order than the code. */
+uint32_t mix4_cap(uint32_t a, uint32_t b, uint32_t c, uint32_t d) { uint32_t x = a ^ b ^ c ^ d; return x > 70000 ? 70000 : x; }
+/* Whether one of four bytes is below its limit (33, 12, 200, 77): the sign bit of an or of four differences.
+   The contract has a precondition: none is below its limit, so the result is 0. It says nothing about other inputs. */
+uint32_t any_below(uint8_t a, uint8_t b, uint8_t c, uint8_t d) {
+  return (((uint32_t)a - 33) | ((uint32_t)b - 12) | ((uint32_t)c - 200) | ((uint32_t)d - 77)) >> 31;
+}

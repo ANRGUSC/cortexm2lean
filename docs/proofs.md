@@ -25,7 +25,7 @@ lake build CortexM.Prove checkproof
 python3 -m tools.prove --elf examples/functions/elf/clamp_u32-armv7m.elf --profile armv7m \
   --signature examples/functions/contracts/clamp_u32.json --contract examples/functions/contracts/clamp_u32.lean \
   --name clamp_u32.contract --out build/clamp        # exit code 0: proved
-python3 examples/functions/run.py                    # all 14 example functions, 13 of them on both profiles
+python3 examples/functions/run.py                    # all 16 example functions, 15 of them on both profiles
 ```
 
 ## How it works
@@ -36,7 +36,10 @@ python3 examples/functions/run.py                    # all 14 example functions,
 3. `Exec.lean`, `Drive.lean`: a tactic that applies the lemmas from the entry to the return address. It keeps values in a
    linear normal form, shows each access to be inside a segment with `omega`, and splits the path at a condition that the
    facts don't decide. Loops are unrolled, so only loops whose end follows from the facts and the path are possible. What the
-   conditions of a loop say about its counter is kept as one lower and one upper bound. After a split, each path is a theorem of its own.
+   conditions of a loop say about its counter is kept as one lower and one upper bound. After a split, each path is a theorem of its own,
+   and the paths of a split run on both cores: a path in a thread of its own leaves out the kernel, and the main thread has the kernel check
+   every theorem it hands back. When a path in a thread of its own fails, the others stop and its error is the one reported. A failure in
+   the main thread ends the proof without telling the threads to stop.
 4. `Main.lean`: at the return address, the remaining goals are about values and lists. They are closed by unfolding
    the contract, linear arithmetic, bit by bit comparison, truth tables, or enumeration.
 5. `Truth.lean`, `TruthTac.lean`: goals and conditions on at most 24 input bits are checked for all inputs at once. A
@@ -48,8 +51,9 @@ python3 examples/functions/run.py                    # all 14 example functions,
 7. `Wire.lean`: words whose bits are only moved around (shifts and rotations by constants, masks, fields, extensions, bytes or
    words put together, exclusive or). `nb` computes where each bit of such a word comes from, the kernel evaluates it, and two words
    with the same bits are equal. A 64-bit value is two words here, so a goal about `hi ++ lo` and a result built from the two registers
-   meet in this form. Exclusive ors of widened or joined words are also named alike on both sides for linear arithmetic: in the
-   smallest width, operands sorted.
+   meet in this form. If the bits can't be followed down to the variables (a sum, a product, an or of overlapping parts), the largest
+   parts that both sides have in common count as inputs. Exclusive ors of widened or joined words, and of three or more whole words,
+   are also named alike on both sides for linear arithmetic: in the smallest width, operands sorted.
 8. `Refute.lean`: `refute_contract` looks for an input at the edges of the parameter types on which the code violates the
    contract and proves `¬ MeetsContract ..` by running it in the kernel, up to 2000 steps in one piece.
 9. `Chunks.lean`: `refute_contract_with` takes a given input, and its run may be long (up to 100000 steps). Every 250 steps the state is

@@ -18,6 +18,16 @@ open CortexM.Machine CC2Lean
 
 @[cm_post] theorem range_map_length {α} (n : Nat) (f : Nat → α) : ((List.range n).map f).length = n := by simp
 
+/-! A value that may be missing, chosen by a condition. -/
+section
+variable {α β : Type} {c : Prop} [Decidable c] (a b : Option α)
+@[cm_post] theorem ite_getD (d : α) : (if c then a else b).getD d = if c then a.getD d else b.getD d := by split <;> rfl
+@[cm_post] theorem ite_eq_none : ((if c then a else b) = none) = if c then a = none else b = none := by split <;> rfl
+@[cm_post] theorem ite_isSome : (if c then a else b).isSome = if c then a.isSome else b.isSome := by split <;> rfl
+@[cm_post] theorem ite_isNone : (if c then a else b).isNone = if c then a.isNone else b.isNone := by split <;> rfl
+@[cm_post] theorem ite_map (f : α → β) : (if c then a else b).map f = if c then a.map f else b.map f := by split <;> rfl
+end
+
 theorem getD_ext {l m : List Byte} (h : l.length = m.length) (h' : ∀ j < l.length, l.getD j 0 = m.getD j 0) : l = m := by
   apply List.ext_getElem h
   intro j h1 h2
@@ -77,6 +87,10 @@ theorem take_getD {l : List Byte} {n : Nat} (h : n ≤ l.length) : l.take n = (L
   intro j hj; rw [getD_take, ite_eq_left hj]
 theorem getD_replicate (n j : Nat) (b : Byte) : (List.replicate n b).getD j 0 = if j < n then b else 0 := by
   simp only [List.getD_eq_getElem?_getD, List.getElem?_replicate]; split <;> rfl
+
+theorem getD_map_range (n j : Nat) (f : Nat → Byte) : ((List.range n).map f).getD j 0 = if j < n then f j else 0 := by
+  simp only [List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_range]
+  by_cases h : j < n <;> simp [h]
 
 /-- Contents of a region of a size that is not known. -/
 def mout (n : Nat) (m : Mm) : List Byte := (List.range n).map m.get

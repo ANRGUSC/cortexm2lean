@@ -420,6 +420,8 @@ def isolated (g : MVarId) (act : MVarId → X Unit) : X Unit := do
   let ty ← instantiateMVars (← g.getType)
   let h ← instantiateMVars (mkMVar g)
   if h.hasMVar || h.hasSorry then throwError "open goals"
+  -- equal parts are one object from here on: comparing them again and again took most of the time for long memories
+  let (ty, h) := ShareCommon.shareCommon' (ty, h)
   let h ← g.withContext <| mkAuxTheorem ty h (zetaDelta := true)
   let env ← getEnv
   let tasks := (← getThe Core.State).snapshotTasks
@@ -430,9 +432,45 @@ def isolated (g : MVarId) (act : MVarId → X Unit) : X Unit := do
   modify fun s => { s with nat := nat }
   g.assign h
 
+/-- The first error of a path, so that the others stop. -/
+initialize pathFailed : IO.Ref (Option Exception) ← IO.mkRef none
+
+/-- Add the constant `n` of other environments, and all that it needs. The kernel checks each of them here. -/
+partial def adopt (srcs : Array Environment) (n : Name) : CoreM Unit := do
+  if (← getEnv).contains n then return
+  let some info := srcs.findSome? fun e => e.find? n | throwError "unknown constant {n}"
+  for c in info.getUsedConstantsAsSet do adopt srcs c
+  match info with
+  | .thmInfo v => addDecl (.thmDecl v)
+  | .defnInfo v => addDecl (.defnDecl v)
+  | _ => throwError "constant {n}"
+
+/-- Prove `g` in a thread of its own. The result is the action that waits for the proof and assigns `g`. The thread leaves out the
+kernel. Its theorems reach the main thread, however deep it was started, and `adopt` has the kernel check them there. -/
+def forked (g : MVarId) (act : MVarId → X Unit) : X (X Unit) := do
+  let cx ← read; let es ← get
+  let mc ← readThe Meta.Context; let ms ← getThe Meta.State
+  let body (_ : Unit) : CoreM (Expr × Array Environment) := do
+    let run : MetaM (Expr × Array Environment) := do
+      let (_, es) ← ((isolated g act).run cx).run { es with envs := some #[] }
+      return (← instantiateMVars (mkMVar g), (es.envs.getD #[]).push (← getEnv))
+    try withOptions (fun o => o.setBool `debug.skipKernelTC true) (run.run' mc ms)
+    catch ex => pathFailed.modify (·.or (some ex)); throw ex
+  let f ← Core.wrapAsync body none
+  let t ← EIO.asTask (f ())
+  return do
+    let (h, envs) ← match ← IO.wait t with
+      | .ok r => pure r
+      | .error e => throw e
+    match (← get).envs with
+    | some es => modify fun s => { s with envs := some (es ++ envs) }
+    | none => for c in h.getUsedConstants do adopt envs c
+    g.assign h
+
 /-- Run all paths, and `finish` each goal at the return address. After a split, each path is a theorem of its own. -/
 partial def runAll (finish : MVarId → X Unit) (g : MVarId) : X Unit := do
   if (← get).steps > (← read).maxSteps then throwError "step limit"
+  if let some ex ← pathFailed.get then throw ex
   let ty := (← instantiateMVars (← g.getType)).consumeMData
   match wp? ty with
   | none => finish g
@@ -473,10 +511,16 @@ partial def runAll (finish : MVarId → X Unit) (g : MVarId) : X Unit := do
             let some new ← splitFor g (.vars (← g.withContext exponents)) | throwError "at {w.pc}: {msg}\n{← ppGoal g}"
             pure new
     if let #[g] := new then runAll finish g
-    else for g in new do isolated g (runAll finish)
+    else
+      -- the processor has a second core
+      let joins ← new.pop.mapM fun g => forked g (runAll finish)
+      if let some g := new.back? then isolated g (runAll finish)
+      for j in joins do j
 
 /-- Case split on the shape of the input, given by the parameters. -/
 elab "cm_shape" : tactic => do
+  startEnv.set (some (← getEnv))
+  pathFailed.set none
   let g ← getMainGoal
   let ty ← instantiateMVars (← g.getType)
   let (any, sig) ← match_expr ty with
@@ -859,10 +903,16 @@ where
     | (``HMod.hMod, #[_, _, _, _, a, _]) => return a
     | _ => return i
 
+/-- Lengths of lists that contracts build. -/
+macro "cm_lengths" : tactic => `(tactic| try simp only [mout_length, splice_len, slice, flat_len, bytes_length, List.length_take, List.length_drop, List.length_map, List.length_range, List.length_reverse, List.length_append, List.length_cons, List.length_nil, List.length_replicate, List.length_zipWith, List.length_zip, List.length_mapIdx, List.length_zipIdx, List.length_set, List.length_modify, List.length_ofFn])
+
 /-- Close a goal about values. -/
 partial def solveValue (g : MVarId) (depth : Nat := 0) : X Unit := do
   cmLog fun _ => return s!"{← IO.monoMsNow} value {depth} {((toString (← ppExpr (← instantiateMVars (← g.getType)))).replace "\n" " ").take 160}"
   let g ← (do let (_, g) ← g.intros; return g : MetaM MVarId)
+  -- facts about several inputs at once, one fact for each
+  let some g ← g.withContext (do
+    if depth > 0 && (← getLCtx).any fun d => !d.isImplementationDetail && d.type.isAppOfArity ``And 2 then splitFacts g else return some g) | return
   let ty0 ← instantiateMVars (← g.getType)
   let some g ← (if ty0.isAppOf ``And || (ty0.find? fun e => e.isAppOf ``mout).isSome then pure (some g) else prepare g) | return
   g.withContext do
@@ -941,6 +991,36 @@ partial def solveValue (g : MVarId) (depth : Nat := 0) : X Unit := do
     if depth > 0 then
       if let some h := (← refuteFacts.run #[]).1 then
         g.assign (← mkFalseElim (← g.getType) h)
+        return
+    -- a bitwise or of parts that depend on different inputs is 0 when each part is
+    if depth < 6 then
+      if let some (_, a, b) := ty.eq? then
+        if let some c := wordLit? b then
+          -- under shifts and masks: the field of the or that is shown
+          if let some (claim, pf) ← wireField? a c then
+            let m ← mkFreshExprSyntheticOpaqueMVar claim
+            g.assign (← mkExpectedTypeHint (← pf m) ty)
+            return ← solveValue m.mvarId! (depth + 1)
+    -- a negation against a fact that denies a conjunction: assume the opposite and prove the conjunction
+    if ty.isAppOfArity ``Not 1 && depth < 6 then
+      if (← getLCtx).any fun d => !d.isImplementationDetail && (d.type.not?.map (·.isAppOfArity ``And 2)).getD false then
+        let (_, g') ← g.intro `h
+        return ← solveValue g' (depth + 1)
+    if depth < 6 && (ty.find? fun t => t.isAppOfArity ``HOr.hOr 6 || t.isConstOf ``False).isSome then
+      let gs ← script g (← `(tactic| try simp only [or_zero, or_zero', ext_or_zero, ext_or_zero', ext_or_one, ext_or_one', and_imp, not_and]))
+      match gs with
+      | [g'] =>
+        if (← instantiateMVars (← g'.getType)) != ty then return ← solveValue g' (depth + 1)
+        if ty.isConstOf ``False then
+          for d in (← getLCtx).decls.toList.reduceOption.reverse do
+            if d.isImplementationDetail then continue
+            let some q := (← instantiateMVars d.type).not? | continue
+            unless q.isAppOfArity ``And 2 do continue
+            let m ← mkFreshExprSyntheticOpaqueMVar q
+            g'.assign (mkApp d.toExpr m)
+            return ← solveValue (← m.mvarId!.tryClear d.fvarId) (depth + 1)
+      | _ =>
+        for g in gs do solveValue g (depth + 1)
         return
     -- enumeration
     let mut xs ← smallVars ty
@@ -1133,7 +1213,7 @@ where
     let #[l, off, new] := t.getAppArgs[1]!.getAppArgs | return g
     let p ← mkAppM ``LE.le #[← mkAppM ``HAdd.hAdd #[off, ← mkAppM ``List.length #[new]], ← mkAppM ``List.length #[l]]
     let m ← mkFreshExprMVar p
-    let gs ← script m.mvarId! (← `(tactic| (try simp only [mout_length, splice_len, slice, flat_len, bytes_length, List.length_take, List.length_drop, List.length_map, List.length_range, List.length_reverse, List.length_append, List.length_cons, List.length_nil, List.length_replicate])))
+    let gs ← script m.mvarId! (← `(tactic| cm_lengths))
     for g in gs do
       let (r, _) ← (omegaProve (← g.getType)).run #[]
       let some h := r | throwError "bytes do not fit {p}"
@@ -1167,7 +1247,7 @@ where
     let m := a.appArg!
     let gs ← g.apply (mkConst ``mout_eq)
     let [g1, g2] := gs | throwError "mout_eq"
-    for g in ← script g1 (← `(tactic| (try simp only [mout_length, splice_len, slice, flat_len, bytes_length, List.length_take, List.length_drop, List.length_map, List.length_range, List.length_reverse, List.length_append, List.length_cons, List.length_nil, List.length_replicate]))) do
+    for g in ← script g1 (← `(tactic| cm_lengths)) do
       g.withContext do
         let (r, _) ← (omegaProve (← g.getType)).run #[]
         let some h := r | throwError "length {← ppGoal g}"

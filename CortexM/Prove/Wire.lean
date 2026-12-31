@@ -319,14 +319,15 @@ abbrev WM := StateRefT (Array Expr) MetaM
 /-- A description, and its proof once the list of all inputs is known. -/
 abbrev Read := WE × (Expr → MetaM Expr)
 
-/-- Read a word. With `all`, exclusive or, complement and copies of a sign bit are looked into, too. -/
-partial def readW (all : Bool) (e : Expr) : WM Read := do
+/-- Read a word. With `all`, exclusive or, complement and copies of a sign bit are looked into, too. A word that `stop` names is an
+input, whatever it is made of. -/
+partial def readW (all : Bool) (stop : Expr → Bool) (e : Expr) : WM Read := do
   let some w ← widthOf? e | throwError "width"
   let one (a : Expr) (n : Name) (f : WE → WE) (args : Array (Option Expr)) : WM Read := do
-    let (x, h) ← readW all a
+    let (x, h) ← readW all stop a
     return (f x, fun ρ => do mkAppOptM n (#[none, none, none, none] ++ args ++ #[some (← h ρ)]))
   let two (n : Name) (f : WE → WE → WE) (a b : Expr) : WM Read := do
-    let (x, h) ← readW all a; let (y, h') ← readW all b
+    let (x, h) ← readW all stop a; let (y, h') ← readW all stop b
     return (f x y, fun ρ => do mkAppM n #[← h ρ, ← h' ρ])
   let atom : WM Read := do
     if w > 256 then throwError "width"
@@ -339,6 +340,7 @@ partial def readW (all : Bool) (e : Expr) : WM Read := do
       let d ← withLocalDeclD `j (mkConst ``Nat) fun j => mkLambdaFVars #[j] (mkConst ``false)
       let hy ← mkExpectedTypeHint (← mkEqRefl f) (← mkEq (← mkAppM ``List.getD #[ρ, mkNatLit i, d]) f)
       mkAppOptM ``Wd.atom #[some ρ, some (mkNatLit w), some e, some (mkNatLit i), some hy])
+  if stop e then return ← atom
   if let some n := wordLit? e then
     return (.lit n w, fun ρ => do
       mkExpectedTypeHint (← mkAppOptM ``Wd.lit #[some ρ, some (mkNatLit w), some (mkNatLit n)]) (mkApp4 (mkConst ``Wd) ρ (mkNatLit w) e (toExpr (WE.lit n w))))
@@ -370,7 +372,7 @@ partial def readW (all : Bool) (e : Expr) : WM Read := do
   | (``BitVec.rotateRight, #[_, a, k]) => match num k with
     | some k' =>
       if k' ≥ w then return ← atom
-      let (x, h) ← readW all a
+      let (x, h) ← readW all stop a
       return (.ror w k' x, fun ρ => do mkAppM ``Wd.ror #[k, ← mkExpectedTypeHint (← mkEqRefl (mkConst ``true)) (← mkEq (mkApp2 (mkConst ``Nat.blt) k (mkNatLit w)) (mkConst ``true)), ← h ρ])
     | none => atom
   | (``BitVec.reverse, #[_, a]) => one a ``Wd.rbit (.rbit w) #[]
@@ -383,14 +385,49 @@ def wireProof (w : Nat) (ra rb : Read) (atoms : Array Expr) : MetaM Expr := do
   let hs ← mkExpectedTypeHint (← mkEqRefl (mkConst ``true)) (← mkEq (mkApp3 (mkConst ``sameB) (toExpr ra.1) (toExpr rb.1) (mkNatLit w)) (mkConst ``true))
   mkAppM ``Wd.eq #[← ra.2 ρ, ← rb.2 ρ, hs]
 
-/-- Proof of an equation of words with the same bits. -/
+/-- Whether the operation at the root only moves the bits of its operands. -/
+def moves (e : Expr) : Bool :=
+  let lit (x : Expr) := (x.nat? <|> x.rawNatLit?).isSome
+  match e.getAppFnArgs with
+  | (``HShiftLeft.hShiftLeft, #[_, _, _, _, _, k]) | (``HShiftRight.hShiftRight, #[_, _, _, _, _, k]) => lit k
+  | (``BitVec.sshiftRight, #[_, _, k]) | (``BitVec.rotateRight, #[_, _, k]) => lit k
+  | (``HAnd.hAnd, #[_, _, _, _, x, y]) => (wordLit? x).isSome || (wordLit? y).isSome
+  | (``BitVec.setWidth, _) | (``BitVec.extractLsb', _) | (``BitVec.signExtend, _) | (``BitVec.reverse, _)
+  | (``Complement.complement, _) | (``HAppend.hAppend, _) => true
+  | _ => false
+
+/-- The one word under an operation that moves bits, if it has one. -/
+def moved? (e : Expr) : Option Expr :=
+  match e.getAppFnArgs with
+  | (``HShiftLeft.hShiftLeft, #[_, _, _, _, a, _]) | (``HShiftRight.hShiftRight, #[_, _, _, _, a, _]) => some a
+  | (``BitVec.sshiftRight, #[_, a, _]) | (``BitVec.rotateRight, #[_, a, _]) => some a
+  | (``HAnd.hAnd, #[_, _, _, _, x, y]) => if (wordLit? y).isSome then some x else some y
+  | (``BitVec.setWidth, #[_, _, a]) | (``BitVec.extractLsb', #[_, _, _, a]) | (``BitVec.signExtend, #[_, _, a]) | (``BitVec.reverse, #[_, a]) => some a
+  | _ => none
+
+/-- The applications inside a term, literals left out. -/
+partial def subterms (e : Expr) (s : Std.HashSet Expr) : Std.HashSet Expr :=
+  if !e.isApp || s.contains e || (wordLit? e).isSome || e.nat?.isSome then s
+  else e.getAppArgs.foldl (fun s a => subterms a s) (s.insert e)
+
+/-- Proof of an equation of words with the same bits. If the bits of the two sides can't be followed down to the variables, the
+largest parts that both sides have in common are taken as inputs: sums, products or overlapping ors, of which both sides only move
+the bits. -/
 def wireEq? (a b : Expr) : MetaM (Option Expr) := do
   let some w ← widthOf? a | return none
-  try
-    let ((ra, rb), atoms) ← (do let x ← readW true a; let y ← readW true b; return (x, y) : WM (Read × Read)).run #[]
-    unless sameB ra.1 rb.1 w do return none
-    return some (← wireProof w ra rb atoms)
-  catch _ => return none
+  let attempt (stop : Expr → Bool) : MetaM (Option Expr) := do
+    try
+      let ((ra, rb), atoms) ← (do let x ← readW true stop a; let y ← readW true stop b; return (x, y) : WM (Read × Read)).run #[]
+      unless sameB ra.1 rb.1 w do return none
+      return some (← wireProof w ra rb atoms)
+    catch _ => return none
+  if let some h ← attempt fun _ => false then return some h
+  if a == b then return none
+  let sa := subterms a {}
+  let common := (subterms b {}).fold (init := ({} : Std.HashSet Expr)) fun s e => if sa.contains e then s.insert e else s
+  if common.isEmpty then return none
+  -- not a part that itself only moves bits: one side may be such a part of the other
+  attempt fun e => common.contains e && !moves e
 
 /-- Fields from the lowest bit on: input, first bit, length. Zeros are `none`. -/
 def fieldsOf (bs : Array Bits) : Option (Array (Option (Nat × Nat) × Nat)) := do
@@ -411,11 +448,49 @@ def fieldsOf (bs : Array Bits) : Option (Array (Option (Nat × Nat) × Nat)) := 
     | _ => none
   return out
 
+/-- For a word `e` that shows one field of an or `X` and is 0 elsewhere (`X` under shifts, masks and extensions), and a literal `c`:
+the claim `X.extractLsb' s l = v` for the `v` that gives `c` (0, or 1 for a field of one bit), and from a proof of it the proof of
+`e = c`. An or of overlapping parts is 0 where each part is, so the claim can be split by its parts. -/
+def wireField? (e : Expr) (c : Nat) : MetaM (Option (Expr × (Expr → MetaM Expr))) := do
+  let some w ← widthOf? e | return none
+  let mut X := e
+  let mut fuel := 16
+  while moves X && fuel > 0 do
+    let some a := moved? X | return none
+    X := a; fuel := fuel - 1
+  unless X.isAppOfArity ``HOr.hOr 6 && X != e do return none
+  let some wX ← widthOf? X | return none
+  try
+    let (ra, atoms) ← (readW true (· == X) e).run #[]
+    unless atoms.size == 1 do return none
+    let mut bs := #[]
+    for j in [0:w] do
+      let some b := nb ra.1 j | return none
+      bs := bs.push b
+    let some fs := fieldsOf bs | return none
+    let mut fs := fs
+    let mut z := 0
+    if let some (none, l) := fs[0]? then z := l; fs := fs.extract 1 fs.size
+    if let some (none, _) := fs.back? then fs := fs.pop
+    let #[(some (0, s), l)] := fs | return none
+    let field (y : Expr) : MetaM Expr := do
+      let t := if l == w then y else bvSet w l y
+      if z == 0 then pure t else mkAppM ``HShiftLeft.hShiftLeft #[t, mkNatLit z]
+    let Y := mkApp4 (mkConst ``BitVec.extractLsb') (mkNatLit wX) (mkNatLit s) (mkNatLit l) X
+    let v := if c == 0 then 0 else 1
+    unless c == 0 || l == 1 do return none
+    let claim ← mkEq Y (litW l v)
+    let some h1 ← wireEq? e (← field Y) | return none
+    let some h2 ← wireEq? (← field (litW l v)) (litW w c) | return none
+    let F ← withLocalDeclD `y (bvTy l) fun y => do mkLambdaFVars #[y] (← field y)
+    return some (claim, fun h => do mkEqTrans h1 (← mkEqTrans (← mkCongrArg F h) h2))
+  catch _ => return none
+
 /-- Normal form of a word that is put together from fields. -/
 def wireNorm (e : Expr) : MetaM (Option (Expr × Expr)) := do
   let some w ← widthOf? e | return none
   try
-    let (ra, atoms) ← (readW false e).run #[]
+    let (ra, atoms) ← (readW false (fun _ => false) e).run #[]
     let mut bs := #[]
     for j in [0:w] do
       let some b := nb ra.1 j | return none
@@ -452,7 +527,7 @@ def wireNorm (e : Expr) : MetaM (Option (Expr × Expr)) := do
           cur := bvAppend l f.2 cur (one f); l := l + f.2
         shl (if l == w then cur else bvSet w l cur) z
     if new == e then return none
-    let (rb, atoms') ← (readW false new).run atoms
+    let (rb, atoms') ← (readW false (fun _ => false) new).run atoms
     if atoms'.size != atoms.size then return none
     return some (new, mkExpectedPropHint (← wireProof w ra rb atoms) (← mkEq e new))
   catch _ => return none
@@ -500,4 +575,49 @@ example (hi lo : BitVec 32) : ((hi ++ lo) >>> 24).setWidth 16 = (hi.setWidth 8 +
 example (x : BitVec 32) : (x <<< 24) ||| ((x &&& 0xff00#32) <<< 8) ||| ((x >>> 8) &&& 0xff00#32) ||| (x >>> 24) =
     (x.setWidth 8 ++ x.extractLsb' 8 8 ++ x.extractLsb' 16 8 ++ x.extractLsb' 24 8 : BitVec 32) := by
   simp only [wireOr, wireAnd, wireExt, wireSet, wireShl, wireShr, wireApp]
+-- the same sum on both sides is an input, and only its bits are moved
+example (x y : BitVec 32) : ((x + y ||| x * 3#32) >>> 8) &&& 1#32 = BitVec.signExtend 32 (BitVec.setWidth 16 ((x + y ||| x * 3#32) >>> 8)) &&& 1#32 := by
+  run_tac do
+    let g ← Lean.Elab.Tactic.getMainGoal
+    let some (_, a, b) := (← g.getType).eq? | throwError "eq"
+    let some h ← wireEq? a b | throwError "not equal bit by bit"
+    g.assign h
+-- one side is a part of the other
+example (x y : BitVec 32) : (x + y ||| x * 3#32) <<< 23 >>> 31 = BitVec.signExtend 32 (BitVec.setWidth 16 ((x + y ||| x * 3#32) <<< 23 >>> 31)) := by
+  run_tac do
+    let g ← Lean.Elab.Tactic.getMainGoal
+    let some (_, a, b) := (← g.getType).eq? | throwError "eq"
+    let some h ← wireEq? a b | throwError "not equal bit by bit"
+    g.assign h
+-- a masked or is 0 when one field of the or is
+example (x y : BitVec 32) (h : (x + y ||| x * 3#32).extractLsb' 8 1 = 0#1) :
+    BitVec.setWidth 64 (BitVec.setWidth 16 ((x + y ||| x * 3#32) >>> 8)) &&& 1#64 = 0#64 := by
+  run_tac do
+    let g ← Lean.Elab.Tactic.getMainGoal
+    g.withContext do
+      let some (_, a, _) := (← g.getType).eq? | throwError "eq"
+      let some (claim, pf) ← wireField? a 0 | throwError "no field"
+      let some d := (← Lean.getLCtx).findFromUserName? `h | throwError "h"
+      unless ← Lean.Meta.isDefEq claim d.type do throwError "claim {claim}"
+      g.assign (← pf d.toExpr)
+example (x y : BitVec 32) (h : (x + y ||| x * 3#32).extractLsb' 8 1 = 0#1) :
+    BitVec.setWidth 16 ((x + y ||| x * 3#32) <<< 23 >>> 31) = 0#16 := by
+  run_tac do
+    let g ← Lean.Elab.Tactic.getMainGoal
+    g.withContext do
+      let some (_, a, _) := (← g.getType).eq? | throwError "eq"
+      let some (claim, pf) ← wireField? a 0 | throwError "no field"
+      let some d := (← Lean.getLCtx).findFromUserName? `h | throwError "h"
+      unless ← Lean.Meta.isDefEq claim d.type do throwError "claim {claim}"
+      g.assign (← pf d.toExpr)
+example (x y : BitVec 32) (h : (x + y ||| x * 3#32).extractLsb' 8 1 = 1#1) :
+    BitVec.setWidth 64 (BitVec.setWidth 16 ((x + y ||| x * 3#32) >>> 8)) &&& 1#64 = 1#64 := by
+  run_tac do
+    let g ← Lean.Elab.Tactic.getMainGoal
+    g.withContext do
+      let some (_, a, _) := (← g.getType).eq? | throwError "eq"
+      let some (claim, pf) ← wireField? a 1 | throwError "no field"
+      let some d := (← Lean.getLCtx).findFromUserName? `h | throwError "h"
+      unless ← Lean.Meta.isDefEq claim d.type do throwError "claim {claim}"
+      g.assign (← pf d.toExpr)
 end CortexM.Prove

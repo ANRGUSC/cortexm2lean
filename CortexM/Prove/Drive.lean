@@ -123,14 +123,15 @@ partial def xorPart (l : Expr) (w : Nat) (j? : Option Nat) : Expr × Nat :=
     | some j, some m => if j ≤ m then xorPart x m j? else (l, w)
     | _, _ => (l, w)
   | _ => (l, w)
-/-- An exclusive or with sorted operands in the smallest width that holds them, the lowest `j` bits of it if given. -/
-def xorSorted (t : Expr) (w : Nat) (j? : Option Nat) : MetaM (Option (Nat × Expr)) := do
+/-- An exclusive or with sorted operands in the smallest width that holds them, the lowest `j` bits of it if given. With `full`,
+three or more whole words are sorted, too: code and contract seldom name them in the same order. Two words, and words with a
+literal, stay as they are, since other rules know them like that. -/
+def xorSorted (t : Expr) (w : Nat) (j? : Option Nat) (full : Bool := false) : MetaM (Option (Nat × Expr)) := do
   let ls := xorLeaves t
   if ls.size < 2 || ls.size > 8 then return none
-  -- words of one width need no change, and other rules know them as they are
   if ls.any fun l => (wordLit? l).isSome then return none
   let xs := ls.map fun l => xorPart l w j?
-  unless (xs.zip ls).any fun ((x, _), l) => x != l do return none
+  unless (xs.zip ls).any (fun ((x, _), l) => x != l) || (full && ls.size ≥ 3) do return none
   let mut m := xs.foldl (fun m (_, n) => max m n) 1
   if let some j := j? then m := min m j
   let ys := xs.map fun (x, n) => if n == m then x else match x.getAppFnArgs with
@@ -144,7 +145,7 @@ simproc_decl xorNat (BitVec.toNat _) := fun e => do
   let_expr BitVec.toNat _ t := e | return .continue
   unless t.isAppOfArity ``HXor.hXor 6 do return .continue
   let some w ← widthOf? t | return .continue
-  let some (m, n) ← xorSorted t w none | return .continue
+  let some (m, n) ← xorSorted t w none true | return .continue
   if n == t || m > w then return .continue
   let some h ← wireEq? t (bvSet w m n) | return .continue
   let new := mkApp2 (mkConst ``BitVec.toNat) (mkNatLit m) n
@@ -1159,6 +1160,12 @@ def evAbs (vals : Array Expr) (raw : Expr) (evf : Expr → X Expr) : X (Expr × 
 def changed (C : Expr) : Option Nat :=
   if C.isAppOfArity ``List.set 4 then natLit? C.appFn!.appArg! else none
 
+partial def listElems (e : Expr) : Array Expr := Id.run do
+  let mut e := e; let mut r := #[]
+  while e.isAppOfArity ``List.cons 3 do
+    r := r.push e.appFn!.appArg!; e := e.appArg!
+  return r
+
 /-- Proof of a raw `WP` from a new goal in normal form. -/
 def next (w0 : WPv) (ty : Expr) : Y Expr := do
   let some w := wp? ty | throwError "WP expected, got {ty}"
@@ -1166,7 +1173,8 @@ def next (w0 : WPv) (ty : Expr) : Y Expr := do
   let (r1, hr1) ← evAbs vals w.r evRegs
   let (f1, hf1) ← evAbs vals w.f evFlags
   let k? := changed w.C
-  let (C1, hC1) ← evAbs vals w.C evC
+  -- the contents before this step stay closed: only the new stores are evaluated
+  let (C1, hC1) ← evAbs (listElems w0.C ++ vals) w.C evC
   let (r', pr) ← normRegs r1
   let (f', pf) ← normFlags f1
   let (C', pC) ← normC C1 k?
@@ -1228,12 +1236,6 @@ structure SegAt where
   off : Expr
   offN : Option Nat
   hea : Expr
-
-partial def listElems (e : Expr) : Array Expr := Id.run do
-  let mut e := e; let mut r := #[]
-  while e.isAppOfArity ``List.cons 3 do
-    r := r.push e.appFn!.appArg!; e := e.appArg!
-  return r
 
 /-- Resolve an address: literal, or segment and offset. `raw` is the address as the rule states it. -/
 def resolve (w : WPv) (raw : Expr) : Y (Sum Expr SegAt × Expr) := do

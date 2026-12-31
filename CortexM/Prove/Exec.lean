@@ -52,6 +52,8 @@ structure ES where
   /-- how often a condition on this word was decided without bounds; only counted while `loops` -/
   asked : Std.HashMap Expr Nat := {}
   loops : Bool := false
+  /-- in a thread of its own: the environments of the threads that it started and that are done -/
+  envs : Option (Array Environment) := none
   nat : Std.HashMap FVarId (Expr × Array FVarId) := {}
 
 abbrev X := ReaderT Cx (StateRefT ES MetaM)
@@ -68,7 +70,7 @@ def decideK (p : Expr) : MetaM Expr := do
 def decideChecked (p : Expr) : MetaM Expr := do
   let inst ← synthInstance (mkApp (mkConst ``Decidable) p)
   let e := mkApp2 (mkConst ``Decidable.decide) p inst
-  let r ← ofExceptKernelException (Kernel.whnf (← getEnv) {} e)
+  let r ← ofExceptKernelException (← quickWhnf e)
   unless r.isConstOf ``true do throwError "not true: {p}"
   return mkApp3 (mkConst ``of_decide_eq_true) p inst boolRfl
 
