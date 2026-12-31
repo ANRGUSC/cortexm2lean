@@ -14,3 +14,11 @@ u32 save_up(struct water *t, u32 deposit) {
   t->v = b;
   return (u32)(b >> 40);
 }
+/* Two pendulums: the first takes three times its place and that of the second one, until they differ enough in the low half. */
+struct two { u64 a, b; } __attribute__((packed));
+u32 swing(struct two *t) {
+  u64 a = t->a, b = t->b;
+  do { u64 c = 3 * a + b; b = a; a = c; } while ((u32)(a ^ b) * 7u < 5000u);
+  t->a = a; t->b = b;
+  return (u32)(((u64)(u32)(a ^ b) * 7u) >> 32);
+}

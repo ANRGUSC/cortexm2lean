@@ -429,6 +429,19 @@ def isolated (g : MVarId) (act : MVarId → X Unit) : X Unit := do
   if h.hasMVar || h.hasSorry then throwError "open goals"
   -- equal parts are one object from here on: comparing them again and again took most of the time for long memories
   let (ty, h) := ShareCommon.shareCommon' (ty, h)
+  if (← get).rounds && (← IO.getEnv "CMONE").isSome then g.withContext do
+    let rec go (e : Expr) (lctx : LocalContext) (fuel : Nat) : MetaM Unit := do
+      match fuel, e with
+      | fuel + 1, .lam .. => lambdaTelescope e fun _ b => do go b (← getLCtx) fuel
+      | fuel + 1, .app .. =>
+        for a in e.getAppArgs do if ← isProof a then go a lctx fuel
+        if e.isAppOfArity ``Eq.trans 6 || e.isAppOfArity ``Eq.mp 4 || e.isAppOfArity ``Eq.mpr 4 || e.isAppOf ``congrArg || e.isAppOf ``CortexM.Prove.case_no then
+          let sh (e : Expr) : MetaM String := do return ((toString (← ppExpr e)).replace "\n" " ").take 700 |>.toString
+          cmLog fun _ => do return s!"dbgtry {e.getAppFn.constName?} : {← sh (← inferType e)}"
+          for a in e.getAppArgs do if ← isProof a then cmLog fun _ => return s!"dbgtry ... {a.getAppFn.constName?} {← sh (← inferType a)}"
+        let _ := Kernel.check (← getEnv) lctx e
+      | _, _ => pure ()
+    go h (← getLCtx) 60
   let h ← g.withContext <| auxThm "path" ty h
   let env ← getEnv
   let tasks := (← getThe Core.State).snapshotTasks
@@ -2015,7 +2028,7 @@ def cmRun (rounds : Bool := false) : TacticM Unit := do
           cmLog fun _ => return s!"path end, table route {!first}: {((← ex'.toMessageData.toString).replace "\n" " ").take 400}"
           throw ex
     if rounds then
-      discard <| ((runAll finish g).run (← unsafe mkCx imgE)).run { rounds := true }
+      discard <| ((runAll finish g).run (← unsafe mkCx imgE)).run { rounds := true, inThread := (← IO.getEnv "CMONE").isSome }
       replaceMainGoal []
       return
     let found : IO.Ref (Option Proved) ← IO.mkRef none
