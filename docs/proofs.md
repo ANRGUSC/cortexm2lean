@@ -25,7 +25,7 @@ lake build CortexM.Prove checkproof
 python3 -m tools.prove --elf examples/functions/elf/clamp_u32-armv7m.elf --profile armv7m \
   --signature examples/functions/contracts/clamp_u32.json --contract examples/functions/contracts/clamp_u32.lean \
   --name clamp_u32.contract --out build/clamp        # exit code 0: proved
-python3 examples/functions/run.py                    # all example functions, all but two of them on both profiles
+python3 examples/functions/run.py                    # all example functions, all but three of them on both profiles
 ```
 
 ## How it works
@@ -54,7 +54,8 @@ python3 examples/functions/run.py                    # all example functions, al
    (`lin_eq`: the kernel adds up the coefficients of both sides). A bound, such as "this remainder is below the divisor", first gets one
    inequality for each unknown (`sweep`): a quotient `f = r / d` is either left as an unknown in its range or replaced through one side of
    `d f ≤ r < d f + d`, whichever the bound needs. Only if that is not enough does the linear solver get all facts about all quotients, as
-   before. With all facts, a chain of carries over five words (example `scale_e19`) passed the memory limit.
+   before. With all facts, a chain of carries over five words (example `scale_e19`) passed the memory limit. Of the examples of this kind only
+   `scale_e19` needs the route: `to_micros` and `micros96` are also proved without it, about three to four times slower.
    An output word is compared with the contract's number in one claim. The claim is stated in words if the code loads words, and in
    bytes if a byte of a word also occurs alone, as in code that loads byte by byte or multiplies 16-bit halves (ARMv6-M has no wide multiply).
 7. `Wire.lean`: words whose bits are only moved around (shifts and rotations by constants, masks, fields, extensions, bytes or
@@ -90,8 +91,26 @@ python3 examples/functions/run.py                    # all example functions, al
     contract leaves open) gets no summary either: the start has to be a literal, given by the code or by an equation
     of the byte in the contract (`level == 255` in the example `dim_lamp`; the same said of `level.toNat` was not enough). When this shape starts the second run, the other loops with at most 64 iterations are
     unrolled as before. A loop that tests its flag at the top, so that the last iteration comes back to the head, has no summary yet.
+12. `otherRun` and `joinCall` in `Main.lean`: a second way for functions with many paths. A branching routine that is called twice multiplies its
+    paths with themselves and with everything after it: a count of leading zeros in software has one path for each count, 32 or 33. Paths are
+    always proved one by one first. When 16 of them have ended (`pathsFirst`) and the function has called a small routine without loops, calls and
+    memory accesses other than its own `push` and `pop` (`leafRoutine`: at most 64 instructions, checked on the image), the whole goal is tried
+    once more from its start in a run of its own, which joins the paths of such a routine at its return. If that run has the proof, it is
+    the proof. If a goal stays open in it, or after 90 seconds (`otherSeconds`), nothing is left of it, and the proof path by path goes on where
+    it was. So a function that is proved path by path is still proved that way, as long as the time is enough for both.
+    The join: if the paths of the routine end in states that differ only in the result, in the registers r1 to r3
+    and r12 and in the flags, and the result is on every path the same value, or on every path the count of leading zeros of the argument
+    (`BitVec.clz`, the value of the CLZ instruction, which ARMv6-M does not have), the rest of the function is proved once, for that result and for
+    any values of those registers and flags, as a theorem of its own, and each path of the routine ends with it. That the result is the count
+    is proved on each path from its facts: they bound the argument between two neighbouring powers of two (`clz_of_range`), or below 1
+    (`clz_of_zero`); a path that leaves the highest bit open is proved in two cases. The argument has a name of its own while the routine
+    runs, so that what a path learns about it replaces no fact of the caller. If the paths don't fit, this call is run path by path in that run too.
+    For the linear solver an or of such a count with a field above it is a sum (code without the instruction adds 32 with an or).
+    Example `all_short`: three calls of such a routine, about a minute; without the join the time limit. The join forgets what each path knew about
+    the result and what it left in r1 to r3 and r12, so it can't prove everything: `spare_pair` and `spare_lanes` need the value on each path,
+    `two_gears` reads r1 after the call, and `two_prices` gets a 64-bit result, whose upper half is in r1. These four are proved path by path.
 
-12. `Blocks.lean` and the block rule in `TruthTac.lean` (`blockVals`), a port of the rule in ARM2Lean: a value read from a constant table at an
+13. `Blocks.lean` and the block rule in `TruthTac.lean` (`blockVals`), a port of the rule in ARM2Lean: a value read from a constant table at an
     index of more than 12 bits, directly or through a first table (`zone_price[seat_zone[seat]]`). Its truth table is not built entry by
     entry. The inputs are cut into blocks of `2 ^ o` consecutive values, inside a block the index runs through consecutive entries, and so the
     block is a stretch of the bit planes of the table. The kernel compares stretches (`TV.blk`): one pass over the entries, 512 in one check, and
@@ -102,9 +121,11 @@ python3 examples/functions/run.py                    # all example functions, al
     (`packed_le`), which bounds the index into the next table, and the index of a long table is bounded from its parts, one lemma for each
     operation (`numberUpper`).
     For an input beyond everything that a contract lists, the contract is evaluated as it stands: bounds decide its comparisons (`boundsDecide`).
-    These rules are a fallback. The one for loads runs when the general search has found no bound, and the goals at the end of a path try them
-    after steps 4 to 7. Only a path that already needed the fallback for a load tries them first (`cm_post_table`).
-    Examples: `gauge_volume` (one table of 5000 entries), `seat_price` (a table whose entries pick the entry of another).
+    These rules are a fallback. For a load, the step is first tried without them, and its case split over the values of a small input too; only if
+    nothing of that applies is the same step tried once more with them (`stepPaths`). The goals at the end of a path try them after steps 4 to 7.
+    Only a path that already needed them for a load tries them first there (`cm_post_table`).
+    Examples: `gauge_volume` (one table of 5000 entries), `seat_price` (a table whose entries pick the entry of another). `organ_wind` and
+    `organ_puffs` read a table at a product of a small input and have to stay proofs value by value.
     With `CMLOG=FILE`, `CMSYNC=1` logs the time of the kernel for each of these theorems.
 
 Nothing in the rules or tactics names a function. If a step has no rule or a goal stays open, there is no theorem, and
@@ -141,6 +162,12 @@ is not in this repository. For a function in that file no proof is tried: the ru
 
 ## Limits
 
+- The attempt with joined paths (step 12) costs a function that is proved path by path up to 90 seconds of its five minutes, if it has at least 16 paths
+  and calls such a routine. A function that is proved path by path in more than about 200 seconds can reach the time limit because of it.
+- The paths of a called routine are joined only for the two kinds of result in step 12. A routine whose result is another function of its
+  argument (a table of cases, a division), that reads or writes memory, loops, calls, or has more than 64 instructions keeps one path for
+  each of its ways, and a routine that takes its argument in another register than r0 can only be joined if all its paths return one value.
+  On ARMv7-M a compiler writes such a routine with IT blocks, which are not paths, and `leafRoutine` does not accept CBZ.
 - A loop with an unknown number of iterations has a summary if its registers and stores have the shape in step 10, it stays inside a
   stretch of at most 64 instructions with at most 4 branches, calls nothing, and is left by a comparison of 32-bit words that is linear in the index, or by a byte of a region that equals a literal,
   if the contract speaks about the first such byte as `List.idxOf`. The last kind covers the search for a terminator. Fills, copies and bytewise changes
@@ -152,7 +179,7 @@ is not in this repository. For a function in that file no proof is tried: the ru
 - Loops without a summary need a bound that follows from the contract and are unrolled, one path per count. Several consecutive ones with
   independent counts up to 64 or more exceed the 5 minutes.
 - A result that depends on more than 24 input bits through a table or a mix of sums and bit operations stays open.
-- Tables at an index of more than 12 bits need step 12: one input word with at most 22 open bits, an index that is linear in the low bits and
+- Tables at an index of more than 12 bits need step 13: one input word with at most 22 open bits, an index that is linear in the low bits and
   in the entry of at most one first table, tables that are aligned and lie inside one piece of the image. An index that mixes two inputs is not covered.
 - A contract with several thousand ranges doesn't fit into the memory limit, since each comparison at 21 input bits is a number of 262 KB. A few hundred fit.
 - Linked data in a region (trees, reference counts) is only followed as far as the facts give literal offsets.
