@@ -259,14 +259,11 @@ def cellNext (c c' : Expr) : Y Expr := do
 
 /-- The goal is at the head again: it follows from the hypothesis of the loop. -/
 def closeCell (g : MVarId) (w : WPv) (ih : LocalDecl) : X Unit := g.withContext do
-  let mark (what : String) : Y Unit := do cmLog fun _ => return s!"close {what} {← IO.monoMsNow}"
   let act : Y Unit := do
-    mark "start"
     let mut e := (← instantiateMVars ih.type).appArg!
     let mut pf := ih.toExpr
     repeat
       let .forallE n d b _ := e | break
-      mark "premise"
       let x ← match n with
         | `fl => pure w.f
         | .str .anonymous s =>
@@ -275,14 +272,10 @@ def closeCell (g : MVarId) (w : WPv) (ih : LocalDecl) : X Unit := g.withContext 
         | _ => closeLoop.prove d
       pf := mkApp pf x; e := b.instantiate1 x
     let some w' := wp? e | throwError "loop"
-    mark "contents"
     let mut same := []
     for (c, c') in (listElems w.C).zip (listElems w'.C) do
       same := (← if c == c' then pure (sameRefl c) else cellNext c c') :: same
-    mark "registers"
-    let hr ← regsEq w.r w'.r
-    mark "end"
-    g.assign (← convE w w'.r w'.C hr (← sameList (listElems w.C).toList (listElems w'.C).toList same.reverse) pf)
+    g.assign (← convE w w'.r w'.C (← regsEq w.r w'.r) (← sameList (listElems w.C).toList (listElems w'.C).toList same.reverse) pf)
   discard <| act.run #[]
 
 /-! ### The two shapes in order -/
@@ -290,10 +283,33 @@ def closeCell (g : MVarId) (w : WPv) (ih : LocalDecl) : X Unit := g.withContext 
 /-- Trial runs of this shape for a branch, in the run without summaries. -/
 initialize askedCell : IO.Ref (Std.HashMap Nat Nat) ← IO.mkRef {}
 
+/-- The run with summaries was started for a counter in memory. -/
+initialize cellRun : IO.Ref Bool ← IO.mkRef false
+
+/-- Whether a bound of a plan is at most `unrollLimit`. -/
+def fewRounds (invs : Array Expr) : X Bool := do
+  for v in invs do
+    let (``LE.le, #[_, _, _, m]) := (mkApp v (wordLit 0)).headBeta.getAppFnArgs | continue
+    if let (some _, _) ← (omegaProve (leE m (mkNatLit unrollLimit))).run #[] then return true
+  return false
+
+/-- In a run that was started for a counter in memory, the other loops go as in the run before: one with few iterations is unrolled. Its
+summary would only bring an unknown count into the goals. -/
+def unrolled (g : MVarId) (w : WPv) (h : Nat) : X Bool := g.withContext do
+  unless ← cellRun.get do return false
+  let some it ← getBitVecValue? w.it | return false
+  unless w.r.isAppOfArity ``CortexM.Prove.regs 16 && it.2.toNat == 0 do return false
+  let some (last, len) ← lastBranch? h | return false
+  let some p ← planLoop w h last len | return false
+  unless ← fewRounds p.invs do return false
+  modify fun s => { s with unroll := (h, last) :: s.unroll, retry := false }
+  return true
+
 /-- `startLoop`, and only where it finds no plan for good, a counter in memory. -/
 def startAny (g : MVarId) (w : WPv) (h : Nat) : X (Option MVarId) := do
   let marked := return (← get).unroll.any (·.1 == h) || (← get).hopeless.contains h
   let before : Bool ← marked
+  if !before then if ← unrolled g w h then return none
   if let some g ← startLoop g w h then return some g
   if before || !(← marked) then return none
   startCell g w h
@@ -314,9 +330,8 @@ def summaryDueAny (g : MVarId) (w : WPv) (h : Nat) : X Bool := g.withContext do
   askedCell.modify (·.insert b (n + 1))
   loopStat.modify fun s => { s with trials := s.trials + 1 }
   let some p ← planCell w h last len | return false
-  for v in p.invs do
-    let (``LE.le, #[_, _, _, m]) := (mkApp v (wordLit 0)).headBeta.getAppFnArgs | continue
-    if let (some _, _) ← (omegaProve (leE m (mkNatLit unrollLimit))).run #[] then return false
+  if ← fewRounds p.invs then return false
+  cellRun.set true
   return true
 
 end CortexM.Prove

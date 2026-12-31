@@ -423,25 +423,12 @@ def isolated (g : MVarId) (act : MVarId → X Unit) : X Unit := do
   let nat := (← get).nat
   let st ← get
   act g
-  let mark (what : String) : X Unit := do cmLog fun _ => return s!"iso {what} {← IO.monoMsNow}" -- DEBUG
-  mark "start"
   let ty ← instantiateMVars (← g.getType)
   let h ← instantiateMVars (mkMVar g)
-  mark "instantiated"
   if h.hasMVar || h.hasSorry then throwError "open goals"
   -- equal parts are one object from here on: comparing them again and again took most of the time for long memories
   let (ty, h) := ShareCommon.shareCommon' (ty, h)
-  cmLog fun _ => return s!"iso size {← h.numObjs} type {← ty.numObjs} {← IO.monoMsNow}" -- DEBUG
   let h ← g.withContext <| mkAuxTheorem ty h (zetaDelta := true)
-  mark "theorem"
-  if let some n := h.getAppFn.constName? then -- DEBUG
-    if let some v := ((← getEnv).find? n).bind (·.value? (allowOpaque := true)) then
-      let used := v.getUsedConstants.filterMap fun c => [``count_up, ``cell_store, ``cell_start_b, ``Mm.get, ``WP.conv].findIdx? (· == c)
-      cmLog fun _ => return s!"iso kernel {← IO.monoMsNow} uses {used}"
-      let r := Kernel.check (← getEnv) {} v
-      let ok := match r with | .ok _ => 1 | .error _ => 0
-      cmLog fun _ => return s!"iso checked {ok}"
-      mark "after"
   let env ← getEnv
   let tasks := (← getThe Core.State).snapshotTasks
   saved.restore
@@ -591,7 +578,7 @@ partial def runAll (finish : MVarId → X Unit) (g : MVarId) : X Unit := do
 /-- Case split on the shape of the input, given by the parameters. -/
 elab "cm_shape" : tactic => do
   startEnv.set (some (← getEnv))
-  codeCache.set {}; loopStat.set {}; asked.set {}; askedCell.set {}
+  codeCache.set {}; loopStat.set {}; asked.set {}; askedCell.set {}; cellRun.set false
   running.set none
   tableLits.set {}
   let g ← getMainGoal
@@ -995,52 +982,6 @@ where
 /-- Lengths of lists that contracts build. -/
 macro "cm_lengths" : tactic => `(tactic| try simp only [mout_length, splice_len, slice, flat_len, bytes_length, List.length_take, List.length_drop, List.length_map, List.length_range, List.length_reverse, List.length_append, List.length_cons, List.length_nil, List.length_replicate, List.length_zipWith, List.length_zip, List.length_mapIdx, List.length_zipIdx, List.length_set, List.length_modify, List.length_ofFn, List.length_dropLast])
 
-/-- DEBUG: applications of theorems in a proof. -/
-partial def debugPieces (env : Environment) (r : IO.Ref (Array Expr)) (seen : IO.Ref (Std.HashSet Expr)) (e : Expr) : MetaM Unit := do
-  if (← seen.get).contains e then return
-  seen.modify (·.insert e)
-  match e with
-  | .app .. =>
-    if !e.hasLooseBVars then
-      if let some c := e.getAppFn.constName? then
-        let thm := match env.find? c with | some (.thmInfo _) => true | _ => false
-        if thm || c == ``id then r.modify (·.push e)
-    debugPieces env r seen e.getAppFn
-    for x in e.getAppArgs do debugPieces env r seen x
-  | .lam _ d b _ | .forallE _ d b _ => debugPieces env r seen d; debugPieces env r seen b
-  | .letE _ t v b _ => debugPieces env r seen t; debugPieces env r seen v; debugPieces env r seen b
-  | .mdata _ b | .proj _ _ b => debugPieces env r seen b
-  | _ => pure ()
-
-/-- DEBUG: the kernel's time for one goal. -/
-def debugKernel (g : MVarId) : MetaM Unit := g.withContext do
-  if (← IO.getEnv "CMLOG").isSome then
-    let v ← instantiateMVars (mkMVar g)
-    let ty ← instantiateMVars (← g.getType)
-    let used := (v.getUsedConstants.filter fun c => (`CortexM.Prove).isPrefixOf c).map fun c => c.getString!
-    let hd (e : Expr) : String := match e.getAppFn.constName? with | some n => n.getString! | none => "var"
-    let sides := match ty.eq? with | some (_, a, b) => s!"{hd a} {hd b}" | none => hd ty
-    let t0 ← IO.monoMsNow
-    let n ← v.numObjs
-    cmLog fun _ => return s!"goal kernel {t0} sides {sides} size {n} uses {used.toList.take 14}"
-    if n > 60000 then
-      let env ← getEnv; let lctx ← getLCtx
-      -- all applications of theorems, the small ones first
-      let r ← IO.mkRef (#[] : Array Expr); let seen ← IO.mkRef ({} : Std.HashSet Expr)
-      debugPieces env r seen v
-      let sized ← (← r.get).mapM fun e => do return ((← e.numObjs), e)
-      for (k, e) in sized.qsort (fun a b => a.1 < b.1) do
-        let hd (e : Expr) : String := match e.getAppFn.constName? with | some n => toString n | none => if e.isLambda then "fun" else if e.isLit then "lit" else "var"
-        let t1 ← IO.monoMsNow
-        cmLog fun _ => return s!"piece {t1}-{k} {hd e} args {(e.getAppArgs.map hd).toList}"
-        let r := Kernel.check env lctx e
-        let ok := match r with | .ok _ => 1 | .error _ => 0
-        let ms := (← IO.monoMsNow) - t1
-        cmLog fun _ => return s!"piecedone {t1}-{k} ok {ok} ms {ms}"
-    let r := Kernel.check (← getEnv) (← getLCtx) v
-    let ok := match r with | .ok _ => 1 | .error _ => 0
-    cmLog fun _ => return s!"goal done {ok} ms {(← IO.monoMsNow) - t0}"
-
 /-- Close a goal about values. -/
 partial def solveValue (g : MVarId) (depth : Nat := 0) : X Unit := do
   cmLog fun _ => return s!"{← IO.monoMsNow} value {depth} {((toString (← ppExpr (← instantiateMVars (← g.getType)))).replace "\n" " ").take 160}"
@@ -1082,9 +1023,7 @@ partial def solveValue (g : MVarId) (depth : Nat := 0) : X Unit := do
             return
     match ty.getAppFnArgs with
     | (``And, _) =>
-      for g in ← g.constructor do
-        solveValue g depth
-        debugKernel g
+      for g in ← g.constructor do solveValue g depth
       return
     | (``Eq, #[α, a, b]) =>
       if ← (do try withReducible g.refl; return true catch _ => return false : MetaM Bool) then return
@@ -1636,7 +1575,6 @@ elab "cm_solve" : tactic => do
       let some img := ok | throwError "no image"
       let cx ← unsafe mkCx img
       ((solveValue g).run cx).run' {}
-      debugKernel g
   setGoals []
 
 /-- One step, for debugging. -/
