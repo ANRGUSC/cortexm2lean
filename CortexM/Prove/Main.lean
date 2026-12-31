@@ -1048,6 +1048,10 @@ partial def solveValue (g : MVarId) (depth : Nat := 0) : X Unit := do
     if ← bitwise g then return
     if !ty.hasFVar then
       if let some h ← observing? (m := MetaM) (decideChecked ty) then g.assign h; return
+    -- the same bytes of a list, by indices that are equal numbers
+    if (ty.find? (·.isAppOfArity ``List.getD 4)).isSome then
+      if let some (_, a, b) := ty.eq? then
+        if let (some h, _) ← (sameIndex a b).run #[] then g.assign h; return
     cmLog fun _ => return s!"open: {← ppGoal g}"
     if depth > 0 then
       if let some h := (← refuteFacts.run #[]).1 then

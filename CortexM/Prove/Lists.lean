@@ -153,6 +153,8 @@ theorem idxOf_ne {l : List Byte} {c : Byte} {j : Nat} (h : ¬ l.getD j 0 = c) : 
     rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hl]
     exact List.getElem_idxOf hl
   · exact .inl (by omega)
+theorem idxOf_ne_zero {l : List Byte} {j : Nat} (h : 1 ≤ (l.getD j 0).toNat) : l.length ≤ l.idxOf 0#8 ∨ j ≠ l.idxOf 0#8 :=
+  idxOf_ne fun e => by rw [e] at h; exact absurd h (by decide)
 theorem idxOf_le {l : List Byte} {c : Byte} {j : Nat} (h : l.getD j 0 = c) : l.length ≤ j ∨ l.idxOf c ≤ j := by
   by_cases hj : j < l.length
   · refine .inr (Nat.le_of_not_lt fun hlt => ?_)

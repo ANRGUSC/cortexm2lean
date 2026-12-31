@@ -486,6 +486,18 @@ def firstFacts : MetaM (List (Expr × Array FVarId)) := do
       if (← inferType c).isAppOf ``BitVec then
         let h ← mkAppM ``Iff.mpr #[← mkAppOptM ``List.idxOf_lt_length_iff #[none, none, none, some l, some c], d.toExpr]
         out := (h, (collectFVars {} (← instantiateMVars (← inferType h))).fvarIds) :: out
+    -- a byte that is not 0 is kept as a bound
+    if let (``LE.le, #[_, _, one, x]) := d.type.getAppFnArgs then
+      if one.nat? == some 1 && x.isAppOfArity ``BitVec.toNat 2 && x.appArg!.isAppOfArity ``List.getD 4 then
+        let #[_, l, j, _] := x.appArg!.getAppArgs | continue
+        let some i ← idxOf? l (mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 8) (mkNatLit 0)) | continue
+        let q := mkOr (leE (← mkAppM ``List.length #[l]) i) (mkNot (natEq j i))
+        let h := mkExpectedPropHint (mkAppN (mkConst ``idxOf_ne_zero) #[l, j, d.toExpr]) q
+        let (cx, procs) ← natSimp
+        let (r, _) ← simp q cx procs
+        let h ← match r.proof? with | some p => mkEqMP p h | none => pure h
+        out := (h, (collectFVars {} (← instantiateMVars (← inferType h))).fvarIds) :: out
+      continue
     let some (_, a, c) := p.eq? | continue
     unless a.isAppOfArity ``List.getD 4 do continue
     let #[_, l, j, _] := a.getAppArgs | continue

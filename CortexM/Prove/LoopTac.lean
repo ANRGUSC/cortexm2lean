@@ -279,6 +279,8 @@ def planLoop (w : WPv) (h last len : Nat) : X (Option Plan) := do
       let steps ← IO.mkRef p.steps
       let funs ← IO.mkRef (p.steps.map fun _ => (none : Option Expr))
       let seen ← IO.mkRef 0
+      -- a condition on a register that turns out to be a function of the index gives a bound in the next round
+      let data ← IO.mkRef (none : Option MessageData)
       let p1 := p
       let out ← p1.inside w false fun i _ _ w1 => do
         probe h last len (← goal w1) fun w' cs' => do
@@ -292,7 +294,7 @@ def planLoop (w : WPv) (h last len : Nat) : X (Option Plan) := do
           steps.modify fun s => (s.zip new).map fun (a, b) => if a == b then a else none
           for c in cs' do
             unless c.containsFVar i.fvarId! do
-              unless outer c do throwError "a condition on data: {c}"
+              unless outer c do data.set (some m!"a condition on data: {c}")
               continue
             let some bs ← boundsFrom c i | throwError "a condition that gives no bound: {c}"
             for b in bs do
@@ -301,6 +303,8 @@ def planLoop (w : WPv) (h last len : Nat) : X (Option Plan) := do
                 unless (← cands.get).contains b do cands.modify (·.push b)
       if out == 0 then return none
       let fs ← if (← seen.get) == 1 then funs.get else pure (p.steps.map fun _ => none)
+      if (← steps.get) == p.steps && (p1.funs.any (·.isSome) || fs.all (·.isNone)) then
+        if let some m ← data.get then throwError m
       if (← steps.get) == p.steps && (p1.funs.any (·.isSome) || fs.all (·.isNone)) then break
       if round == 3 then throwError "registers"
       p := { p with steps := ← steps.get, funs := if (← steps.get) == p.steps then fs else #[] }
