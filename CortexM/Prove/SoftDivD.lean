@@ -55,7 +55,7 @@ theorem WP.udiv32 (hE : E.Ok img G) {t : Word} (hc : HasCode img t udivCode) {j 
   obtain ⟨p, s', hp, hT, hq, hr⟩ := divides (D := d) (N := n) rfl rfl hdp (r2 := a2) (r3 := a3) (r4 := a4) (r5 := a5) (r6 := a6)
     (s0 := c'.load .w o) (s1 := c'.load .w (o + 4)) (s2 := c'.load .w (o + 8)) (f := f)
   have F : Frame G C j g o (g.at o) := ⟨hG, hj, rfl, by omega, align⟩
-  refine WP.same (same_set (slots_same ⟨n, d, a2, a3, a4, a5, a6, _, _, _, f⟩ rfl rfl rfl)) ?_
+  refine WP.same (same_set (slots_same (o := o) ⟨n, d, a2, a3, a4, a5, a6, _, _, _, f⟩ rfl rfl rfl)) ?_
   refine To.sound hE F hc hT ?_
   have hq' : s'.r0 = n / d := BitVec.eq_of_toNat_eq (by rw [hq]; exact (BitVec.toNat_udiv ..).symm)
   have hr' : s'.r1 = n % d := BitVec.eq_of_toNat_eq (by rw [hr]; exact (BitVec.toNat_umod ..).symm)
