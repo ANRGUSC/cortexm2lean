@@ -80,6 +80,7 @@ unsafe def mkCx (imgE : Expr) : MetaM Cx := do
   for n in #[``divLt, ``divLe, ``linAdd, ``linSub, ``linNeg, ``litFirst, ``msbLit, ``extApp, ``setApp, ``shrApp, ``maskLit, ``andMasks, ``orMask] do own ← own.add n true
   if (← IO.getEnv "CMSUMM").isSome then
     own ← own.add ``maskZero true
+    own ← own.add ``maskFlip true
     if (← IO.getEnv "CMWIRE").isSome then
       for n in #[``wireOr, ``wireAnd, ``wireApp, ``wireShl, ``wireShr, ``wireRor, ``wireExt, ``wireSet] do own ← own.add n true
   return { image, imgE, sctx, procs := #[procs, own], failed := ← IO.mkRef none, running := ← IO.mkRef none, asked := ← IO.mkRef {}, askedCell := ← IO.mkRef {}, cellRun := ← IO.mkRef false, stat := ← IO.mkRef {}, ends := ← IO.mkRef 0, other := ← IO.mkRef none, hold := ← IO.mkRef none }

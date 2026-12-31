@@ -575,6 +575,14 @@ simproc_decl maskZero ((_ &&& _ : BitVec _)) := fun e => do
 example (x : BitVec 32) : BitVec.setWidth 32 (BitVec.setWidth 8 (BitVec.setWidth 32 (BitVec.setWidth 8 x) <<< 3)) &&& 7#32 = 0#32 := by
   simp only [maskZero]
 
+/-- A mask stands on the right, where the other rules look for it. -/
+simproc_decl maskFlip ((_ &&& _ : BitVec _)) := fun e => do
+  let (``HAnd.hAnd, #[_, _, _, _, a, b]) := e.getAppFnArgs | return .continue
+  unless (wordLit? a).isSome && (wordLit? b).isNone do return .continue
+  return .visit { expr := ← mkAppM ``HAnd.hAnd #[b, a], proof? := some (← mkAppM ``BitVec.and_comm #[a, b]) }
+
+example (x : BitVec 32) : 7#32 &&& BitVec.setWidth 32 (BitVec.setWidth 5 x) <<< 3 = 0#32 := by simp only [maskFlip, wireAnd]
+
 example (x y : BitVec 32) : ((x &&& 0xffff00ff#32) ||| ((y.setWidth 8).setWidth 32 <<< 8)).extractLsb' 8 16 = (x.extractLsb' 16 8 ++ y.setWidth 8 : BitVec 16) := by
   simp only [wireOr, wireAnd, wireExt, wireSet, wireShl, wireApp]
 example (x : BitVec 64) : ((x <<< 8) >>> 16) &&& 0xf0#64 = (x.extractLsb' 12 4).setWidth 64 <<< 4 := by
