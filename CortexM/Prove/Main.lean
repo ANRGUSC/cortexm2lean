@@ -855,7 +855,7 @@ partial def runAll (finish : MVarId → X Unit) (g : MVarId) : X Unit := do
     if let #[g] := new then runAll finish g
     else
       let new ← match wordLit? w.pc with
-        | some a => longLast a new
+        | some a => if (← get).summ then pure new else longLast a new
         | none => pure new
       if let some a := wordLit? w.pc then
         let n := (← get).opens.getD a 0 + 1
