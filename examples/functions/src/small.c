@@ -37,10 +37,12 @@ void flip_bytes(uint8_t *p, uint32_t n, uint8_t k) { for (uint32_t i = 0; i < n;
 uint32_t any_over(uint8_t a, uint8_t b, uint8_t c, uint8_t d) { return ((a + 412u) | (b + 312u) | (c + 462u) | (d + 502u)) & 512; }
 /* A loop that the data ends: every byte before the first 0 changes. */
 void flip_text(uint8_t *s) { while (*s) { *s = *s ^ 0x55; s++; } }
-/* Counts the byte up until it is stop, and returns what it was told to return then. The number of rounds is not known. */
-uint32_t count_to(volatile uint8_t *t, volatile uint8_t *done, uint8_t stop, uint8_t value) {
-  do { *t = *t + 1; if (*t == stop) *done = value; } while (*done == 0);
-  return *done;
+/* A lamp's record in memory: mode, channel, brightness, spare. The brightness is at 200 and is lowered one notch at a time to the night level,
+   which takes 20 ms a notch. Returns the milliseconds. The only count of the notches is the byte in the record, which nothing else changes. */
+uint32_t dim_lamp(volatile uint8_t *lamp, uint8_t night) {
+  uint32_t ms = 0;
+  do { ms += 20; lamp[2] = lamp[2] - 1; } while (lamp[2] != night);
+  return ms;
 }
 /* Seconds, given as four little-endian bytes, in microseconds as eight. No wide multiply is used: the factor 1000000 is
    15 * 65536 + 16960, and the product is put together from 16-bit halves with their carry, as a core without a wide multiply does. */

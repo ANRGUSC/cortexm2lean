@@ -86,7 +86,8 @@ python3 examples/functions/run.py                    # all example functions, al
     linear in the index. The state at the head is the contents before the loop with one such store on top. The bound comes from the condition to
     stay in the loop, "the counter is not `y`", also where only the low bits are compared. The same induction proves that the counter meets `y`,
     so the loop ends. It has no summary if the bound is not kept (a step of 2, for example), if there is a second store to the segment, or if the
-    end changes; `tests/fixtures/waits` has such loops. When this shape starts the second run, the other loops with at most 64 iterations are
+    end changes; `tests/fixtures/meters` has such loops. A counter whose value before the loop is unknown (an input, or a byte that the
+    contract leaves open) gets no summary either: the start has to be a literal, as in the example `dim_lamp`. When this shape starts the second run, the other loops with at most 64 iterations are
     unrolled as before. A loop that tests its flag at the top, so that the last iteration comes back to the head, has no summary yet.
 
 Nothing in the rules or tactics names a function. If a step has no rule or a goal stays open, there is no theorem, and
