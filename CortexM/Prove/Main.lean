@@ -1068,6 +1068,11 @@ partial def solveValue (g : MVarId) (depth : Nat := 0) : X Unit := do
     if ← bitwise g then return
     if !ty.hasFVar then
       if let some h ← observing? (m := MetaM) (decideChecked ty) then g.assign h; return
+    -- a byte of a list that is built from others
+    if depth < 9 && (ty.find? fun t => t.isAppOfArity ``List.getD 4 && [``List.drop, ``List.dropLast, ``List.take, ``HAppend.hAppend, ``List.map].any (t.getAppArgs[1]!.isAppOf ·)).isSome then
+      let gs ← script g (← `(tactic| try simp only [getD_append, getD_take, getD_drop, getD_map, getD_dropLast, List.length_take, List.length_drop, List.length_append, List.length_map, List.length_dropLast]))
+      if let [g'] := gs then
+        if (← instantiateMVars (← g'.getType)) != ty then return ← byCondition g' (depth + 1)
     -- the same bytes of a list, by indices that are equal numbers
     if (ty.find? (·.isAppOfArity ``List.getD 4)).isSome then
       if let some (_, a, b) := ty.eq? then
