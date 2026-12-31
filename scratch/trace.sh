@@ -27,7 +27,7 @@ import re,sys,collections
 # the largest truth tables, and the longest pauses with what came before and after (kinds and numbers only)
 L=[l.rstrip() for l in open('log',errors='replace')]
 for k,l in enumerate(L):
-    if l.startswith('goal kernel') and not any(x.startswith('goal done') for x in L[k+1:k+3]): print('  unfinished:',l[:400])
+    if l.startswith('goal kernel') and not any(x.startswith('goal done') for x in L[k+1:k+3]): print('  unfinished:',*(m.groups() if (m:=re.match(r'goal kernel \d+ sides ([\w ]+) size (\d+)',l)) else ('goal',)))
 bits=collections.Counter()
 for l in L:
     if (m:=re.match(r'tt: bits (\d+), nodes (\d+), facts (\d+)',l)): bits[int(m[1])]+=1
@@ -37,11 +37,15 @@ def kind(l):
 T=[(int(m[1]),k) for k,l in enumerate(L) if (m:=re.match(r'(\d{5,}) (pc|value)',l))]
 for (a,i),(b,j) in sorted(zip(T,T[1:]),key=lambda x:x[0][0]-x[1][0])[:6]:
     print('  pause ms',b-a,'at',a,':',' | '.join(x for x in map(kind,L[i:j+1]) if x)[:500])
-for k,l in enumerate(L):
-    if l.startswith('piece') and not l.startswith('piece done'):
-        d=L[k+1] if k+1<len(L) else ''
-        m=re.match(r'piece done \d ms (\d+)',d)
-        if not m or int(m[1])>200: print('  PIECE',l[:700],'|',d[:40])
+# only names of lemmas and numbers: never a raw line of the log
+done={}
+for l in L:
+    if (m:=re.match(r'piecedone (\d+-\d+) ok (\d) ms (\d+)$',l)): done[m[1]]=(m[2],int(m[3]))
+shown=0
+for l in L:
+    m=re.match(r'piece (\d+-(\d+)) ([A-Za-z0-9_.\']+) args \[([A-Za-z0-9_.\', ]*)\]$',l)
+    if m and (m[1] not in done or done[m[1]][1]>200) and shown<12:
+        shown+=1; print('  PIECE nodes',m[2],m[3],'args',m[4][:300],'result',done.get(m[1],'NOT FINISHED'))
 for l in L:
     if (m:=re.match(r'goal done \d ms (\d+)',l)) and int(m[1])>300: print('  heavy goal ms',m[1])
 print('  end:',' | '.join(x for x in map(kind,L[-60:]) if x and 'pc steps' not in x)[-900:])
