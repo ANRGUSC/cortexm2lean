@@ -1,4 +1,4 @@
-import CortexM.Prove.LoopTac
+import CortexM.Prove.LoopCell
 import CortexM.Prove.Lists
 import CortexM.Prove.TruthTac
 /-! The tactic `prove_contract` for goals `MeetsContract image signature contract`. -/
@@ -78,7 +78,7 @@ unsafe def mkCx (imgE : Expr) : MetaM Cx := do
       sctx := sctx.setSimpTheorems (sctx.simpTheorems.push (← ({} : SimpTheorems).add (.fvar d.fvarId) #[] d.toExpr))
   let mut own : Simp.Simprocs := {}
   for n in #[``divLt, ``divLe, ``linAdd, ``linSub, ``linNeg, ``litFirst, ``msbLit, ``extApp, ``setApp, ``shrApp, ``maskLit, ``andMasks, ``orMask] do own ← own.add n true
-  return { image, imgE, sctx, procs := #[procs, own], failed := ← IO.mkRef none, running := ← IO.mkRef none, asked := ← IO.mkRef {}, stat := ← IO.mkRef {}, ends := ← IO.mkRef 0, other := ← IO.mkRef none, hold := ← IO.mkRef none }
+  return { image, imgE, sctx, procs := #[procs, own], failed := ← IO.mkRef none, running := ← IO.mkRef none, asked := ← IO.mkRef {}, askedCell := ← IO.mkRef {}, cellRun := ← IO.mkRef false, stat := ← IO.mkRef {}, ends := ← IO.mkRef 0, other := ← IO.mkRef none, hold := ← IO.mkRef none }
 
 /-- Names of the definitions that a contract is made of. -/
 partial def ownDefs (n : Name) : MetaM (Array Name) := do
@@ -786,7 +786,7 @@ partial def runAll (finish : MVarId → X Unit) (g : MVarId) : X Unit := do
       let isIn (h e : Nat) : Bool := match a? with | some a => h ≤ a && a ≤ e | none => false
       if (← get).atHead then modify fun s => { s with atHead := false } else
         if let some (ih, h, e) ← insideLoop? g then
-          if a? == some h then return ← closeLoop g w ih
+          if a? == some h then return ← closeAny g w ih
           unless isIn h e do
             let (g, eq?) ← leaveLoop g w ih
             match eq? with
@@ -795,11 +795,11 @@ partial def runAll (finish : MVarId → X Unit) (g : MVarId) : X Unit := do
                         return
         modify fun s => { s with unroll := s.unroll.filter fun (h, e) => isIn h e }
         if let some a := a? then
-          if let some g ← startLoop g w a then
+          if let some g ← startAny g w a then
             modify fun s => { s with atHead := true }
             return ← runAll finish g
     else if let (some _, some a) := ((← get).due, wordLit? w.pc) then
-      if ← summaryDue g w a then throwError "a loop with a summary"
+      if ← summaryDueAny g w a then throwError "a loop with a summary"
     -- a called routine whose paths meet again at its return
     if let some a := wordLit? w.pc then
       if let some s ← site a then
@@ -1941,7 +1941,7 @@ elab "cm_run" : tactic => do
         if (← found.get).isSome then throw ex
         cmLog fun _ => return s!"with loop summaries, since: {← ex.toMessageData.toString}"
         saved.restore
-        let cx' := { (← unsafe mkCx imgE) with join, stat }
+        let cx' := { (← unsafe mkCx imgE) with join, stat, cellRun := cx.cellRun }
         cx'.other.set (← cx.other.get)
         try run true cx' catch ex => do
           if (← found.get).isSome then stopThread cx' ex

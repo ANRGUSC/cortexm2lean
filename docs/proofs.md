@@ -82,7 +82,16 @@ python3 examples/functions/run.py                    # all example functions, al
     exit was open, the loop has a summary, and no bound of 64 iterations follows from the facts, where the bounds of the loops that this path has unrolled before are multiplied. The second run also summarises loops with a
     literal count of 32 or more. The search is limited: 4 trial runs for a branch in the first run, at most 6 attempts to classify the registers, a loop is asked again at most 4 times on a path if a trial waits for a case split, and for one trial
     four times as many steps as the loop has instructions. The last message of a proof says how many summaries it used.
-11. `otherRun` and `joinCall` in `Main.lean`: a second way for functions with many paths. A branching routine that is called twice multiplies its
+11. `Cells.lean`, `LoopCell.lean`: a second shape for step 10, tried where that one finds no plan: loops that keep their counter in memory and
+    wait until it meets a value. Each iteration stores once to the same literal place of a segment, a byte or a word, and the stored value is
+    linear in the index. The state at the head is the contents before the loop with one such store on top. The bound comes from the condition to
+    stay in the loop, "the counter is not `y`", also where only the low bits are compared. The same induction proves that the counter meets `y`,
+    so the loop ends. It has no summary if the bound is not kept (a step of 2, for example), if there is a second store to the segment, or if the
+    end changes; `tests/fixtures/meters` has such loops. A counter whose value before the loop is unknown (an input, or a byte that the
+    contract leaves open) gets no summary either: the start has to be a literal, given by the code or by an equation
+    of the byte in the contract (`level == 255` in the example `dim_lamp`; the same said of `level.toNat` was not enough). When this shape starts the second run, the other loops with at most 64 iterations are
+    unrolled as before. A loop that tests its flag at the top, so that the last iteration comes back to the head, has no summary yet.
+12. `otherRun` and `joinCall` in `Main.lean`: a second way for functions with many paths. A branching routine that is called twice multiplies its
     paths with themselves and with everything after it: a count of leading zeros in software has one path for each count, 32 or 33. Paths are
     always proved one by one first. When 16 of them have ended (`pathsFirst`) and the function has called a small routine without loops, calls and
     memory accesses other than its own `push` and `pop` (`leafRoutine`: at most 64 instructions, checked on the image), the whole goal is tried
@@ -135,9 +144,9 @@ is not in this repository. For a function in that file no proof is tried: the ru
 
 ## Limits
 
-- The attempt with joined paths (step 11) costs a function that is proved path by path up to 90 seconds of its five minutes, if it has at least 16 paths
+- The attempt with joined paths (step 12) costs a function that is proved path by path up to 90 seconds of its five minutes, if it has at least 16 paths
   and calls such a routine. A function that is proved path by path in more than about 200 seconds can reach the time limit because of it.
-- The paths of a called routine are joined only for the two kinds of result in step 11. A routine whose result is another function of its
+- The paths of a called routine are joined only for the two kinds of result in step 12. A routine whose result is another function of its
   argument (a table of cases, a division), that reads or writes memory, loops, calls, or has more than 64 instructions keeps one path for
   each of its ways, and a routine that takes its argument in another register than r0 can only be joined if all its paths return one value.
   On ARMv7-M a compiler writes such a routine with IT blocks, which are not paths, and `leafRoutine` does not accept CBZ.
