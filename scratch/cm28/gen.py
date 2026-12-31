@@ -16,6 +16,8 @@ C += tab('h', 'shade', shade) + tab('int8_t', 'chill', chill) + tab('b', 'hop', 
 C += tab('b', 'turns', [k % 6 for k in range(100)]) + tab('b', 'grid', [(a * b + a) % 16 for a in range(8) for b in range(8)])
 C += tab('h', 'arcram', arc, '', '.data')
 C += 'struct two { h a[3000]; h z[64]; }; static const struct two pair __attribute__((section(".rodata.pair"))) = {{' + ','.join(map(str, arc)) + '},{9,9,9}};\n'
+rise = [(3*j+1)%256 for j in range(200)]; risebad = rise[:]; risebad[111] ^= 4
+C += tab('b', 'rise', rise) + tab('b', 'risebad', risebad) + tab('b', 'ram64', [(7*k+3)%256 for k in range(64)], '', '.data') + tab('b', 'ram8', [(7*k+3)%256 for k in range(3000)], '', '.data')
 F = {}   # name: (params, C body, pre, post, tables read in python: model)
 def f(n, ps, body, post, model=None, pre='true'): F[n] = (ps, body, pre, post, model)
 R = 'o.ret.toNat == '
@@ -37,6 +39,16 @@ f('q_turns', 1, 'if(x>=50) return 0; u r=1; for(u i=0,n=turns[(x*x)>>5];i<n;i++)
   R + 'if x < 50 then (List.range ((x*x/32)%6)).foldl (fun r i => (r*3) ^^^ i) 1 else 0', None)
 f('q_under', 2, 'if(y>20||x>=y) return 3; return b8k[x]>=0?x+y:0;', R + 'if y > 20 ∨ x ≥ y then 3 else x + y', lambda x, y: 3 if y > 20 or x >= y else x+y)
 f('q_drop', 2, 'if(y>20||x>=y) return 3; (void)*(volatile const h*)&arc[x]; return x+y;', R + 'if y > 20 ∨ x ≥ y then 3 else x + y', lambda x, y: 3 if y > 20 or x >= y else x+y)
+U = R + 'if x < 4800 then (3*(24*((x/32*7)%8) + x%32) + 1)%256 else 1'
+um = lambda x: (3*(24*((x//32*7)%8) + x%32) + 1)%256 if x < 4800 else 1
+f('u_ok', 1, 'return x<4800?rise[kind[x/32]*24u+x%32]:1;', U, um)
+f('u_point_bad', 1, 'return x<4800?rise[kind[x/32]*24u+x%32]:1;', R + '(if x < 4800 then (3*(24*((x/32*7)%8) + x%32) + 1)%256 else 1) + (if x = 4321 then 1 else 0)')
+f('u_first_bad', 1, 'return x<4800?rise[kindbad[x/32]*24u+x%32]:1;', U)
+f('u_second_bad', 1, 'return x<4800?risebad[kind[x/32]*24u+x%32]:1;', U)
+f('u_out_bad', 1, 'return x<4800?rise[kindout[x/32]*24u+x%32]:1;', '(x/32 == 77 || ' + U + ')')
+f('w_ram64', 1, 'return x<64?ram64[x]:7;', R + 'if x < 64 then (7*x+3)%256 else 7', lambda x: (7*x+3)%256 if x < 64 else 7)
+f('w_ram3000', 1, 'return x<3000?ram8[x]:7;', R + 'if x < 3000 then (7*x+3)%256 else 7', lambda x: (7*x+3)%256 if x < 3000 else 7)
+f('a_wild2_bad', 1, 'return x<3000||x==0x70000000u?arc[x]:7;', '(x == 0x70000000 || ' + R + 'if x < 3000 then (x*x/8+5)%4096 else 7)')
 ARC = lambda n: R + f'if x < {n} then (x*x/8+5)%4096 else 7'
 arcm = lambda x: (x*x//8+5)%4096 if x < 3000 else 7
 f('a_ok', 1, 'return x<3000?arc[x]:7;', ARC(3000), arcm)
