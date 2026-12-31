@@ -25,7 +25,7 @@ lake build CortexM.Prove checkproof
 python3 -m tools.prove --elf examples/functions/elf/clamp_u32-armv7m.elf --profile armv7m \
   --signature examples/functions/contracts/clamp_u32.json --contract examples/functions/contracts/clamp_u32.lean \
   --name clamp_u32.contract --out build/clamp        # exit code 0: proved
-python3 examples/functions/run.py                    # all example functions, all but two of them on both profiles
+python3 examples/functions/run.py                    # all example functions, all but three of them on both profiles
 ```
 
 ## How it works
@@ -93,7 +93,7 @@ python3 examples/functions/run.py                    # all example functions, al
     (`clz_of_zero`); a path that leaves the highest bit open is proved in two cases. The argument has a name of its own while the routine
     runs, so that what a path learns about it replaces no fact of the caller. If any of this fails, the state from before the call is restored,
     the routine is remembered, and the call is run as before. For the linear solver an or of such a count with a field above it is a sum
-    (code without the instruction adds 32 with an or).
+    (code without the instruction adds 32 with an or). Example `all_short`: three calls of such a routine, 26 s; without the rule the time limit.
 
 Nothing in the rules or tactics names a function. If a step has no rule or a goal stays open, there is no theorem, and
 the tool reports the cause.
