@@ -5,7 +5,7 @@ import CortexM.Prove.RoundWords
 
 Unrolled, a round holds the terms of all rounds before it, so every question to the arithmetic gets longer, and the contract, which says the
 same in its own words, can't be compared at that depth. This run does three things about it.
-1. At the head of a loop each computed value gets a name: a new word that is equal to it (`nameState`). The equation is kept out of sight of
+1. At the head of a loop, and before the test that ends a round, each computed value gets a name: a new word that is equal to it (`nameState`). The equation is kept out of sight of
    the other tactics. What the round computes is then written with the names of the round before.
 2. The words of the contract are replaced by names and pairs of names, one round at a time, from the inside (`matchWords`).
 3. The premises of the contract are brought forward the same way at each head, and what the tests of the path decide is dropped (`advance`). When a
@@ -15,6 +15,11 @@ open Lean Meta Elab Tactic CortexM.Machine
 
 /-- Targets of jumps back, read off the code, for the image of this proof. -/
 initialize backTargets : IO.Ref (Option (Std.HashSet Nat)) ← IO.mkRef none
+
+/-- Whether the instruction at `a` jumps back under a condition. -/
+def testsBack (a : Nat) : X Bool := do
+  let some (.b c d, _) ← peek a | return false
+  return !(c matches .al) && (a + 4 + d.toNat) % 2 ^ 32 ≤ a
 
 def isHead (a : Nat) : X Bool := do
   let hs ← match ← backTargets.get with
@@ -76,7 +81,8 @@ partial def nameState (g : MVarId) (atEnd : Bool) (fuel : Nat := 64) : X MVarId 
         -- a value from a table: its index
         for t in Rounds.subterms v fun t => t.isAppOfArity ``Mem.read 3 && !t.appArg!.hasLooseBVars do
           if let (``HAdd.hAdd, #[_, _, _, _, i, _]) := t.appArg!.getAppFnArgs then if computed i then out := out.push i
-      else if computed v then out := out.push v
+      -- a word of the input that the loop starts from
+      else if computed v || !atEnd && v.isAppOfArity ``HAppend.hAppend 6 then out := out.push v
     return out.foldl (init := none) fun (m : Option Expr) v => match m with
       | some u => if v.approxDepth < u.approxDepth then some v else m
       | none => some v
@@ -264,8 +270,8 @@ def matchWords (prove : Expr → Y (Option Expr)) (T : Expr) : X (Expr × Option
   return (T, pf)
 
 /-- Bring the premises of the contract forward to this round: write them with the names, and drop the parts that the tests of the path decide.
-`none` if nothing is left of one, so that the path is closed. -/
-def advance (prove : Expr → Y (Option Expr)) (g : MVarId) : X (Option MVarId) := do
+`none` if nothing is left of one, so that the path is closed. Before the test of this round (`tested` is false) they are only written with names. -/
+def advance (prove : Expr → Y (Option Expr)) (g : MVarId) (tested : Bool) : X (Option MVarId) := do
   let held ← g.withContext do
     return (← getLCtx).decls.toList.reduceOption.toArray.filterMap fun d => if d.isImplementationDetail && d.userName.eraseMacroScopes == `__held then some d.fvarId else none
   let mut g := g
@@ -275,15 +281,14 @@ def advance (prove : Expr → Y (Option Expr)) (g : MVarId) : X (Option MVarId) 
       let (T, pf?) ← matchWords prove T0
       let mut T := T
       let mut p := match pf? with | some e => mkApp4 (mkConst ``Eq.mp [0]) T0 T e (mkFVar h) | none => mkFVar h
-      repeat
+      while tested do
         if let (``Or, #[a, b]) := T.getAppFnArgs then
           match ← ask a with
           | .no k => p := mkApp4 (mkConst ``or_left_no) a b p k; T := b; continue
           | _ => break
         break
-      match ← ask T with
-      | .no k => return some (none, ← mkEqMP k p)
-      | _ => pure ()
+      if tested then
+        if let .no k ← ask T then return some (none, ← mkEqMP k p)
       return if T == T0 then none else some (some T, p)
     match r with
     | none => pure ()

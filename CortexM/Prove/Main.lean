@@ -863,8 +863,9 @@ partial def runAll (finish : MVarId → X Unit) (g : MVarId) : X Unit := do
     if (← get).rounds then
       if (← get).named then modify fun s => { s with named := false } else
         if let some a := wordLit? w.pc then
-          if ← isHead a then
-            let some g ← advance omegaWords (← nameState g false) | return
+          let head ← isHead a
+          if head || (← testsBack a) then
+            let some g ← advance omegaWords (← nameState g false) head | return
             modify fun s => { s with named := true }
             return ← runAll finish g
     -- loops with an unknown number of iterations
