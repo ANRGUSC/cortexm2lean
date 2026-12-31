@@ -461,6 +461,8 @@ static const uint8_t seat_zone[5888] __attribute__((section(".rodata.seat_zone")
 static const uint16_t zone_price[12] __attribute__((section(".rodata.zone_price"))) = {
     105, 90, 93, 78, 81, 66, 69, 54, 57, 42, 45, 30,
 };
-static const uint8_t latch_code[16] __attribute__((section(".rodata.latch_code"))) = {
+static const uint8_t latch_code[64] __attribute__((section(".rodata.latch_code"))) = {
+    1, 6, 11, 0, 5, 10, 15, 4, 9, 14, 3, 8, 13, 2, 7, 12, 1, 6, 11, 0, 5, 10, 15, 4,
+    9, 14, 3, 8, 13, 2, 7, 12, 1, 6, 11, 0, 5, 10, 15, 4, 9, 14, 3, 8, 13, 2, 7, 12,
     1, 6, 11, 0, 5, 10, 15, 4, 9, 14, 3, 8, 13, 2, 7, 12,
 };
