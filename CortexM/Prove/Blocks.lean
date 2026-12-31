@@ -384,6 +384,10 @@ theorem tn_toInt_toNat {w : Nat} (x : BitVec w) : x.toInt.toNat = if 2 * x.toNat
   · simp only [ite_eq_left h]; omega
   · simp only [ite_eq_right h]; omega
 
+theorem shr_ne_zero {x : BitVec 32} {c : Nat} (h : ¬ x >>> c = 0#32) : 1 ≤ x.toNat / 2 ^ c := by
+  apply Nat.one_le_iff_ne_zero.2
+  intro e; apply h; apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, e]; rfl
 theorem shr_ge {w : Nat} {x : BitVec w} {c n : Nat} (h : n ≤ (x >>> c).toNat) : n ≤ x.toNat / 2 ^ c := by
   rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow] at h; exact h
 theorem shr_gt {w : Nat} {x : BitVec w} {c n : Nat} (h : n < (x >>> c).toNat) : n < x.toNat / 2 ^ c := by
