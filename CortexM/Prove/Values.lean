@@ -433,14 +433,36 @@ def buildLin (atoms : Array Expr) (p : Array Nat) : Expr := Id.run do
   | none => return wordLit k
   | some a => return if k == 0 then a else wAdd a (wordLit k)
 
+/-- The outermost subterms of `e` that are in `cand`. -/
+partial def occurring (cand : Std.HashSet ExprStructEq) (e : Expr) : Array Expr :=
+  ((go e).run ({}, #[])).2.2
+where
+  go (e : Expr) : StateM (Std.HashSet ExprStructEq × Array Expr) Unit := do
+    match e with
+    | .app .. =>
+      if (← get).1.contains ⟨e⟩ then return
+      modify fun s => (s.1.insert ⟨e⟩, s.2)
+      if cand.contains ⟨e⟩ then modify fun s => (s.1, s.2.push e) else goApp e
+    | .lam _ d b _ | .forallE _ d b _ => go d; go b
+    | .letE _ t v b _ => go t; go v; go b
+    | .mdata _ b | .proj _ _ b => go b
+    | _ => return
+  goApp (e : Expr) : StateM (Std.HashSet ExprStructEq × Array Expr) Unit := do
+    match e with
+    | .app f a => goApp f; go a
+    | e => go e
+
 /-- Work on `raw` with the values `vals` replaced by variables: `mk` gives `new` and a proof of `raw = new` there.
 The kernel then never has to look inside a value, where a condition on unknown words could make evaluation explode. -/
 def absEq {m : Type → Type} [Monad m] [MonadControlT MetaM m] [MonadLiftT MetaM m] (vals : Array Expr) (raw : Expr)
     (mk : (Expr → Expr) → Expr → m (Expr × Expr)) : m (Expr × Expr) := do
   let mut seen : Std.HashMap ExprStructEq Nat := {}
   let mut vs := #[]
-  for v in vals do
-    if v.isFVar || seen.contains ⟨v⟩ then continue
+  let mut cand : Std.HashSet ExprStructEq := {}
+  for v in vals do unless v.isFVar do cand := cand.insert ⟨v⟩
+  -- only the values that occur
+  for v in occurring cand raw do
+    if seen.contains ⟨v⟩ then continue
     seen := seen.insert ⟨v⟩ vs.size; vs := vs.push v
   let seen' := seen
   let decls : Array (Name × (Array Expr → m Expr)) := vs.mapIdx fun i v =>
