@@ -746,6 +746,13 @@ where
       return none
     tryCatchRuntimeEx body handler
 
+/-- As `omegaProve`, with the facts that are about `x` and at most one other variable only. Fails fast. -/
+def omegaAbout (x : FVarId) (p : Expr) : Y (Option Expr) := do
+  let near := (← natFacts).filterMap fun (e, vs) => if vs.contains x && vs.size ≤ 2 then some e else none
+  if near.isEmpty then return none
+  modifyThe ES fun s => { s with omegas := s.omegas + 1 }
+  omegaProve.core near p
+
 partial def flagProj (n : Name) (f : Expr) : Option Expr :=
   match f.getAppFnArgs with
   | (``logicFlags, #[f0, c, r]) =>
@@ -1365,6 +1372,14 @@ partial def noFills (e0 : Expr) (fuel : Nat := 8) : Y (Option (Expr × Expr)) :=
   let r ← sv whole.expr
   return some (r.expr, ← mkEqTrans p (← r.getProof))
 where
+  /-- `m.get j = v`, one lemma for each store passed: the kernel would else compare the contents of the stores with those of the fill. -/
+  readByte (m jE : Expr) (j : Nat) (v : Expr) : Y Expr := do
+    if let (``Mm.wr, #[o, s, x, m']) := m.getAppFnArgs then
+      if let (some a, some n) := (natLit? o, byteAt.szOf s) then
+        unless a ≤ j && j < a + n do
+          let h ← mkDecideProof (mkNot (mkAnd (leE o jE) (ltE jE (natAdd o (mkApp (mkConst ``Size.bytes) s)))))
+          return ← mkAppOptM ``get_skip #[o, jE, s, x, m', v, h, ← readByte m' jE j v]
+    mkExpectedTypeHint (← mkEqRefl v) (← mkEq (mkApp2 (mkConst ``Mm.get) m jE) v)
   one (t : Expr) : Y (Option Expr) := do
     if t.isAppOfArity ``Mm.load 3 then
       -- over a store at a place that is not a literal
@@ -1377,7 +1392,7 @@ where
     if t.isAppOfArity ``Mm.get 2 then
       let some v ← byteAt t.appFn!.appArg! j | return none
       if v == t then return none
-      return some (← mkExpectedTypeHint (← mkEqRefl v) (← mkEq t v))
+      return some (← readByte t.appFn!.appArg! t.appArg! j v)
     let #[a, n, g, f, jE] := t.getAppArgs | return none
     let out := mkOr (ltE jE a) (leE (natAdd a n) jE)
     if let some h ← omegaProve out then

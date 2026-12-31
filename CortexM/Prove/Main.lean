@@ -1502,6 +1502,17 @@ where
         let gs ← script g1 (← `(tactic| (simp [getD_append, getD_slice, getD_take, getD_drop, getD_bytes, getD_replicate, cm_val, CC2Lean.bytes, extApp, setApp, shrApp, List.getD_cons_zero, List.getD_cons_succ, -List.getD_eq_getElem?_getD])))
         for g' in gs do byCondition g' depth (fuel - 1)
         g := s2.mvarId
+      -- with the facts about `j` only: a path has many others, and arithmetic would go through all their cases
+      if let some h ← g.withContext do return (← (omegaAbout j.fvarId! (mkConst ``False)).run #[]).1 then
+        return ← g.withContext do g.assign (← mkFalseElim (← g.getType) h)
+      -- a bound says as much as the values that are ruled out, and arithmetic would try each of them on both sides
+      for upper in [true, false] do
+        let b := if upper then ltE j (mkNatLit lo) else leE (mkNatLit hi) j
+        if let some h ← g.withContext do return (← (omegaAbout j.fvarId! b).run #[]).1 then
+          let old ← g.withContext do return (← getLCtx).decls.toList.reduceOption.filter fun d => !d.isImplementationDetail && implied j lo hi upper d.type
+          let mut g' := (← (← g.assert `hoff b h).intro1P).2
+          for d in old.reverse do g' ← g'.tryClear d.fvarId
+          return ← byCondition g' depth (fuel - 1)
       if let some h ← g.withContext do return (← (omegaProve (mkConst ``False)).run #[]).1 then
         return ← g.withContext do g.assign (← mkFalseElim (← g.getType) h)
       let some h ← g.withContext do return (← (omegaProve (mkNot c)).run #[]).1 | throwError "offsets"
@@ -1512,6 +1523,19 @@ where
       let (s1, s2) ← g.byCases c `h
       useFact s1.mvarId (← s1.mvarId.withContext <| mkEqTrue (mkFVar s1.fvarId))
       useFact s2.mvarId (← s2.mvarId.withContext <| mkEqFalse (mkFVar s2.fvarId))
+  /-- Whether `t` rules out only values of `j` that `j < lo` (`upper`) or `hi ≤ j` rules out as well. -/
+  implied (j : Expr) (lo hi : Nat) (upper : Bool) (t : Expr) : Bool :=
+    let range (a b : Nat) : Bool := if upper then lo ≤ a else b ≤ hi
+    match t.not? with
+    | some p => match p.eq? with
+      | some (_, x, k) => x == j && ((natEval k).any fun k => range k (k + 1))
+      | none => match span? p with
+        | some (x, a, b) => x == j && range a b
+        | none => false
+    | none => match t.getAppFnArgs with
+      | (``LT.lt, #[_, _, x, k]) => upper && x == j && ((natEval k).any (lo ≤ ·))
+      | (``LE.le, #[_, _, k, x]) => !upper && x == j && ((natEval k).any (· ≤ hi))
+      | _ => false
   /-- `lo ≤ j ∧ j < hi` for an unknown `j` and few values. -/
   span? (c : Expr) : Option (Expr × Nat × Nat) := do
     let (``And, #[a, b]) := c.getAppFnArgs | none
