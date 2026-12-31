@@ -141,9 +141,134 @@ def polyE (p : Poly) : FM Expr := do
 
 def iDivE (a b : Expr) : MetaM Expr := mkAppM ``HDiv.hDiv #[a, b]
 
-/-- Linear arithmetic where each product in `mons` is an unknown of its own. `f` states the goal from their values. -/
-def linear (mons : Array Mon) (f : (Mon → Expr) → MetaM Expr) (facts : Bool := false) : FM Expr := do
+/-- A linear identity holds if both sides have one list of coefficients. The kernel computes the lists, and `Int.Internal.Linear.norm_eq` of
+Lean's library says that this suffices. -/
+theorem lin_eq (ctx : Int.Internal.Linear.Context) (l r : Int.Internal.Linear.Expr) (h : Int.Internal.Linear.norm_eq_cert l r (.num 0) = true) :
+    l.denote ctx = r.denote ctx :=
+  (Int.Internal.Linear.norm_eq ctx l r (.num 0) h).mpr rfl
+
+/-- A sum of multiples of unknowns as data. -/
+inductive Lsum where
+  | num (k : Int) | var (i : Nat) | add (a b : Lsum) | sub (a b : Lsum) | mulL (k : Int) (a : Lsum) | mulR (a : Lsum) (k : Int)
+
+def Lsum.toExpr : Lsum → Expr
+  | .num k => mkApp (mkConst ``Int.Internal.Linear.Expr.num) (iLit k)
+  | .var i => mkApp (mkConst ``Int.Internal.Linear.Expr.var) (mkRawNatLit i)
+  | .add a b => mkApp2 (mkConst ``Int.Internal.Linear.Expr.add) a.toExpr b.toExpr
+  | .sub a b => mkApp2 (mkConst ``Int.Internal.Linear.Expr.sub) a.toExpr b.toExpr
+  | .mulL k a => mkApp2 (mkConst ``Int.Internal.Linear.Expr.mulL) (iLit k) a.toExpr
+  | .mulR a k => mkApp2 (mkConst ``Int.Internal.Linear.Expr.mulR) a.toExpr (iLit k)
+
+/-- `k` times the sum, added to the coefficients `acc` (unknown, or `none` for the constant). -/
+def Lsum.addTo (k : Int) (acc : Std.HashMap (Option Nat) Int) : Lsum → Std.HashMap (Option Nat) Int
+  | .num c => acc.insert none (acc.getD none 0 + k * c)
+  | .var i => acc.insert (some i) (acc.getD (some i) 0 + k)
+  | .add a b => b.addTo k (a.addTo k acc)
+  | .sub a b => b.addTo (-k) (a.addTo k acc)
+  | .mulL c a => a.addTo (k * c) acc
+  | .mulR a c => a.addTo (k * c) acc
+
+instance : Inhabited Lsum := ⟨.num 0⟩
+
+/-- Read a term as such a sum; `xs` are the unknowns so far. A product of two terms that are not numbers is an unknown, as is anything else. -/
+partial def reifySum (e : Expr) (xs : Array Expr) : Lsum × Array Expr :=
+  let atom : Lsum × Array Expr :=
+    match xs.findIdx? (· == e) with
+    | some i => (.var i, xs)
+    | none => (.var xs.size, xs.push e)
+  match e.int? with
+  | some n => (.num n, xs)
+  | none =>
+    match e.getAppFnArgs with
+    | (``HAdd.hAdd, #[_, _, _, _, a, b]) => let (x, xs) := reifySum a xs; let (y, xs) := reifySum b xs; (.add x y, xs)
+    | (``HSub.hSub, #[_, _, _, _, a, b]) => let (x, xs) := reifySum a xs; let (y, xs) := reifySum b xs; (.sub x y, xs)
+    | (``HMul.hMul, #[_, _, _, _, a, b]) =>
+      match a.int?, b.int? with
+      | some n, _ => let (y, xs) := reifySum b xs; (.mulL n y, xs)
+      | none, some n => let (x, xs) := reifySum a xs; (.mulR x n, xs)
+      | none, none => atom
+    | _ => atom
+
+/-- A linear identity between integers by reflection: no search, and the kernel only adds up coefficients. `none` if the two sides
+do not have the same coefficients when read this way. -/
+def identity? (goal : Expr) : MetaM (Option Expr) := do
+  let some (_, l, r) := goal.eq? | return none
+  let (a, xs) := reifySum l #[]
+  let (b, xs) := reifySum r xs
+  if ((b.addTo (-1) (a.addTo 1 {})).toList.any fun (_, c) => c != 0) then return none
+  let xs := if xs.isEmpty then #[iLit 0] else xs
+  let some h := (if h : 0 < xs.size then some (Lean.RArray.ofArray xs h) else none) | return none
+  let ctx ← h.toExpr intTy id
+  return some (mkExpectedPropHint (mkApp4 (mkConst ``lin_eq) ctx a.toExpr b.toExpr eagerReflBoolTrue) goal)
+
+/-- A bound of a polynomial that a proof needs: `need ≤ t` or, if not `lower`, `t ≤ need`. -/
+structure Bound where
+  t : Poly
+  lower : Bool
+  need : Int
+
+/-- How to prove a bound with one inequality for each unknown. A quotient `f = r / d` is either an unknown in its range, or it is
+replaced by `r`: from above by `d f ≤ r` (`true`), from below by `r < d f + d` (`false`). With one inequality for each unknown the linear
+solver has nothing to choose, so its work grows with the length of the sum only. Returns the bound that this gives and the quotients
+that were replaced, with their sides. -/
+def sweep (s : FSt) (t : Poly) (lower : Bool) (pick : Nat → Bool) : Option (Int × Array (Mon × Bool)) := Id.run do
+  let mut cur : Array (Rat × Mon) := t.map fun (c, m) => ((c : Rat), m)
+  let mut v : Rat := 0
+  let mut out := #[]
+  -- an unknown only depends on earlier ones
+  let mut n := s.atoms.size
+  while n > 0 do
+    n := n - 1
+    let some (r, d) := s.atoms[n]!.floor | continue
+    unless pick n do continue
+    let c := cur.foldl (fun (x : Rat) (y : Rat × Mon) => if y.2 == #[n] then x + y.1 else x) 0
+    if c == 0 then continue
+    let up := (c < 0) == lower
+    out := out.push (#[n], up)
+    let mut m : Std.HashMap Mon Rat := {}
+    for (x, y) in cur do if y != #[n] then m := m.insert y (m.getD y 0 + x)
+    for (x, y) in r do m := m.insert y (m.getD y 0 + c * x / d)
+    cur := (m.toArray.filter (·.2 != 0)).map fun (a, b) => (b, a)
+    -- `r / d - (1 - 1 / d) ≤ f ≤ r / d`
+    if !up then v := v - c * (1 - 1 / (d : Rat))
+  for (c, m) in cur do
+    let low := (c > 0) == lower
+    let mut x : Int := 1
+    if !m.isEmpty then
+      if m.size > 1 && m.any fun i => s.atoms[i]!.lo < 0 then return none
+      if low then x := if m.size == 1 then s.atoms[m[0]!]!.lo else 0
+      else
+        for i in m do
+          let some h := s.atoms[i]!.hi | return none
+          x := x * h
+    v := v + c * x
+  return some (if lower then v.ceil else v.floor, out)
+
+/-- The choices to try: no quotient is replaced, all are, or one of the sum itself. -/
+def choices (s : FSt) (t : Poly) : Array (Nat → Bool) :=
+  let singles := t.filterMap fun (_, m) => if m.size == 1 && s.atoms[m[0]!]!.floor.isSome then some m[0]! else none
+  let none' : Nat → Bool := fun _ => false
+  let all : Nat → Bool := fun _ => true
+  let one : Array (Nat → Bool) := singles.map fun (i : Nat) => fun (j : Nat) => i == j
+  if singles.isEmpty then #[none'] else if singles.size == 1 then #[none', all] else #[none', all] ++ one
+
+/-- The first choice that is good enough. -/
+def Bound.sides (s : FSt) (b : Bound) : Option (Array (Mon × Bool)) :=
+  (choices s b.t).findSome? fun pick => do
+    let (v, out) ← sweep s b.t b.lower pick
+    guard (if b.lower then b.need ≤ v else v ≤ b.need)
+    return out
+
+/-- Linear arithmetic where each product in `mons` is an unknown of its own. `f` states the goal from their values. With `facts` the ranges of the
+unknowns and the meaning of the quotients are given to the linear solver. A `bound` says which bound the goal is: then the solver first gets one
+inequality for each unknown (`sweep`), and all of them only if that is not enough. -/
+def linear (mons : Array Mon) (f : (Mon → Expr) → MetaM Expr) (facts : Bool := false) (bound : Option Bound := none) : FM Expr := do
   let s ← get
+  -- an identity needs no search
+  if !facts then
+    if let some h ← identity? (← f (monE fun i => s.atoms[i]!.e)) then return h
+  if let some sides := bound.bind (·.sides s) then
+    if let some h ← guided sides then return h
   let mut floors := #[]
   if facts then
     let mut seen : Std.HashSet Mon := {}
@@ -183,6 +308,47 @@ def linear (mons : Array Mon) (f : (Mon → Expr) → MetaM Expr) (facts : Bool 
     return (mkAppN r (mons.map act), hargs)
   return mkAppN pf.1 pf.2
 where
+  /-- One inequality for each unknown: the picked side of a quotient that is replaced, the range of any other unknown. -/
+  guided (sides : Array (Mon × Bool)) : FM (Option Expr) := do
+    let s ← get
+    let mut floors := #[]
+    let mut picked : Array Mon := #[]
+    for (m, up) in sides do
+      if let some (r, d) := s.atoms[m[0]!]!.floor then
+        floors := floors.push (m, r, d, up); picked := picked.push m
+    let mons := mons ++ floors.flatMap fun (_, r, _, _) => r.map (·.2)
+    let mons := mons.foldl (fun (a : Array Mon) m => if m.isEmpty || a.contains m then a else a.push m) #[]
+    let act (m : Mon) := monE (fun i => s.atoms[i]!.e) m
+    let decls := mons.map fun _ => (`x, fun (_ : Array Expr) => (pure intTy : FM Expr))
+    let saved ← Meta.saveState
+    try
+      let pf ← withLocalDeclsD decls fun xs => do
+        let mk (m : Mon) : Expr := match mons.findIdx? (· == m) with | some i => xs[i]! | none => iLit 1
+        let goal ← f mk
+        let mut hs := #[]
+        let mut hargs := #[]
+        for m in mons do
+          if picked.contains m then continue
+          let (lo, hi, h1, h2) ← rng m
+          let x := mk m
+          hs := hs.push (← iLe (iLit lo) x); hargs := hargs.push h1
+          if let some hi := hi then hs := hs.push (← iLe x (iLit hi)); hargs := hargs.push h2
+        for (m, r, d, up) in floors do
+          let x := mk m; let re := r.pExprWith mk; let dE := iLit d
+          let fe := act m
+          let h := mkAppN (mkConst ``fl_fact) #[r.pExprWith act, dE, fe, ← mkDecideProof (← mkAppM ``LT.lt #[iLit 0, dE]), ← mkEqRefl fe]
+          if up then hs := hs.push (← iLe (iMul dE x) re); hargs := hargs.push (← mkAppM ``And.left #[h])
+          else hs := hs.push (← mkAppM ``LT.lt #[re, iAdd (iMul dE x) dE]); hargs := hargs.push (← mkAppM ``And.right #[h])
+        let goal' := hs.foldr (fun h g => mkForall `h .default h g) goal
+        let m ← mkFreshExprMVar goal'
+        let (_, g) ← m.mvarId!.introN hs.size
+        unless ← omegaRun g do throwError "guided"
+        let r ← mkLambdaFVars xs (← instantiateMVars m)
+        return (mkAppN r (mons.map act), hargs)
+      return some (mkAppN pf.1 pf.2)
+    catch _ =>
+      saved.restore
+      return none
   omegaRun (g : MVarId) : MetaM Bool := g.withContext do
     try
       let some g ← g.falseOrByContra | return true
@@ -326,8 +492,8 @@ partial def divP (p : Poly) (m : Nat) (fuel : Nat := 12) : FM (Poly × Expr) := 
                   unless ← linear.omegaRun gg do throwError "inverse"
                   return (← mkLambdaFVars #[x] (← instantiateMVars mv), ())
                 let _ := args
-                let hr0 ← linear (mons [y]) (fun mk => iLe (iLit 0) (y.pExprWith mk)) true
-                let hr1 ← linear (mons [y]) (fun mk => iLe (y.pExprWith mk) (iLit hi)) true
+                let hr0 ← linear (mons [y]) (fun mk => iLe (iLit 0) (y.pExprWith mk)) true (some ⟨y, true, 0⟩)
+                let hr1 ← linear (mons [y]) (fun mk => iLe (y.pExprWith mk) (iLit hi)) true (some ⟨y, false, hi⟩)
                 let he ← linear (mons [y]) (fun mk => mkEq (p.pExprWith mk) (iMul (iLit g) (y.pExprWith mk)))
                 let h1 := mkApp3 one ye hr0 hr1
                 let (q, h2) ← divP y d (fuel - 1)
@@ -351,8 +517,8 @@ partial def divP (p : Poly) (m : Nat) (fuel : Nat := 12) : FM (Poly × Expr) := 
         let r' := r.pAdd (Poly.const (-(k * mI)))
         let hs ← split h' r'
         let re ← polyE r'
-        let h0 ← linear (mons [r']) (fun mk => iLe (iLit 0) (r'.pExprWith mk)) true
-        let h1 ← linear (mons [r']) (fun mk => mkAppM ``LT.lt #[r'.pExprWith mk, mE]) true
+        let h0 ← linear (mons [r']) (fun mk => iLe (iLit 0) (r'.pExprWith mk)) true (some ⟨r', true, 0⟩)
+        let h1 ← linear (mons [r']) (fun mk => mkAppM ``LT.lt #[r'.pExprWith mk, mE]) true (some ⟨r', false, mI - 1⟩)
         let hz := mkExpectedPropHint (← mkAppM ``Int.ediv_eq_zero_of_lt #[h0, h1]) (← mkEq (iDiv re mE) (iLit 0))
         let he := mkExpectedPropHint (← mkAppM ``Int.add_zero #[← polyE h']) (← mkEq (iAdd (← polyE h') (iLit 0)) (← polyE h'))
         let f ← withLocalDeclD `x intTy fun x => do mkLambdaFVars #[x] (iAdd (← polyE h') x)
@@ -391,8 +557,8 @@ partial def divP (p : Poly) (m : Nat) (fuel : Nat := 12) : FM (Poly × Expr) := 
         let (lo, hi, h1, h2) ← match iv with
           | some (lo, hi) =>
             let lo' := lo / mI; let hi' := hi / mI
-            let l1 ← linear (mons [r]) (fun mk => iLe (iLit (lo' * mI)) (r.pExprWith mk)) true
-            let l2 ← linear (mons [r]) (fun mk => mkAppM ``LT.lt #[r.pExprWith mk, iLit ((hi' + 1) * mI)]) true
+            let l1 ← linear (mons [r]) (fun mk => iLe (iLit (lo' * mI)) (r.pExprWith mk)) true (some ⟨r, true, lo' * mI⟩)
+            let l2 ← linear (mons [r]) (fun mk => mkAppM ``LT.lt #[r.pExprWith mk, iLit ((hi' + 1) * mI)]) true (some ⟨r, false, (hi' + 1) * mI - 1⟩)
             let pos ← mkDecideProof (← mkAppM ``LT.lt #[iLit 0, mE])
             let h1 := mkAppN (mkConst ``fl_lo) #[re, mE, iLit lo', pos, mkExpectedPropHint l1 (← iLe (iMul (iLit lo') mE) re)]
             let h2 := mkAppN (mkConst ``fl_hi) #[re, mE, iLit hi', pos, mkExpectedPropHint l2 (← mkAppM ``LT.lt #[re, iMul (iAdd (iLit hi') (iLit 1)) mE])]
@@ -500,7 +666,7 @@ where
       let r := p.pAdd (q.pSmul (-1))
       let some (lo, _) ← interval r | return ← atom e
       if lo < 0 then return ← atom e
-      let hl ← linear (mons [p, q]) (fun mk => iLe (q.pExprWith mk) (p.pExprWith mk)) true
+      let hl ← linear (mons [p, q]) (fun mk => iLe (q.pExprWith mk) (p.pExprWith mk)) true (some ⟨r, true, 0⟩)
       let h ← linear (mons [p, q]) fun mk => do mkEq (iSub (p.pExprWith mk) (q.pExprWith mk)) (r.pExprWith mk)
       return (r, mkAppN (mkConst ``nat_sub) #[a, b, ← polyE p, ← polyE q, ← polyE r, h1, h2, hl, h])
     | (``HDiv.hDiv, #[_, _, _, _, a, b]) =>
@@ -543,7 +709,7 @@ where
       let r := (Poly.const m).pAdd (p.pSmul (-1))
       let K := iLit (2 ^ k : Nat)
       let hK := mkExpectedPropHint (← mkEqRefl K) (← mkEq K (castE (← mkAppM ``HPow.hPow #[mkNatLit 2, mkNatLit k])))
-      let hl ← linear (mons [p]) (fun mk => mkAppM ``LT.lt #[p.pExprWith mk, K]) true
+      let hl ← linear (mons [p]) (fun mk => mkAppM ``LT.lt #[p.pExprWith mk, K]) true (some ⟨p, false, (m : Int)⟩)
       let hz ← linear (mons [p]) fun mk => do mkEq (iSub (iSub K (iLit 1)) (p.pExprWith mk)) (r.pExprWith mk)
       return (r, mkAppN (mkConst ``nat_xor_ones) #[a, b, mkNatLit k, ← polyE p, ← polyE r, K, h1, tR, hK, hl, hz])
     | (``BitVec.toNat, #[w, x]) =>
@@ -570,8 +736,8 @@ where
       let diff := p.pAdd (q.pSmul (-1))
       if diff.pConst?.isNone && d.pConst?.isNone then return ← choice e c inst a b
       let r := q.pAdd (diff.pMul (d.pAdd (Poly.const 1)))
-      let l1 ← linear (mons [x, y]) (fun mk => do iLe (iLit (-(2 ^ k))) (iSub (y.pExprWith mk) (x.pExprWith mk))) true
-      let l2 ← linear (mons [x, y]) (fun mk => do mkAppM ``LT.lt #[iSub (y.pExprWith mk) (x.pExprWith mk), kE]) true
+      let l1 ← linear (mons [x, y]) (fun mk => do iLe (iLit (-(2 ^ k))) (iSub (y.pExprWith mk) (x.pExprWith mk))) true (some ⟨D, true, -(2 ^ k)⟩)
+      let l2 ← linear (mons [x, y]) (fun mk => do mkAppM ``LT.lt #[iSub (y.pExprWith mk) (x.pExprWith mk), kE]) true (some ⟨D, false, 2 ^ k - 1⟩)
       let hD ← linear (mons [x, y]) fun mk => do mkEq (iSub (y.pExprWith mk) (x.pExprWith mk)) (D.pExprWith mk)
       let stmt (mk : Mon → Expr) := mkEq (iAdd (q.pExprWith mk) (iMul (iSub (p.pExprWith mk) (q.pExprWith mk)) (iAdd (d.pExprWith mk) (iLit 1)))) (r.pExprWith mk)
       let s ← get
@@ -590,7 +756,7 @@ where
     let inst' ← synthInstance (mkApp (mkConst ``Decidable) c')
     let x := mkApp5 (mkConst ``ite [1]) intTy c' inst' pe qe
     let _ := inst
-    let bd (r : Poly) (lo : Bool) := linear (mons [r]) (fun mk => if lo then iLe (iLit l) (r.pExprWith mk) else iLe (r.pExprWith mk) (iLit u)) true
+    let bd (r : Poly) (lo : Bool) := linear (mons [r]) (fun mk => if lo then iLe (iLit l) (r.pExprWith mk) else iLe (r.pExprWith mk) (iLit u)) true (some ⟨r, lo, if lo then l else u⟩)
     let i ← newAtom { e := x, lo := l, hi := some u, hlo := ← mkAppOptM ``ite_lo #[some c', some inst', none, none, none, some (← bd p true), some (← bd q true)],
                       hhi := ← mkAppOptM ``ite_hi #[some c', some inst', none, none, none, some (← bd p false), some (← bd q false)], floor := none }
     return (#[(1, #[i])], mkAppN (mkConst ``ite_cast) #[c, c', inst, inst', a, b, pe, qe, hc, h1, h2])
