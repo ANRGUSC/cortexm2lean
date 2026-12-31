@@ -588,29 +588,35 @@ def omegaProve (p : Expr) : Y (Option Expr) := do
       if let some l := l? then
         let (q, _) ← simp (← inferType l) c procs
         fs := (← match q.proof? with | some e => mkEqMP e l | none => pure l) :: fs
-    -- two fields that do not overlap
+    -- two fields that do not overlap: the or is a sum. `known` are the facts that show where the fields end.
+    let fieldOf (known : List Expr) (a b : Expr) : MetaM (Option Expr) := do
+      -- the lowest bit of a literal operand, or a byte boundary
+      let lit (x : Expr) : Option Nat := x.nat? <|> (if x.isAppOfArity ``BitVec.toNat 2 then wordLit? x.appArg! else none)
+      let ctz := match lit a <|> lit b with
+        | some n => if n == 0 then [] else (List.range 32).filter (fun k => n % 2 ^ k == 0 && n % 2 ^ (k + 1) != 0 && k > 0)
+        | none => []
+      for k in ctz ++ [8, 16, 24] do
+        let pw ← mkAppM ``HPow.hPow #[mkNatLit 2, mkNatLit k]
+        let low (x : Expr) : MetaM (Expr × Expr) := return (← mkAppM ``LT.lt #[x, mkNatLit (2 ^ k)], ← mkAppM ``LT.lt #[x, pw])
+        let high (x : Expr) : MetaM (Expr × Expr) := return (← mkEq (← mkAppM ``HMod.hMod #[x, mkNatLit (2 ^ k)]) (mkNatLit 0), ← mkEq (← mkAppM ``HMod.hMod #[x, pw]) (mkNatLit 0))
+        let try' (f : Name) (p q : Expr × Expr) : MetaM (Option Expr) := do
+          let some h1 ← core known p.1 | return none
+          let some h2 ← core known q.1 | return none
+          let h ← mkAppM f #[mkExpectedPropHint h1 p.2, mkExpectedPropHint h2 q.2]
+          let (q, _) ← simp (← inferType h) c procs
+          return some (← match q.proof? with | some e => mkEqMP e h | none => pure h)
+        let h? ← match ← try' ``or_add (← high a) (← low b) with
+          | some h => pure (some h)
+          | none => try' ``or_add' (← low a) (← high b)
+        if h?.isSome then return h?
+      return none
     let mut fields := false
+    let mut plain : List (Expr × Expr) := []
     for (n, a, b) in ops do
       if n == ``or_small && ops.size ≤ 6 then
-        -- the lowest bit of a literal operand, or a byte boundary
-        let lit (x : Expr) : Option Nat := x.nat? <|> (if x.isAppOfArity ``BitVec.toNat 2 then wordLit? x.appArg! else none)
-        let ctz := match lit a <|> lit b with
-          | some n => if n == 0 then [] else (List.range 32).filter (fun k => n % 2 ^ k == 0 && n % 2 ^ (k + 1) != 0 && k > 0)
-          | none => []
-        for k in ctz ++ [8, 16, 24] do
-          let pw ← mkAppM ``HPow.hPow #[mkNatLit 2, mkNatLit k]
-          let low (x : Expr) : MetaM (Expr × Expr) := return (← mkAppM ``LT.lt #[x, mkNatLit (2 ^ k)], ← mkAppM ``LT.lt #[x, pw])
-          let high (x : Expr) : MetaM (Expr × Expr) := return (← mkEq (← mkAppM ``HMod.hMod #[x, mkNatLit (2 ^ k)]) (mkNatLit 0), ← mkEq (← mkAppM ``HMod.hMod #[x, pw]) (mkNatLit 0))
-          let try' (f : Name) (p q : Expr × Expr) : MetaM (Option Expr) := do
-            let some h1 ← core fs p.1 | return none
-            let some h2 ← core fs q.1 | return none
-            let h ← mkAppM f #[mkExpectedPropHint h1 p.2, mkExpectedPropHint h2 q.2]
-            let (q, _) ← simp (← inferType h) c procs
-            return some (← match q.proof? with | some e => mkEqMP e h | none => pure h)
-          let h? ← match ← try' ``or_add (← high a) (← low b) with
-            | some h => pure (some h)
-            | none => try' ``or_add' (← low a) (← high b)
-          if let some h := h? then fs := h :: fs; fields := true; break
+        match ← fieldOf fs a b with
+        | some h => fs := h :: fs; fields := true
+        | none => plain := (a, b) :: plain
     if let some r ← core fs p then return some r
     if fields then if let some r ← normal fs p then return some r
     -- a rotated word that is small is a multiple of a power of two
@@ -623,6 +629,13 @@ def omegaProve (p : Expr) : Y (Option Expr) := do
     let clz ← (← clzFacts raw).mapM (asNat ·)
     if !clz.isEmpty then
       if let some r ← core (clz ++ fs) p 200000 then return some r
+      -- a count of leading zeros as one of two fields: it is small by the facts about it (code without a count instruction adds 32 with an or)
+      let mut sums := []
+      for (a, b) in plain do
+        if let some h ← fieldOf (clz ++ fs) a b then sums := h :: sums
+      unless sums.isEmpty do
+        if let some r ← core (sums ++ clz ++ fs) p 200000 then return some r
+        fs := sums ++ fs
     let quots ← quotFacts raw fun p => core fs0 p
     let quots ← quots.mapM fun h => do
       let (q, _) ← simp (← inferType h) c procs
