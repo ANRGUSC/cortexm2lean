@@ -39,7 +39,7 @@ python3 examples/functions/run.py                    # all example functions, al
    conditions of a loop say about its counter is kept as one lower and one upper bound. After a split, each path is a theorem of its own,
    and the paths of a split run on both cores: at most one path at a time runs in a second thread. The main thread keeps a path that can come back to the
    split, read off the branches of the code (`longLast`), and the others go to the thread: they end soon, and the next split finds it free. The order
-   decides only where a path is proved, not how. That thread leaves out the kernel, and the
+   decides only where a path is proved, not how (`usher` and `parcels` in the examples have a split of each kind). That thread leaves out the kernel, and the
    main thread has the kernel check every theorem it hands back. This happens as soon as the thread is done, and its environment is then
    dropped: kept until the end, the environments of all paths reached the memory limit. When a path in a thread fails, the
    others stop and its error is the one reported; after a failure in the main thread, the thread is stopped if a second run follows (step 10), and not told otherwise. When a split replaces a word by one of its values, a fact that is false for this value ends the path.
