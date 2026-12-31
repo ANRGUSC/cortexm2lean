@@ -467,7 +467,14 @@ def idxOf? (l c : Expr) : MetaM (Option Expr) := do
     if d.isImplementationDetail then continue
     if let some e := d.type.find? fun e => e.isAppOfArity ``List.idxOf 4 && e.appArg! == l && (e.appFn!.appArg! == c || ((wordLit? c).isSome && wordLit? c == wordLit? e.appFn!.appArg!)) then
       return some e
+    -- `simp` states that the first `c` is inside the list as `c ∈ l`
+    if let some (l', c') := member? d.type then
+      if l' == l && (c' == c || ((wordLit? c).isSome && wordLit? c == wordLit? c')) then return some (← mkAppM ``List.idxOf #[c', l'])
   return none
+where
+  member? (t : Expr) : Option (Expr × Expr) := match t.getAppFnArgs with
+    | (``Membership.mem, #[_, γ, _, l, c]) => if γ.isAppOf ``List then some (l, c) else none
+    | _ => none
 
 /-- What the bytes of a list that facts compare with `c` say about the first `c` in it, if a fact speaks about that. -/
 def firstFacts : MetaM (List (Expr × Array FVarId)) := do
@@ -475,6 +482,10 @@ def firstFacts : MetaM (List (Expr × Array FVarId)) := do
   for d in ← getLCtx do
     if d.isImplementationDetail then continue
     let p := d.type.not?.getD d.type
+    if let (none, some (l, c)) := (d.type.not?, idxOf?.member? d.type) then
+      if (← inferType c).isAppOf ``BitVec then
+        let h ← mkAppM ``Iff.mpr #[← mkAppOptM ``List.idxOf_lt_length_iff #[none, none, none, some l, some c], d.toExpr]
+        out := (h, (collectFVars {} (← instantiateMVars (← inferType h))).fvarIds) :: out
     let some (_, a, c) := p.eq? | continue
     unless a.isAppOfArity ``List.getD 4 do continue
     let #[_, l, j, _] := a.getAppArgs | continue

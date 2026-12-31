@@ -1081,6 +1081,17 @@ partial def solveValue (g : MVarId) (depth : Nat := 0) : X Unit := do
       | _ =>
         for g in gs do solveValue g (depth + 1)
         return
+    -- a truth value inside that the facts decide
+    if depth < 9 then
+      if let some t := ty.find? fun t => t.isAppOfArity ``Decidable.decide 2 && !t.hasLooseBVars && !t.appFn!.appArg!.hasExprMVar then
+        match (← (decideP t.appFn!.appArg!).run #[]).1 with
+        | .open_ => pure ()
+        | .yes h | .no h =>
+          let ts ← ({} : SimpTheorems).add (.stx `h .missing) #[] h
+          let cx ← read
+          let (g?, _) ← simpTarget g (cx.sctx.setSimpTheorems (cx.sctx.simpTheorems.push ts)) cx.procs
+          let some g' := g? | return
+          if (← instantiateMVars (← g'.getType)) != ty then return ← solveValue g' (depth + 1)
     -- enumeration
     let mut xs ← smallVars ty
     if xs.isEmpty then
