@@ -147,6 +147,8 @@ is not in this repository. For a function in that file no proof is tried: the ru
 
 ## Limits
 
+- A function that needs loop summaries (step 10) is first run without them until that run fails. How soon it fails depends on the order of the paths
+  (step 3), so a change of that order makes some of these functions faster and others slower.
 - The attempt with joined paths (step 12) costs a function that is proved path by path up to 90 seconds of its five minutes, if it has at least 16 paths
   and calls such a routine. A function that is proved path by path in more than about 200 seconds can reach the time limit because of it.
 - The paths of a called routine are joined only for the two kinds of result in step 12. A routine whose result is another function of its
