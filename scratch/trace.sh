@@ -37,6 +37,11 @@ def kind(l):
 T=[(int(m[1]),k) for k,l in enumerate(L) if (m:=re.match(r'(\d{5,}) (pc|value)',l))]
 for (a,i),(b,j) in sorted(zip(T,T[1:]),key=lambda x:x[0][0]-x[1][0])[:6]:
     print('  pause ms',b-a,'at',a,':',' | '.join(x for x in map(kind,L[i:j+1]) if x)[:500])
+for k,l in enumerate(L):
+    if l.startswith('piece') and not l.startswith('piece done'):
+        d=L[k+1] if k+1<len(L) else ''
+        m=re.match(r'piece done \d ms (\d+)',d)
+        if not m or int(m[1])>200: print('  PIECE',l[:700],'|',d[:40])
 for l in L:
     if (m:=re.match(r'goal done \d ms (\d+)',l)) and int(m[1])>300: print('  heavy goal ms',m[1])
 print('  end:',' | '.join(x for x in map(kind,L[-60:]) if x and 'pc steps' not in x)[-900:])

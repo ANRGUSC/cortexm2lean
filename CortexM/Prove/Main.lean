@@ -1006,6 +1006,33 @@ def debugKernel (g : MVarId) : MetaM Unit := g.withContext do
     let t0 ← IO.monoMsNow
     let n ← v.numObjs
     cmLog fun _ => return s!"goal kernel {t0} sides {sides} size {n} uses {used.toList.take 14}"
+    if n > 60000 then
+      let env ← getEnv; let lctx ← getLCtx
+      -- all applications of theorems, the small ones first
+      let r ← IO.mkRef (#[] : Array (Nat × Expr)); let seen ← IO.mkRef ({} : Std.HashSet Expr)
+      let rec go (e : Expr) : MetaM Unit := do
+        if (← seen.get).contains e then return
+        seen.modify (·.insert e)
+        match e with
+        | .app .. =>
+          if !e.hasLooseBVars then
+            if let some c := e.getAppFn.constName? then
+              if (env.find? c).any (fun i => i matches .thmInfo _) || c == ``id then r.modify (·.push (0, e))
+          e.withApp fun f as => do go f; for x in as do go x
+        | .lam _ d b _ | .forallE _ d b _ => go d; go b
+        | .letE _ t v b _ => go t; go v; go b
+        | .mdata _ b | .proj _ _ b => go b
+        | _ => pure ()
+      go v
+      let sized ← (← r.get).mapM fun (_, e) => do return (← e.numObjs, e)
+      for (k, e) in sized.qsort (fun a b => a.1 < b.1) do
+        let hd (e : Expr) : String := match e.getAppFn.constName? with | some n => toString n | none => if e.isLambda then "fun" else if e.isLit then "lit" else "var"
+        let t1 ← IO.monoMsNow
+        cmLog fun _ => return s!"piece {k} {hd e} args {(e.getAppArgs.map hd).toList}"
+        let r := Kernel.check env lctx e
+        let ok := match r with | .ok _ => 1 | .error _ => 0
+        let ms := (← IO.monoMsNow) - t1
+        cmLog fun _ => return s!"piece done {ok} ms {ms}"
     let r := Kernel.check (← getEnv) (← getLCtx) v
     let ok := match r with | .ok _ => 1 | .error _ => 0
     cmLog fun _ => return s!"goal done {ok} ms {(← IO.monoMsNow) - t0}"
