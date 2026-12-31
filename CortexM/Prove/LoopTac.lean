@@ -16,20 +16,9 @@ namespace CortexM.Prove
 open Lean Meta Elab Tactic CortexM.Machine
 
 initialize codeCache : IO.Ref (Std.HashMap Nat (Option (Instr × Nat))) ← IO.mkRef {}
-/-- What the proof did about loops, for its last message. -/
-structure LoopStat where
-  /-- heads at which a summary was used -/
-  used : List Nat := []
-  trials : Nat := 0
-  /-- how often one path left the same branch open, at most -/
-  opens : Nat := 0
-  deriving Inhabited
-initialize loopStat : IO.Ref LoopStat ← IO.mkRef {}
 /-- Loops with at most so many iterations are unrolled, one path for each, as long as that works. For several loops in a row the numbers
 multiply. -/
 def unrollLimit : Nat := 64
-/-- Trial runs so far for a branch, in the run without summaries. A few are enough. -/
-initialize asked : IO.Ref (Std.HashMap Nat Nat) ← IO.mkRef {}
 
 def peek (a : Nat) : X (Option (Instr × Nat)) := do
   if let some r := (← codeCache.get)[a]? then return r
@@ -411,7 +400,7 @@ def startLoop (g : MVarId) (w : WPv) (h : Nat) : X (Option MVarId) := g.withCont
   let some (last, len) ← lastBranch? h | return none
   if (← get).unroll.contains (h, last) || (← get).hopeless.count h ≥ 4 then return none
   let t0 ← IO.monoMsNow
-  loopStat.modify fun s => { s with trials := s.trials + 1 }
+  (← read).stat.modify fun s => { s with trials := s.trials + 1 }
   let p? ← planLoop w h last len
   let t1 ← IO.monoMsNow
   cmLog fun _ => return s!"plan {h} {last} {t1 - t0} ms"
@@ -459,7 +448,7 @@ def startLoop (g : MVarId) (w : WPv) (h : Nat) : X (Option MVarId) := g.withCont
   let (m, _) ← act.run #[]
   let mut names := [`i, `again, `fl] ++ p.names.toList ++ p.invs.toList.map fun _ => `hinv
   let (_, g) ← m.introN names.length names
-  loopStat.modify fun s => { s with used := h :: s.used }
+  (← read).stat.modify fun s => { s with used := h :: s.used }
   return some g
 where
   instantiateForall' (e : Expr) (xs : Array Expr) (n : Nat) : MetaM Expr := do
@@ -474,10 +463,10 @@ def summaryDue (g : MVarId) (w : WPv) (h : Nat) : X Bool := g.withContext do
   let some (last, len) ← lastBranch? h | return false
   unless h ≤ b && b ≤ last && w.r.isAppOfArity ``regs 16 do return false
   modify fun s => { s with due := none }
-  let n := (← asked.get).getD b 0
+  let n := (← (← read).asked.get).getD b 0
   if n ≥ 4 then return false
-  asked.modify (·.insert b (n + 1))
-  loopStat.modify fun s => { s with trials := s.trials + 1 }
+  (← read).asked.modify (·.insert b (n + 1))
+  (← read).stat.modify fun s => { s with trials := s.trials + 1 }
   let some p ← planLoop w h last len | return false
   let before := ((← get).passed.filter (·.1 != b)).foldl (fun k x => k * x.2) 1
   for v in p.invs do
