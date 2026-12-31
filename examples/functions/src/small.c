@@ -96,6 +96,6 @@ void scale_e19(uint8_t *out, const uint8_t *in) {
 uint32_t gauge_volume(uint32_t height) { return height < 5000 ? gauge_curve[height] : 0xffff; }
 /* Price of a seat: the first table names the zone of the seat, the second one the price of the zone. Seats that don't exist cost nothing. */
 uint32_t seat_price(uint32_t seat) { return seat < 5888 ? zone_price[seat_zone[seat]] : 0; }
-/* Controls: a table of 16 entries, and comparisons without a table. They need no rule for long tables. */
-uint32_t latch_of(uint32_t key) { return latch_code[key & 15]; }
+/* Controls: a table of 64 entries, and comparisons without a table. They need no rule for long tables. */
+uint32_t latch_of(uint32_t key) { return key < 64 ? latch_code[key] : 99; }
 uint32_t frost_level(int32_t tenths) { return tenths < -150 ? 3 : tenths < -50 ? 2 : tenths < 0 ? 1 : 0; }
