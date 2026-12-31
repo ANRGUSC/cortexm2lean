@@ -440,6 +440,12 @@ def isolated (g : MVarId) (act : MVarId → X Unit) : X Unit := do
       | fuel + 1, .app .. =>
         for a in e.getAppArgs do if ← isProof a then go a lctx fuel
         cmLog fun _ => return s!"{← IO.monoMsNow} dbgtry {e.getAppFn.constName?}"
+        if e.isAppOfArity ``Eq.trans 6 && (e.getArg! 5).isAppOf ``congrArg || (e.getArg! 4).isAppOf ``congrArg then
+          let o : Options := ({} : Options).setBool `pp.explicit false
+          let sh (e : Expr) : MetaM String := do return ((toString (← withOptions (fun _ => o) (ppExpr e))).replace "\n" " ").take 900 |>.toString
+          cmLog fun _ => return s!"dbgtry T1 {← sh (← inferType (e.getArg! 4))}"
+          cmLog fun _ => return s!"dbgtry T2 {← sh (← inferType (e.getArg! 5))}"
+          cmLog fun _ => return s!"dbgtry TT {← sh (e.getArg! 1)} ==== {← sh (e.getArg! 2)} ==== {← sh (e.getArg! 3)}"
         let r := Kernel.check (← getEnv) lctx e
         cmLog fun _ => return s!"{← IO.monoMsNow} dbgtry done {match r with | .ok _ => "ok" | .error _ => "bad"}"
       | _, _ => pure ()
