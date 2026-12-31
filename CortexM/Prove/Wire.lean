@@ -564,6 +564,17 @@ simproc_decl wireRor (BitVec.rotateRight _ _) := wireStep
 simproc_decl wireExt (BitVec.extractLsb' _ _ _) := wireStep
 simproc_decl wireSet (BitVec.setWidth _ _) := wireStep
 
+/-- A masked word of which the mask keeps only zeros, such as the low bits of `x <<< 3`, is the number 0. -/
+simproc_decl maskZero ((_ &&& _ : BitVec _)) := fun e => do
+  let (``HAnd.hAnd, #[_, _, _, _, a, b]) := e.getAppFnArgs | return .continue
+  unless (wordLit? b).isSome && moves a do return .continue
+  let some (new, h) ← wireNorm e | return .continue
+  unless (wordLit? new).isSome do return .continue
+  return .done { expr := new, proof? := some h }
+
+example (x : BitVec 32) : BitVec.setWidth 32 (BitVec.setWidth 8 (BitVec.setWidth 32 (BitVec.setWidth 8 x) <<< 3)) &&& 7#32 = 0#32 := by
+  simp only [maskZero]
+
 example (x y : BitVec 32) : ((x &&& 0xffff00ff#32) ||| ((y.setWidth 8).setWidth 32 <<< 8)).extractLsb' 8 16 = (x.extractLsb' 16 8 ++ y.setWidth 8 : BitVec 16) := by
   simp only [wireOr, wireAnd, wireExt, wireSet, wireShl, wireApp]
 example (x : BitVec 64) : ((x <<< 8) >>> 16) &&& 0xf0#64 = (x.extractLsb' 12 4).setWidth 64 <<< 4 := by

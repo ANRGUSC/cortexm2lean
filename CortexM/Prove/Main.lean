@@ -78,6 +78,7 @@ unsafe def mkCx (imgE : Expr) : MetaM Cx := do
       sctx := sctx.setSimpTheorems (sctx.simpTheorems.push (← ({} : SimpTheorems).add (.fvar d.fvarId) #[] d.toExpr))
   let mut own : Simp.Simprocs := {}
   for n in #[``divLt, ``divLe, ``linAdd, ``linSub, ``linNeg, ``litFirst, ``msbLit, ``extApp, ``setApp, ``shrApp, ``maskLit, ``andMasks, ``orMask] do own ← own.add n true
+  if (← IO.getEnv "CMSUMM").isSome then own ← own.add ``maskZero true
   return { image, imgE, sctx, procs := #[procs, own], failed := ← IO.mkRef none, running := ← IO.mkRef none, asked := ← IO.mkRef {}, askedCell := ← IO.mkRef {}, cellRun := ← IO.mkRef false, stat := ← IO.mkRef {}, ends := ← IO.mkRef 0, other := ← IO.mkRef none, hold := ← IO.mkRef none }
 
 /-- Names of the definitions that a contract is made of. -/
@@ -360,6 +361,7 @@ def splitFor (g : MVarId) (wt : Want) : X (Option (Array MVarId)) := g.withConte
             g := s2.mvarId
           -- the rest is impossible
           g.withContext do
+            cmLog fun _ => return s!"{← IO.monoMsNow} enum {← ppExpr x} below {n} top {top} from {from_} to {to_}\n{← ppGoal g}"
             let (h, _) ← refuteFacts.run #[]
             let some h := h | throwError "enumeration of {x} is not complete"
             g.assign (← mkFalseElim (← g.getType) h)
@@ -524,9 +526,12 @@ partial def stepPaths (g : MVarId) (w : WPv) : X Stepped := do
     let st ← get
     saved.restore
     set { st with want := none }
+    let t0 ← IO.monoMsNow
+    cmLog fun _ => return s!"stepfail pc {(wordLit? w.pc).getD 0}: {((← msg.toString).replace "\n" " ").take 600}"
     let new? ← match st.want with
       | none => pure none
       | some wt => splitFor g wt
+    cmLog fun _ => return s!"stepfail split {(new?.map (·.size))} {(← IO.monoMsNow) - t0} ms"
     match new? with
     | some new => return .next new
     | none =>
