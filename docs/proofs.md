@@ -82,6 +82,22 @@ python3 examples/functions/run.py                    # all example functions, al
     literal count of 32 or more. The search is limited: 4 trial runs for a branch in the first run, at most 6 attempts to classify the registers, a loop is asked again at most 4 times on a path if a trial waits for a case split, and for one trial
     four times as many steps as the loop has instructions. The last message of a proof says how many summaries it used.
 
+11. `Blocks.lean` and the block rule in `TruthTac.lean` (`blockVals`), a port of the rule in ARM2Lean: a value read from a constant table at an
+    index of more than 12 bits, directly or through a first table (`leaf[root[x >> 8] + (x & 255)]`). Its truth table is not built entry by
+    entry. The inputs are cut into blocks of `2 ^ o` consecutive values, inside a block the index runs through consecutive entries, and so the
+    block is a stretch of the bit planes of the table. The kernel compares stretches (`TV.blk`): one pass over the entries, 512 in one check, and
+    one over the blocks, 128 in one check. The kernel keeps every number of a check until its end, so each check is a theorem of its own.
+    The bytes of a table are one number (`Packed`) and a read is a shift and a mask. What is done with the entry afterwards (a read of a further
+    table, sums, products, bit fields) has to be a function of the index alone.
+    The loads: a table inside one piece of the image needs no enumeration (`codeHas_tab`), an entry is at most the largest entry of its table
+    (`packed_le`), which bounds the index into the next table, and the index of a long table is bounded from its parts, one lemma for each
+    operation (`numberUpper`).
+    For an input beyond everything that a contract lists, the contract is evaluated as it stands: bounds decide its comparisons (`boundsDecide`).
+    These rules are a fallback. The one for loads runs when the general search has found no bound, and the goals at the end of a path try them
+    after steps 4 to 7. Only a path that already needed the fallback for a load tries them first (`cm_post_table`).
+    Examples: `gauge_volume` (one table of 5000 entries), `seat_price` (a table whose entries pick the entry of another).
+    With `CMLOG=FILE`, `CMSYNC=1` logs the time of the kernel for each of these theorems.
+
 Nothing in the rules or tactics names a function. If a step has no rule or a goal stays open, there is no theorem, and
 the tool reports the cause.
 
@@ -127,7 +143,9 @@ is not in this repository. For a function in that file no proof is tried: the ru
 - Loops without a summary need a bound that follows from the contract and are unrolled, one path per count. Several consecutive ones with
   independent counts up to 64 or more exceed the 5 minutes.
 - A result that depends on more than 24 input bits through a table or a mix of sums and bit operations stays open.
-- Tables at an index that isn't bounded, for example by a first table, are not supported.
+- Tables at an index of more than 12 bits need step 11: one input word with at most 22 open bits, an index that is linear in the low bits and
+  in the entry of at most one first table, tables that are aligned and lie inside one piece of the image. An index that mixes two inputs is not covered.
+- A contract with several thousand ranges doesn't fit into the memory limit, since each comparison at 21 input bits is a number of 262 KB. A few hundred fit.
 - Linked data in a region (trees, reference counts) is only followed as far as the facts give literal offsets.
 - `LDREX`, `STREX` and `CLREX` (with the byte and halfword forms) have rules outside IT blocks. The state of the local exclusive monitor
   is part of the proof state (`Env.mon`): a `STREX` needs the open `LDREX` of the same address and size on its path, as the machine model
