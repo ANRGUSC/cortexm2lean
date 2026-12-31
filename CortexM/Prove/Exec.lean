@@ -67,8 +67,8 @@ structure ES where
   due : Option Nat := none
   /-- heads of loops for which a trial run on this path has failed -/
   hopeless : List Nat := []
-  /-- in a thread of its own: the environments of the threads that it started and that are done -/
-  envs : Option (Array Environment) := none
+  /-- in a thread of its own, which starts no other one -/
+  inThread : Bool := false
   nat : Std.HashMap FVarId (Expr × Array FVarId) := {}
 
 abbrev X := ReaderT Cx (StateRefT ES MetaM)
