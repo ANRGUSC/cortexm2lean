@@ -657,7 +657,7 @@ def affOf (st : TSt) (N o : Nat) : Array (Option Aff) := Id.run do
         | none => none
       | .and =>
         match arg 0, arg 1 with
-        | some x, some y => if isConst y then (log2? (y.c + 1)).bind fun k => modk k x else none
+        | some x, some y => if isConst y then (log2? (y.c + 1)).bind fun k => modk k x else if isConst x then (log2? (x.c + 1)).bind fun k => modk k y else none
         | _, _ => none
       | .or =>
         -- parts that share no bit: a sum
@@ -821,6 +821,11 @@ partial def nodeFacts (st : TSt) (root : Nat) : MetaM (Array Expr) := do
         if let some k := log2? (c + 1) then
           let rhs ← mkAppM ``HMod.hMod #[ce 0, mkNatLit (2 ^ k)]
           out := out.push (mkExpectedPropHint (mkApp2 (mkConst ``Nat.and_two_pow_sub_one_eq_mod) (ce 0) (mkNatLit k)) (← mkEq n.e rhs))
+      -- the mask on the left, as ARMv6-M code has it
+      else if let .lit c := st.nodes[n.args[0]!]!.k then
+        if let some k := log2? (c + 1) then
+          let rhs ← mkAppM ``HMod.hMod #[ce 1, mkNatLit (2 ^ k)]
+          out := out.push (mkExpectedPropHint (mkApp2 (mkConst ``low_and) (ce 1) (mkNatLit k)) (← mkEq n.e rhs))
       todo := todo ++ n.args
     | _ =>
       -- a factor or a summand that is a number, but not written as one: linear arithmetic needs the number

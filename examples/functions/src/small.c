@@ -44,6 +44,19 @@ uint32_t dim_lamp(volatile uint8_t *lamp, uint8_t night) {
   do { ms += 20; lamp[2] = lamp[2] - 1; } while (lamp[2] != night);
   return ms;
 }
+/* Seats an usher: the first of ten seats that is free (0) gets the guest's ticket. Returns the seat, or 10 if the row is full. The loop is left in a
+   round that depends on the row, and what is done after it is another path for each round. */
+uint32_t usher(uint8_t *row, uint8_t ticket) {
+  uint32_t s = 0;
+  while (s < 10 && row[s] != 0) s++;
+  if (s < 10) row[s] = ticket;
+  return s;
+}
+/* Sorts three parcels by weight: a light one (below 100) is counted, a heavy one is noted on the slip, over the one before. Both ways of the
+   branch come back to it. */
+void parcels(volatile uint8_t *slip, const uint8_t *weight) {
+  for (int i = 0; i < 3; i++) { if (weight[i] < 100) slip[0] = slip[0] + 1; else slip[1] = weight[i]; }
+}
 /* Seconds, given as four little-endian bytes, in microseconds as eight. No wide multiply is used: the factor 1000000 is
    15 * 65536 + 16960, and the product is put together from 16-bit halves with their carry, as a core without a wide multiply does. */
 void to_micros(uint8_t *out, const uint8_t *in) {
@@ -109,8 +122,8 @@ uint32_t organ_puffs(uint32_t pull) {
 }
 /* Reach of a crane by its number: one small signed field of its record picks an entry of a second table, and the fields beside it are large. */
 uint32_t crane_reach(uint32_t number) { return number < 600 ? jib_reach[cranes[number].jib] : 0; }
-/* Whether a minute of the day is a call at one of three small stations. The contract lists the calls of each station. */
-uint32_t train_calls(uint32_t minute) { return minute < 1200 && minute % 4 == 1; }
+/* Mark of the tide at a minute. The contract gives where the mark changes in three lists, each short, more than 256 changes together. */
+uint32_t tide_mark(uint32_t minute) { return minute < 8192 ? tide_mark_tab[minute] : 0; }
 uint32_t frost_level(int32_t tenths) { return tenths < -150 ? 3 : tenths < -50 ? 2 : tenths < 0 ? 1 : 0; }
 /* Leading zeros of a word by halving, as a routine of its own: one path for each count. */
 __attribute__((noinline)) static uint32_t lz(uint32_t x) {
