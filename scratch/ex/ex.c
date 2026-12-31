@@ -7,3 +7,10 @@ u32 tank_fill(struct water *t, u32 pump) {
   t->v = v;
   return (u32)(v >> 40);
 }
+/* Interest at 3 percent and a deposit every year, amounts in 1/2^32 crowns, until the goal of 1000 crowns is reached. */
+u32 save_up(struct water *t, u32 deposit) {
+  u64 b = t->v;
+  do b = b + (b >> 32) * 128849019u + (((b & 0xffffffffu) * 128849019u) >> 32) + ((u64)deposit << 8); while ((u32)(b >> 32) < 1000u);
+  t->v = b;
+  return (u32)(b >> 40);
+}

@@ -33,6 +33,16 @@ theorem low_and {a b c d : BitVec 32} : ((a.toNat + 4294967296 * b.toNat) &&& (c
   rw [both_and]; exact halves_mod (BitVec.isLt _)
 theorem low_or {a b c d : BitVec 32} : ((a.toNat + 4294967296 * b.toNat) ||| (c.toNat + 4294967296 * d.toNat)) % 4294967296 = (a ||| c).toNat := by
   rw [both_or]; exact halves_mod (BitVec.isLt _)
+/-- The end of one word and the start of another in one: a double word that is shifted right. -/
+theorem funnel {a b : BitVec 32} {j k : Nat} (h : j + k = 32) : a >>> j ||| b <<< k = a >>> j + b <<< k := by
+  symm; apply BitVec.add_eq_or_of_and_eq_zero
+  apply BitVec.eq_of_getLsbD_eq; intro i hi
+  simp only [BitVec.getLsbD_and, BitVec.getLsbD_ushiftRight, BitVec.getLsbD_shiftLeft, BitVec.getLsbD_zero, hi, decide_true, Bool.true_and]
+  by_cases h1 : i < k
+  · simp [h1]
+  · rw [BitVec.getLsbD_of_ge a _ (by omega)]; simp
+theorem funnel' {a b : BitVec 32} {j k : Nat} (h : j + k = 32) : b <<< k ||| a >>> j = a >>> j + b <<< k := by
+  rw [BitVec.or_comm]; exact funnel h
 /-- A number from its two halves. -/
 theorem of_halves {t a b : Nat} (h : t % 4294967296 = a) (h' : t / 4294967296 = b) : t = a + 4294967296 * b := by omega
 /-- What holds for every value with an equation holds for its value. -/

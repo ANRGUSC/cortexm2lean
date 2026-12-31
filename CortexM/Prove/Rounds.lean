@@ -139,15 +139,13 @@ def byHalves (t m : Expr) : MetaM (Option Expr) := do
     return some (mkExpectedPropHint (← mkEqTrans flip h) want)
   return none
 
-/-- A proof of `t = m` as a closed statement of its own: the names in `t` are plain words in it, later ones stand for what they are equal to.
+/-- A proof of `t = m` as a closed statement of its own: the names in `t` are plain words in it, others stand for what they are equal to.
 The two halves of a pair are proved one by one if they are not proved together. -/
 def proveMatch (prove : Expr → Y (Option Expr)) (ns : Array (Expr × Expr × FVarId)) (t m : Expr) : X (Option Expr) := do
-  let mut last := 0
-  for i in [0:ns.size] do if t.containsFVar ns[i]!.1.fvarId! then last := i + 1
   let mut m' := m
   let mut pf ← mkEqRefl m   -- m' = m
-  for (x, v, h) in (ns.extract last ns.size).reverse do
-    unless m'.containsFVar x.fvarId! do continue
+  for (x, v, h) in ns.reverse do
+    unless m'.containsFVar x.fvarId! && !t.containsFVar x.fvarId! do continue
     let f ← mkLambdaFVars #[x] m'
     pf ← mkEqTrans (← mkCongrArg f (← mkEqSymm (mkFVar h))) pf
     m' := m'.replaceFVar x v
@@ -174,12 +172,21 @@ def proveMatch (prove : Expr → Y (Option Expr)) (ns : Array (Expr × Expr × F
         pure (r.expr, ← r.getProof)
       else pure (t, ← mkEqRefl t)
     let ask (p : Expr) : X (Option Expr) := do return (← (prove p).run #[]).1
-    if let some h ← ask (← mkEq t' m') then return some (← mkEqTrans ht h)
+    -- a word that is put together from the ends of two others is a sum
+    let (m0, hm) ← if (m'.find? fun e => e.isAppOf ``HOr.hOr).isSome then do
+        let ts ← ({} : SimpTheorems).addConst ``funnel
+        let ts ← ts.addConst ``funnel'
+        let r := (← simp m' (← Simp.mkContext (simpTheorems := #[ts]) (congrTheorems := ← getSimpCongrTheorems)) #[← Simp.getSimprocs]).1
+        pure (r.expr, ← mkEqSymm (← r.getProof))
+      else pure (m', ← mkEqRefl m')
+    let m1 := m'; let m' := m0
+    let back (h : Expr) : MetaM Expr := do mkEqTrans (← mkEqTrans ht h) (mkExpectedPropHint hm (← mkEq m' m1))
+    if let some h ← ask (← mkEq t' m') then return some (← back h)
     unless m'.isAppOfArity ``HAdd.hAdd 6 do return none
     let k := mkNatLit 4294967296
     let some h1 ← ask (← mkEq (← mkAppM ``HMod.hMod #[t', k]) (m'.getArg! 4)) | return none
     let some h2 ← ask (← mkEq (← mkAppM ``HDiv.hDiv #[t', k]) ((m'.getArg! 5).getArg! 5)) | return none
-    return some (← mkEqTrans ht (mkExpectedPropHint (← mkAppM ``of_halves #[h1, h2]) (← mkEq t' m')))
+    return some (← back (mkExpectedPropHint (← mkAppM ``of_halves #[h1, h2]) (← mkEq t' m')))
   -- without the facts of the path: only the words themselves
   let only := xs.foldl (fun (l : LocalContext) x => l.addDecl (lctx.get! x.fvarId!)) {}
   let h? ← withLCtx only {} do
@@ -237,13 +244,20 @@ def matchWords (prove : Expr → Y (Option Expr)) (T : Expr) : X (Expr × Option
   let mut failed : Std.HashSet Expr := {}
   for _ in [0:400] do
     let mut found : Option (Expr × Array Expr) := none
-    for t in Rounds.subterms T Rounds.isNumber do
+    let terms := Rounds.subterms T Rounds.isNumber
+    -- a number that the contract cuts is matched as it is cut
+    let cut := terms.foldl (init := ({} : Std.HashMap Expr Expr)) fun s t => if t.isAppOfArity ``HMod.hMod 6 then s.insert (t.getArg! 4) t else s
+    for t in terms do
       if failed.contains t then continue
       let (r, c) ← (Rounds.value t).run cache
       cache := c
       let some vs := r | continue
       -- a small number could be equal to another by chance
       unless vs.all (· ≥ 65536) do continue
+      if let some u := cut[t]? then
+        let (r', c) ← (Rounds.value u).run cache
+        cache := c
+        if r' == some vs then continue
       let low := vs.map (· % 4294967296); let high := vs.map (· / 4294967296)
       let some xs := table[low]? | continue
       if high.all (· == 0) then

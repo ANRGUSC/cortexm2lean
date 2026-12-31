@@ -1,6 +1,6 @@
 #!/bin/bash
 # Where a cohort row spends its time: counts and seconds only. scratch/diag.sh PROFILE ID
-CMLOG=/tmp/t CMSTAT=1 python3 bench/prove.py $1/$2 > /tmp/o 2>&1
+rm -f /tmp/t; CMROUNDS=${CMROUNDS-1} CMLOG=/tmp/t CMSTAT=1 python3 bench/prove.py $1/$2 > /tmp/o 2>&1
 python3 - <<'Y' | tee "$ADHOC_OUT/$1-$2.txt"
 import re,collections
 L=open('/tmp/t').read().split('\n')
@@ -14,6 +14,8 @@ for l in L:
         prev=(t,int(m[2]))
     m=re.match(r'^(\d+) (path|value|the other|filled|condition)',l)
     if m and t0: ev.append((round((int(m[1])-t0)/1000,1),m[2]))
+    m=re.match(r'^(round: proved in \d+ ms|round: OPEN in \d+ ms|premise: \w+ in \d+ ms|a premise excludes.*|named|goal by rounds|at the end|open|\d+ matched the goal in \d+ ms)',l)
+    if m: ev.append((prev and round((prev[0]-t0)/1000,1),re.sub(r'^\d+ ','',m[1])))
     if l.startswith('path end'): ev.append(('-','path end failed'))
     if 'with loop summaries' in l: ev.append(('-','summaries'))
     m=re.match(r'^omega (\d+) ms',l)
@@ -25,5 +27,5 @@ c=[]
 for e in ev:
     if c and c[-1][1]==e[1]: c[-1][2]+=1
     else: c.append([e[0],e[1],1])
-for e in c[:70]: print('event',*e)
+for e in c[:250]: print('event',*e)
 Y
