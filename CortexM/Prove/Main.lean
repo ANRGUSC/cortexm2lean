@@ -2007,13 +2007,15 @@ elab "cm_run" : tactic => do
        if (← IO.getEnv "CMONE").isSome then g0.withContext do
          let e ← instantiateMVars (mkMVar g0)
          let lctx ← getLCtx
-         for e in Rounds.subterms e fun e => e.isApp do
-           if e.hasMVar then continue
-           cmLog fun _ => return s!"dbgtry {e.getAppFn.constName?} {e.approxDepth}"
-           let t0 ← IO.monoMsNow
-           let _ := Kernel.check (← getEnv) lctx e
-           let t1 ← IO.monoMsNow
-           if t1 - t0 > 50 then cmLog fun _ => return s!"dbg leaf {t1 - t0} ms {e.getAppFn.constName?} {e.approxDepth} {(toString (← ppExpr (← inferType e))).take 700}"
+         let _ := lctx
+         let h := e.appArg!
+         let a := e.getAppArgs
+         cmLog fun _ => return s!"dbg {e.getAppFn.constName?} {h.getAppFn.constName?}"
+         let want := (mkApp2 a[a.size - 2]! a[2]! a[4]!).headBeta
+         let have_ ← inferType h
+         cmLog fun _ => return s!"dbg diff {firstDiff want have_}"
+         cmLog fun _ => return s!"dbg want {← ppExpr want}"
+         cmLog fun _ => return s!"dbg have {← ppExpr have_}"
        unless gs.isEmpty do throwError "open goals"
        return
      let gs ← (do
