@@ -642,7 +642,17 @@ def joinCall (cont : MVarId → X Unit) (g : MVarId) (w : WPv) (a len : Nat) (d 
   let sp := w.r.getAppArgs[13]!
   -- everything up to the theorem about the rest is an attempt; what the rest of the function throws is not caught here
   let rest? : Option Expr ← (try
-    let .next #[g1] ← stepPaths g w | throwError "call: step"
+    -- the argument under a name of its own: what the routine learns about it on a path (bounds, or its value) then replaces no fact of the caller
+    let word := mkApp (mkConst ``BitVec) (mkNatLit 32)
+    let named ← g.withContext do
+      withLocalDeclD `y word fun y => do
+        withLocalDeclD `hy (← mkEq y x) fun hy => do
+          mkForallFVars #[y, hy] ({ w with r := mkAppN (mkConst ``regs) (#[y] ++ w.r.getAppArgs.extract 1 16) } : WPv).expr
+    let m ← g.withContext (mkFreshExprSyntheticOpaqueMVar named)
+    g.assign (mkApp2 m x (← g.withContext (mkEqRefl x)))
+    let (_, gy) ← m.mvarId!.introN 2
+    let some wy := wp? (← instantiateMVars (← gy.getType)).consumeMData | throwError "call: no state"
+    let .next #[g1] ← stepPaths gy wy | throwError "call: step"
     let kept ← IO.mkRef #[]
     toReturn ret sp (← IO.mkRef 4000) kept g1
     let ks ← kept.get
@@ -654,7 +664,8 @@ def joinCall (cont : MVarId → X Unit) (g : MVarId) (w : WPv) (a len : Nat) (d 
     let r0 := w0.r.getAppArgs
     let here := (← g.getDecl).lctx
     for (k, wi) in ks.zip ws do
-      unless wi.E == w0.E && wi.G == w0.G && wi.pc == w0.pc && wi.it == w0.it && wi.C == w0.C && wi.Q == w0.Q do throwError "call: states differ"
+      unless wi.E == w0.E && wi.G == w0.G && wi.pc == w0.pc && wi.it == w0.it && wi.Q == w0.Q do throwError "call: states differ"
+      unless wi.C == w0.C do throwError "call: memory differs"
       let ri := wi.r.getAppArgs
       for j in ([4, 5, 6, 7, 8, 9, 10, 11, 13, 14, 15] : List Nat) do
         unless ri[j]! == r0[j]! do throwError "call: register {j} differs"
@@ -674,7 +685,6 @@ def joinCall (cont : MVarId → X Unit) (g : MVarId) (w : WPv) (a len : Nat) (d 
           mkAppM ``BitVec.eq_of_toNat_eq #[← mkEqTrans hv (← mkEqSymm hc)]
       eqs := eqs.push h
     -- the rest of the function for this result, any scratch registers and any flags
-    let word := mkApp (mkConst ``BitVec) (mkNatLit 32)
     let T ← g.withContext do
       withLocalDeclsD #[(`a1, fun _ => pure word), (`a2, fun _ => pure word), (`a3, fun _ => pure word), (`a12, fun _ => pure word),
           (`fl, fun _ => pure (mkConst ``Flags))] fun xs => do
