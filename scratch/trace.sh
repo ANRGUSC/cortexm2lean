@@ -4,9 +4,24 @@ export CORTEXM_WORK=$PWD/scratch-work CORTEXM_EVIDENCE=$PWD/scratch-work/evidenc
 mkdir -p $CORTEXM_EVIDENCE; cp evidence/proofs-dev.json $CORTEXM_EVIDENCE/
 for p in armv7m armv6m; do for f in "$@"; do
   mkdir -p $CORTEXM_WORK/$p; for d in "$ADHOC_IMAGES/$p" "$ADHOC_IMAGES/cortexm/$p" "$ADHOC_IMAGES"; do [ -d "$d/$f" ] && cp -r "$d/$f" $CORTEXM_WORK/$p/ && break; done
-  rm -f log mem; ( while :; do for q in /proc/[0-9]*; do c=$(tr '\0' ' ' < $q/cmdline 2>/dev/null); case "$c" in *bin/lean*_meets*) echo "$(cut -d. -f1 /proc/uptime) $(basename "${c##* }" | cut -c1-40) $(grep VmRSS $q/status 2>/dev/null | tr -dc 0-9)" >> mem;; esac; done; sleep 3; done ) & M=$!
+  rm -f log mem
+  python3 - <<'S' &
+import os,time
+t0=time.time()
+while time.time()-t0<700:
+    for q in os.listdir('/proc'):
+        if q.isdigit():
+            try: c=open(f'/proc/{q}/cmdline').read().split('\0')
+            except OSError: continue
+            if c[0].endswith('lean') and any('_meets' in x for x in c):
+                try: r=[l for l in open(f'/proc/{q}/status') if l.startswith('VmRSS')]
+                except OSError: continue
+                if r: open('mem','a').write(f"{'any' if any('_meets_any' in x for x in c) else 'start'} {time.monotonic()*1000:.0f} {int(r[0].split()[1])//1024}\n")
+    time.sleep(2)
+S
+  M=$!
   CMLOG=$PWD/log python3 bench/prove.py $p/$f | grep "^$p $f" | cut -c1-120
-  kill $M; awk '{print $2, $1, int($3/1024)}' mem | awk '!s[$1]{s[$1]=$2} {print "  mem", ($1 ~ /any/ ? "any" : "start"), $2-s[$1], $3}' > "$ADHOC_OUT/mem-$p.txt"
+  kill $M; cp mem "$ADHOC_OUT/mem-$p.txt"
   python3 - $p $f >> "$ADHOC_OUT/summary.txt" <<'P'
 import re,sys,collections
 heads={}; n=collections.Counter(); first={}; t0=None; steps=0
@@ -25,6 +40,7 @@ for l in open('log',errors='replace'):
         if last is not None:
             key=(run,'+'.join(sorted(kinds)) or ('value' if m[2].startswith('value') else 'step')); g=gaps[key]; g[0]+=t-last; g[1]+=1
         last=t; kinds=set(); st[run]+=m[2].startswith('pc'); ret[run]+=m[2]=='pc 0'
+        if sum(st.values())%150==0 and m[2].startswith('pc'): print('  mark ms',t,'run',run,'steps',st[run],'returns',ret[run])
     else:
         k=re.match(r'(tt|omega|plan|loop|open|split|fnf)',l)
         if k: kinds.add(k[1])

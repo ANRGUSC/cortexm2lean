@@ -156,7 +156,10 @@ def planCell (w : WPv) (h last len : Nat) : X (Option CellPlan) := do
           need (noWrap i) "the index may wrap"
           for (x, k) in w'.r.getAppArgs.zipIdx do
             match p.steps[k]! with
-            | some d => unless linConst? (wSub x w1.r.getAppArgs[k]!) == some d do throwError "registers"
+            | some d =>
+              -- also a register that is the count only after a cut to its low bits, which the bound makes harmless
+              let y := wAdd w1.r.getAppArgs[k]! (wordLit d)
+              unless linConst? (wSub x y) == some 0 do need (natEq (wordNat x) (wordNat y)) "registers"
             | none => unless outer x #[i] do throwError "a register depends on its value before"
           for (c, c') in (listElems w1.C).zip (listElems w'.C) do
             unless (cellStores c c').isSome do throwError "stores"
