@@ -98,7 +98,7 @@ inputs written by hand for four functions of the development side; like the cont
 
 - A loop with an unknown number of iterations has a summary if its registers and stores have the shape in step 9, it stays inside a
   stretch of at most 64 instructions, calls nothing, and is left by a comparison that is linear in the index. Fills, copies and bytewise changes in
-  place are of this kind (`fill_bytes`, `copy_bytes`, `flip_bytes` in the examples, for buffers of any length). There is no summary for a value that is built up over the
+  place are of this kind (`fill_from`, `invert_into`, `flip_bytes` in the examples, for buffers of any length). There is no summary for a value that is built up over the
   iterations (a sum, a checksum), for a loop that data ends (a search for a terminator), for stores from high to low addresses, for several stores to one
   segment in one iteration, or for a load of what the same loop has stored.
 - Loops without a summary need a bound that follows from the contract and are unrolled, one path per count. Several consecutive ones with
