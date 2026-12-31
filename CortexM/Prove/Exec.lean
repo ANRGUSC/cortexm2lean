@@ -52,8 +52,6 @@ structure ES where
   /-- how often a condition on this word was decided without bounds; only counted while `loops` -/
   asked : Std.HashMap Expr Nat := {}
   loops : Bool := false
-  /-- in a thread of its own, which starts no other one -/
-  inThread : Bool := false
   nat : Std.HashMap FVarId (Expr × Array FVarId) := {}
 
 abbrev X := ReaderT Cx (StateRefT ES MetaM)

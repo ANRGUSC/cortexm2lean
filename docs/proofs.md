@@ -37,10 +37,8 @@ python3 examples/functions/run.py                    # all 16 example functions,
    linear normal form, shows each access to be inside a segment with `omega`, and splits the path at a condition that the
    facts don't decide. Loops are unrolled, so only loops whose end follows from the facts and the path are possible. What the
    conditions of a loop say about its counter is kept as one lower and one upper bound. After a split, each path is a theorem of its own,
-   and the paths of a split run on both cores: at most one path at a time runs in a second thread. That thread leaves out the kernel, and the
-   main thread has the kernel check every theorem it hands back. This happens as soon as the thread is done, and its environment is then
-   dropped: kept until the end, the environments of all paths reached the memory limit. When a path in a thread fails, the
-   others stop and its error is the one reported; a failure in the main thread ends the proof without telling the thread. When a split replaces a word by one of its values, a fact that is false for this value ends the path.
+   and the paths run one after the other, while the kernel checks finished ones. When a split replaces a word by one of its values, a fact
+   that is false for this value ends the path.
 4. `Main.lean`: at the return address, the remaining goals are about values and lists. They are closed by unfolding
    the contract, linear arithmetic, bit by bit comparison, truth tables, or enumeration.
 5. `Truth.lean`, `TruthTac.lean`: goals and conditions on at most 24 input bits are checked for all inputs at once. A
