@@ -25,7 +25,7 @@ lake build CortexM.Prove checkproof
 python3 -m tools.prove --elf examples/functions/elf/clamp_u32-armv7m.elf --profile armv7m \
   --signature examples/functions/contracts/clamp_u32.json --contract examples/functions/contracts/clamp_u32.lean \
   --name clamp_u32.contract --out build/clamp        # exit code 0: proved
-python3 examples/functions/run.py                    # all 16 example functions, 15 of them on both profiles
+python3 examples/functions/run.py                    # all 17 example functions, 16 of them on both profiles
 ```
 
 ## How it works
