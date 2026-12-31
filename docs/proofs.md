@@ -83,7 +83,7 @@ python3 examples/functions/run.py                    # all example functions, al
     four times as many steps as the loop has instructions. The last message of a proof says how many summaries it used.
 
 11. `Blocks.lean` and the block rule in `TruthTac.lean` (`blockVals`), a port of the rule in ARM2Lean: a value read from a constant table at an
-    index of more than 12 bits, directly or through a first table (`leaf[root[x >> 8] + (x & 255)]`). Its truth table is not built entry by
+    index of more than 12 bits, directly or through a first table (`zone_price[seat_zone[seat]]`). Its truth table is not built entry by
     entry. The inputs are cut into blocks of `2 ^ o` consecutive values, inside a block the index runs through consecutive entries, and so the
     block is a stretch of the bit planes of the table. The kernel compares stretches (`TV.blk`): one pass over the entries, 512 in one check, and
     one over the blocks, 128 in one check. The kernel keeps every number of a check until its end, so each check is a theorem of its own.

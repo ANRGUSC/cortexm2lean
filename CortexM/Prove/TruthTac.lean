@@ -628,7 +628,8 @@ partial def nodeFacts (st : TSt) (root : Nat) : MetaM (Array Expr) := do
           out := out.push (mkExpectedPropHint (mkApp3 (mkConst ``read_lt) m szE addr)
             (← mkAppM ``LT.lt #[n.e, mkNatLit (2 ^ (8 * (sizeBytes? sz).getD 4))]))
     | .cast h =>
-      out := out.push h
+      -- in the words of the term: a truncation and `setWidth` are two unknowns for linear arithmetic
+      out := out.push (mkExpectedPropHint h (← mkEq n.e (ce 0)))
       todo := todo.push n.args[0]!
     | .same =>
       out := out.push (mkExpectedPropHint (← mkEqRefl n.e) (← mkEq n.e (ce 0)))
