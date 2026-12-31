@@ -367,6 +367,9 @@ theorem asr_neg {x : Word} (h : x.msb = true) : x.sshiftRight 31 = 4294967295#32
   simp only [↓reduceIte, Int.shiftRight_eq_div_pow]
   rw [show (4294967295#32).toInt = -1 by decide]; omega
 
+theorem mi_zero {a : Word} : Cond.mi.holds (subFlags a 0#32 (a - 0#32)) = a.msb := by
+  simp only [Cond.holds, subFlags, BitVec.sub_zero]
+
 section
 variable {d n s : Nat} {D N : Word} (hD : D.toNat = d) (hd : 0 < d)
 include hD hd
@@ -396,7 +399,7 @@ theorem half {S' one' m' one y Z a3 r6 s1 : Word} {f : Flags} {b : Nat} (hs : 1 
     · show y.toNat = _
       rw [hn', Nat.mul_add_mod, Nat.mod_eq_of_lt (by omega)]
 
-set_option maxHeartbeats 2000000 in
+set_option maxHeartbeats 800000 in
 /-- After the first subtraction. -/
 theorem after {R0 S m one x s0 s1 s2 : Word} {f : Flags} (h32 : s < 32) (hS : S.toNat = s) (hone : one.toNat = 2 ^ s) (hm : m.toNat = d * 2 ^ s)
     (hn : n = d * 2 ^ s + x.toNat) (up : x.toNat < d * 2 ^ s) :
@@ -406,11 +409,11 @@ theorem after {R0 S m one x s0 s1 s2 : Word} {f : Flags} (h32 : s < 32) (hS : S.
   · refine .br true rfl rfl (cs_iff.trans (decide_eq_true (by rw [hD]; exact c))) ?_
     refine .go 1 rfl ?_
     by_cases big : m.toNat < 2 ^ 31
-    · refine .br false rfl rfl (show (m - 0#32).msb = false by rw [BitVec.sub_zero]; exact msb_small big) ?_
+    · refine .br false rfl rfl (mi_zero.trans (msb_small big)) ?_
       refine .go 3 rfl ?_
       refine .br true rfl rfl rfl ?_
       exact steps (A := 1) hd hS h32 hone hm big (by omega) (by rw [hone, Nat.mul_one]) (by rw [hone]; exact hn)
-    · refine .br true rfl rfl (show (m - 0#32).msb = true by rw [BitVec.sub_zero]; exact msb_large (by omega)) ?_
+    · refine .br true rfl rfl (mi_zero.trans (msb_large (by omega))) ?_
       have hNl := m.isLt; have hxl := x.isLt
       have hs : 1 ≤ s := by
         rcases Nat.eq_zero_or_pos s with h | h
