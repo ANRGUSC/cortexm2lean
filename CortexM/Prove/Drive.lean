@@ -1196,6 +1196,19 @@ partial def listElems (e : Expr) : Array Expr := Id.run do
     r := r.push e.appFn!.appArg!; e := e.appArg!
   return r
 
+/-- A number that is a literal or the number of a word, as a word. -/
+def offWord? (e : Expr) : Option Expr :=
+  match natLit? e with
+  | some n => if n < 2 ^ 32 then some (wordLit n) else none
+  | none => if e.isAppOfArity ``BitVec.toNat 2 then some e.appArg! else none
+
+def natMul (k : Nat) (a : Expr) : Expr := mkApp6 (mkConst ``HMul.hMul [0, 0, 0]) (mkConst ``Nat) (mkConst ``Nat) (mkConst ``Nat)
+  (mkApp2 (mkConst ``instHMul [0]) (mkConst ``Nat) (mkConst ``instMulNat)) (mkNatLit k) a
+def natAdd (a b : Expr) : Expr := mkApp6 (mkConst ``HAdd.hAdd [0, 0, 0]) (mkConst ``Nat) (mkConst ``Nat) (mkConst ``Nat)
+  (mkApp2 (mkConst ``instHAdd [0]) (mkConst ``Nat) (mkConst ``instAddNat)) a b
+def ltE (a b : Expr) : Expr := mkApp4 (mkConst ``LT.lt [0]) (mkConst ``Nat) (mkConst ``instLTNat) a b
+def wordNat (x : Expr) : Expr := mkApp2 (mkConst ``BitVec.toNat) (mkNatLit 32) x
+
 /-- Read bytes at literal places of contents that a loop has filled: from the filled part, or from below it. `none` if there are none. -/
 partial def noFills (e0 : Expr) (fuel : Nat := 8) : Y (Option (Expr × Expr)) := do
   let mut e := e0; let mut pr : Option Expr := none
@@ -1272,7 +1285,8 @@ def next (w0 : WPv) (ty : Expr) : Y Expr := do
     | none => pure (r', pr)
     | some (r2, h) => do
       for x in r2.getAppArgs do discard <| markDone x
-      return (r2, some (← match pr with | some p => mkEqTrans p h | none => pure h))
+      let pf ← match pr with | some p => mkEqTrans p h | none => pure h
+      pure (r2, some pf)
   let (f', pf) ← normFlags f1
   let (C', pC) ← normC C1 k?
   let w' := { w with r := r', f := f', C := C', pc := evalPc w.pc }
@@ -1412,19 +1426,6 @@ partial def hasFill (m : Expr) : Bool :=
   | (``Mm.wr, #[_, _, _, m']) => hasFill m'
   | (``Mm.base, #[f]) => f.isAppOfArity ``fill 4
   | _ => false
-
-/-- A number that is a literal or the number of a word, as a word. -/
-def offWord? (e : Expr) : Option Expr :=
-  match natLit? e with
-  | some n => if n < 2 ^ 32 then some (wordLit n) else none
-  | none => if e.isAppOfArity ``BitVec.toNat 2 then some e.appArg! else none
-
-def natMul (k : Nat) (a : Expr) : Expr := mkApp6 (mkConst ``HMul.hMul [0, 0, 0]) (mkConst ``Nat) (mkConst ``Nat) (mkConst ``Nat)
-  (mkApp2 (mkConst ``instHMul [0]) (mkConst ``Nat) (mkConst ``instMulNat)) (mkNatLit k) a
-def natAdd (a b : Expr) : Expr := mkApp6 (mkConst ``HAdd.hAdd [0, 0, 0]) (mkConst ``Nat) (mkConst ``Nat) (mkConst ``Nat)
-  (mkApp2 (mkConst ``instHAdd [0]) (mkConst ``Nat) (mkConst ``instAddNat)) a b
-def ltE (a b : Expr) : Expr := mkApp4 (mkConst ``LT.lt [0]) (mkConst ``Nat) (mkConst ``instLTNat) a b
-def wordNat (x : Expr) : Expr := mkApp2 (mkConst ``BitVec.toNat) (mkNatLit 32) x
 
 /-- Which value of a sequence with `s` bytes each is at `off`, if the first is at `o`. -/
 def valueIndex (o off : Expr) (s : Nat) : Option Expr := do
