@@ -405,7 +405,7 @@ def startLoop (g : MVarId) (w : WPv) (h : Nat) : X (Option MVarId) := g.withCont
   let some it ← getBitVecValue? w.it | return none
   unless w.r.isAppOfArity ``regs 16 && it.2.toNat == 0 do return none
   let some (last, len) ← lastBranch? h | return none
-  if (← get).unroll.contains (h, last) || (← get).hopeless.contains h then return none
+  if (← get).unroll.contains (h, last) || (← get).hopeless.count h ≥ 4 then return none
   let t0 ← IO.monoMsNow
   loopStat.modify fun s => { s with trials := s.trials + 1 }
   let p? ← planLoop w h last len
@@ -415,7 +415,7 @@ def startLoop (g : MVarId) (w : WPv) (h : Nat) : X (Option MVarId) := g.withCont
     -- after a failure that is none, the loop is asked again at its next iteration or after the split
     let n := (← get).retries.getD h 0
     if (← get).retry then modify fun s => { s with retries := s.retries.insert h (n + 1) }
-    if (← get).hopeless.contains h || !(← get).retry || n ≥ 4 then modify fun s => { s with unroll := (h, last) :: s.unroll }
+    if !(← get).retry || n ≥ 4 then modify fun s => { s with unroll := (h, last) :: s.unroll }
     modify fun s => { s with retry := false }
     return none
   let cs := listElems w.C
