@@ -580,6 +580,7 @@ elab "cm_shape" : tactic => do
   startEnv.set (some (← getEnv))
   codeCache.set {}; loopStat.set {}; asked.set {}
   running.set none
+  tableLits.set {}
   let g ← getMainGoal
   let ty ← instantiateMVars (← g.getType)
   let (any, sig) ← match_expr ty with
