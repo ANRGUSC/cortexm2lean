@@ -26,17 +26,17 @@ theorem subs_lt {m x : Nat} (k : Nat) (h : x < m) : subs m k x < m := by
   | succ k ih => exact ih (sub1_lt h)
 
 /-- The value after `i` steps, in terms of the divisor `e` at the place that has been reached: `m = e * 2 ^ i`. -/
-theorem sub1_form {p e r q : Nat} (hr : r < 2 * e) (hq : q < p) :
+theorem sub1_form {p e r q : Nat} (hq : q < p) :
     sub1 (2 * p * e) (p * r + q) = if e ≤ r then 2 * p * (r - e) + (2 * q + 1) else 2 * p * r + 2 * q := by
   have e1 : 2 * (p * r + q) = 2 * p * r + 2 * q := by rw [Nat.mul_add, Nat.mul_assoc]
   unfold sub1
   rw [e1]
   by_cases h : e ≤ r
   · have h2 : 2 * p * e ≤ 2 * p * r := Nat.mul_le_mul_left _ h
-    rw [if_pos (by omega), if_pos h, Nat.mul_sub]; omega
+    rw [ite_eq_left (by omega), ite_eq_left h, Nat.mul_sub]; omega
   · have h2 : 2 * p * (r + 1) ≤ 2 * p * e := Nat.mul_le_mul_left _ (by omega)
     rw [Nat.mul_add, Nat.mul_one] at h2
-    rw [if_neg (by omega), if_neg h]
+    rw [ite_eq_right (by omega), ite_eq_right h]
 
 theorem subs_form (d k n i : Nat) (hd : 0 < d) (h : n < d * 2 ^ (k + i)) :
     subs (d * 2 ^ (k + i)) i n = 2 ^ i * (n % (d * 2 ^ k)) + n / (d * 2 ^ k) := by
@@ -53,11 +53,11 @@ theorem subs_form (d k n i : Nat) (hd : 0 < d) (h : n < d * 2 ^ (k + i)) :
       rw [Nat.div_lt_iff_lt_mul (by omega), Nat.mul_comm, Nat.mul_assoc, ← Nat.pow_add]; exact h
     have em : d * 2 ^ (k + 1 + i) = 2 * 2 ^ i * (d * 2 ^ k) := by
       rw [show k + 1 + i = k + i + 1 by omega, Nat.pow_succ, Nat.pow_add]
-      simp only [Nat.mul_comm, Nat.mul_left_comm]
+      simp only [Nat.mul_comm, Nat.mul_left_comm, Nat.mul_assoc]
     rw [em, e2] at *
     generalize hEE : d * 2 ^ k = e at *
     have hr : n % (e * 2) < 2 * e := by have := Nat.mod_lt n (show 0 < e * 2 by omega); omega
-    rw [sub1_form hr hq]
+    rw [sub1_form hq]
     have hn := Nat.div_add_mod n (e * 2)
     generalize n / (e * 2) = q at *
     generalize n % (e * 2) = r at *
@@ -65,8 +65,8 @@ theorem subs_form (d k n i : Nat) (hd : 0 < d) (h : n < d * 2 ^ (k + i)) :
     rw [Nat.pow_succ, Nat.mul_comm (2 ^ i) 2]
     by_cases c : e ≤ r
     · have hn2 : n = e * (2 * q + 1) + (r - e) := by rw [hn', Nat.mul_add, Nat.mul_one]; omega
-      rw [if_pos c, hn2, Nat.mul_add_mod, Nat.mul_add_div hE, Nat.mod_eq_of_lt (by omega), Nat.div_eq_of_lt (by omega)]; rfl
-    · rw [if_neg c, hn', Nat.mul_add_mod, Nat.mul_add_div hE, Nat.mod_eq_of_lt (by omega), Nat.div_eq_of_lt (by omega)]; rfl
+      rw [ite_eq_left c, hn2, Nat.mul_add_mod, Nat.mul_add_div hE, Nat.mod_eq_of_lt (by omega), Nat.div_eq_of_lt (by omega)]
+    · rw [ite_eq_right c, hn', Nat.mul_add_mod, Nat.mul_add_div hE, Nat.mod_eq_of_lt (by omega), Nat.div_eq_of_lt (by omega)]; rfl
 
 /-- All steps: the quotient below, the remainder above. -/
 theorem subs_eq (d k n : Nat) (hd : 0 < d) (h : n < d * 2 ^ k) : subs (d * 2 ^ k) k n = 2 ^ k * (n % d) + n / d := by
