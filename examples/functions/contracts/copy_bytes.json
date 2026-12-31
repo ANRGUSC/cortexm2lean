@@ -1,1 +1,0 @@
-{"params": [{"kind": "region", "mode": "inout"}, {"kind": "region", "mode": "in"}, {"kind": "u32"}], "returns": "void"}

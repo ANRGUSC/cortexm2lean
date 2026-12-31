@@ -62,6 +62,11 @@ structure ES where
   atHead : Bool := false
   /-- loops that the run is in and that are unrolled -/
   unroll : List (Nat × Nat) := []
+  /-- how often each branch was open on this path, and the last branch that was -/
+  opens : Std.HashMap Nat Nat := {}
+  due : Option Nat := none
+  /-- heads of loops for which a trial run on this path has failed -/
+  hopeless : List Nat := []
   /-- in a thread of its own: the environments of the threads that it started and that are done -/
   envs : Option (Array Environment) := none
   nat : Std.HashMap FVarId (Expr × Array FVarId) := {}
