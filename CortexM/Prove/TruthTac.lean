@@ -1652,11 +1652,18 @@ def boundsDecide (c : Expr) (hyps : Array Expr) : MetaM (Option (Bool × Expr)) 
 With `free` the facts may bring inputs of their own. `narrow e` gives a bound `e < 2 ^ k` that is better than the width. -/
 partial def truthProve (P : Expr) (hyps : Array Expr) (narrow : Expr → MetaM (Option (Nat × Expr)) := fun _ => return none) (maxBits : Nat := 20)
     (free : Bool := false) (blk : Bool := false) : MetaM (Option Expr) := do
-  try core P hyps narrow maxBits free blk catch ex => do
-    cmLog fun _ => return s!"tt: {← ex.toMessageData.toString}"
-    return none
+  let saved ← saveState
+  try core P hyps narrow maxBits free blk blk catch ex => do
+    let msg ← ex.toMessageData.toString
+    cmLog fun _ => return s!"tt: {msg}"
+    unless blk && msg.startsWith "runs:" do return none
+    -- the runs of a contract do not fit the rule for them (their argument is not the input itself, or a start is out of range): each is a comparison
+    saved.restore
+    try core P hyps narrow maxBits free blk false catch ex => do
+      cmLog fun _ => return s!"tt: {← ex.toMessageData.toString}"
+      return none
 where
- core (P : Expr) (hyps : Array Expr) (narrow : Expr → MetaM (Option (Nat × Expr))) (maxBits : Nat) (free : Bool) (blk : Bool) : MetaM (Option Expr) := do
+ core (P : Expr) (hyps : Array Expr) (narrow : Expr → MetaM (Option (Nat × Expr))) (maxBits : Nat) (free : Bool) (blk : Bool) (runs : Bool) : MetaM (Option Expr) := do
   let trace := (← IO.getEnv "CMTT").isSome
   let act : TM (Nat × Array (Nat × Expr)) := do
     let g ← rProp P
@@ -1669,7 +1676,7 @@ where
       if blk && (ty.find? fun s => s.isConstOf ``Image.rom).isSome then continue
       try hs := hs.push (← rProp ty, h) catch _ => set saved
     return (g, hs)
-  let r ← try some <$> act.run { narrow, limit := maxBits, runs := blk, prove := fun p => do
+  let r ← try some <$> act.run { narrow, limit := maxBits, runs, prove := fun p => do
     if maxBits ≤ 16 then return none
     if let some h ← truthProve p #[] narrow 16 then return some h
     -- with the facts about the same inputs
