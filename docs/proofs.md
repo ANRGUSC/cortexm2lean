@@ -25,7 +25,7 @@ lake build CortexM.Prove checkproof
 python3 -m tools.prove --elf examples/functions/elf/clamp_u32-armv7m.elf --profile armv7m \
   --signature examples/functions/contracts/clamp_u32.json --contract examples/functions/contracts/clamp_u32.lean \
   --name clamp_u32.contract --out build/clamp        # exit code 0: proved
-python3 examples/functions/run.py                    # all example functions, all but two of them on both profiles
+python3 examples/functions/run.py                    # all example functions, all but three of them on both profiles
 ```
 
 ## How it works
@@ -39,10 +39,10 @@ python3 examples/functions/run.py                    # all example functions, al
    conditions of a loop say about its counter is kept as one lower and one upper bound. After a split, each path is a theorem of its own,
    and the paths of a split run on both cores: at most one path at a time runs in a second thread. The main thread keeps a path that can come back to the
    split, read off the branches of the code (`longLast`), and the others go to the thread: they end soon, and the next split finds it free. The order
-   decides only where a path is proved, not how. That thread leaves out the kernel, and the
+   decides only where a path is proved, not how (`usher` and `parcels` in the examples have a split of each kind). That thread leaves out the kernel, and the
    main thread has the kernel check every theorem it hands back. This happens as soon as the thread is done, and its environment is then
    dropped: kept until the end, the environments of all paths reached the memory limit. When a path in a thread fails, the
-   others stop and its error is the one reported; after a failure in the main thread, the thread is stopped if a second run follows (step 10), and not told otherwise. When a split replaces a word by one of its values, a fact that is false for this value ends the path.
+   others stop and its error is the one reported; after a failure in the main thread, the thread is told, and waited for if another run follows (steps 10 and 12). When a split replaces a word by one of its values, a fact that is false for this value ends the path.
 4. `Main.lean`: at the return address, the remaining goals are about values and lists. They are closed by unfolding
    the contract, linear arithmetic, bit by bit comparison, truth tables, or enumeration.
 5. `Truth.lean`, `TruthTac.lean`: goals and conditions on at most 24 input bits are checked for all inputs at once. A
@@ -56,7 +56,8 @@ python3 examples/functions/run.py                    # all example functions, al
    (`lin_eq`: the kernel adds up the coefficients of both sides). A bound, such as "this remainder is below the divisor", first gets one
    inequality for each unknown (`sweep`): a quotient `f = r / d` is either left as an unknown in its range or replaced through one side of
    `d f ≤ r < d f + d`, whichever the bound needs. Only if that is not enough does the linear solver get all facts about all quotients, as
-   before. With all facts, a chain of carries over five words (example `scale_e19`) passed the memory limit.
+   before. With all facts, a chain of carries over five words (example `scale_e19`) passed the memory limit. Of the examples of this kind only
+   `scale_e19` needs the route: `to_micros` and `micros96` are also proved without it, about three to four times slower.
    An output word is compared with the contract's number in one claim. The claim is stated in words if the code loads words, and in
    bytes if a byte of a word also occurs alone, as in code that loads byte by byte or multiplies 16-bit halves (ARMv6-M has no wide multiply).
 7. `Wire.lean`: words whose bits are only moved around (shifts and rotations by constants, masks, fields, extensions, bytes or
@@ -92,6 +93,24 @@ python3 examples/functions/run.py                    # all example functions, al
     contract leaves open) gets no summary either: the start has to be a literal, given by the code or by an equation
     of the byte in the contract (`level == 255` in the example `dim_lamp`; the same said of `level.toNat` was not enough). When this shape starts the second run, the other loops with at most 64 iterations are
     unrolled as before. A loop that tests its flag at the top, so that the last iteration comes back to the head, has no summary yet.
+12. `otherRun` and `joinCall` in `Main.lean`: a second way for functions with many paths. A branching routine that is called twice multiplies its
+    paths with themselves and with everything after it: a count of leading zeros in software has one path for each count, 32 or 33. Paths are
+    always proved one by one first. When 16 of them have ended (`pathsFirst`) and the function has called a small routine without loops, calls and
+    memory accesses other than its own `push` and `pop` (`leafRoutine`: at most 64 instructions, checked on the image), the whole goal is tried
+    once more from its start in a run of its own, which joins the paths of such a routine at its return. If that run has the proof, it is
+    the proof. If a goal stays open in it, or after 90 seconds (`otherSeconds`), nothing is left of it, and the proof path by path goes on where
+    it was. So a function that is proved path by path is still proved that way, as long as the time is enough for both.
+    The join: if the paths of the routine end in states that differ only in the result, in the registers r1 to r3
+    and r12 and in the flags, and the result is on every path the same value, or on every path the count of leading zeros of the argument
+    (`BitVec.clz`, the value of the CLZ instruction, which ARMv6-M does not have), the rest of the function is proved once, for that result and for
+    any values of those registers and flags, as a theorem of its own, and each path of the routine ends with it. That the result is the count
+    is proved on each path from its facts: they bound the argument between two neighbouring powers of two (`clz_of_range`), or below 1
+    (`clz_of_zero`); a path that leaves the highest bit open is proved in two cases. The argument has a name of its own while the routine
+    runs, so that what a path learns about it replaces no fact of the caller. If the paths don't fit, this call is run path by path in that run too.
+    For the linear solver an or of such a count with a field above it is a sum (code without the instruction adds 32 with an or).
+    Example `all_short`: three calls of such a routine, about a minute; without the join the time limit. The join forgets what each path knew about
+    the result and what it left in r1 to r3 and r12, so it can't prove everything: `spare_pair` and `spare_lanes` need the value on each path,
+    `two_gears` reads r1 after the call, and `two_prices` gets a 64-bit result, whose upper half is in r1. These four are proved path by path.
 
 Nothing in the rules or tactics names a function. If a step has no rule or a goal stays open, there is no theorem, and
 the tool reports the cause.
@@ -127,6 +146,12 @@ is not in this repository. For a function in that file no proof is tried: the ru
 
 ## Limits
 
+- The attempt with joined paths (step 12) costs a function that is proved path by path up to 90 seconds of its five minutes, if it has at least 16 paths
+  and calls such a routine. A function that is proved path by path in more than about 200 seconds can reach the time limit because of it.
+- The paths of a called routine are joined only for the two kinds of result in step 12. A routine whose result is another function of its
+  argument (a table of cases, a division), that reads or writes memory, loops, calls, or has more than 64 instructions keeps one path for
+  each of its ways, and a routine that takes its argument in another register than r0 can only be joined if all its paths return one value.
+  On ARMv7-M a compiler writes such a routine with IT blocks, which are not paths, and `leafRoutine` does not accept CBZ.
 - A loop with an unknown number of iterations has a summary if its registers and stores have the shape in step 10, it stays inside a
   stretch of at most 64 instructions with at most 4 branches, calls nothing, and is left by a comparison of 32-bit words that is linear in the index, or by a byte of a region that equals a literal,
   if the contract speaks about the first such byte as `List.idxOf`. The last kind covers the search for a terminator. Fills, copies and bytewise changes
