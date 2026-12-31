@@ -247,7 +247,9 @@ def openContract (T : Expr) (recs : Array Name) : MetaM (Expr × Expr) := do
   let some v := (← whnfCore (mkProj ``CC2Lean.Contract (if e.isAppOf ``CC2Lean.Contract.pre then 0 else 1) c)).constName? | return same
   let L := (← getConstInfoDefn v).value
   let rs := recs.filter fun n => (L.find? (·.isConstOf n)).isSome
-  let decls ← rs.mapM fun n => do return (`f, fun _ => pure (← getConstInfo n).type : Name × (Array Expr → MetaM Expr))
+  let decls : Array (Name × (Array Expr → MetaM Expr)) ← rs.mapM fun n => do
+    let ty := (← getConstInfo n).type
+    return (`f, fun _ => pure ty)
   let (R, h) ← withLocalDeclsD decls fun ys => do
     let L' := L.replace fun t => match t.constName?.bind rs.idxOf? with | some i => ys[i]? | none => none
     let l := L'.beta xs
