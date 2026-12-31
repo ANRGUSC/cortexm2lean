@@ -70,6 +70,18 @@ def general(msg):
                       (r'not shown for the next iteration', 'not shown for the next iteration'), (r'not equal', 'registers not equal at the head')):
         if re.search(pat, msg):
             return text
+    # the fixed beginning of a message in the prover's own source
+    best = ''
+    for f in (ROOT / 'CortexM/Prove').glob('*.lean'):
+        for m in re.finditer(r'(?:throwError|throw <\| \.userError|m!|s!)\s*(?:m!|s!)?"([^"{]{4,})', f.read_text()):
+            if m.group(1) in msg and len(m.group(1)) > len(best):
+                best = m.group(1)
+    if best:
+        return 'source message: ' + best
+    for pat in ('deterministic', 'maximum recursion', 'deep recursion', 'application type mismatch', 'type mismatch', 'unknown constant', 'interrupted',
+                'kernel', 'failed to synthesize', 'No goals', 'unsolved goals', 'motive', 'simp', 'rewrite', 'omega', 'rfl', 'declaration'):
+        if pat in msg:
+            return 'message of Lean about: ' + pat
     return 'another message'
 
 
@@ -125,6 +137,8 @@ def report(claim, recs):
             plans.append((name(m.group(1)), int(m.group(2))))
         elif (m := re.match(r'^(with(out)? loop summaries), since: (.*)', head)):
             restarts.append((now, m.group(1), general(' '.join(r)[:400])))
+    says(f'  last step logged at {None if t is None else round((t - t0) / 1000, 1)} s; kinds of records in the last 40: ' + ', '.join(f'{n} {k}' for k, n in
+         collections.Counter(re.sub(r'[0-9]+', 'N', ' '.join(r[0].split()[:2])) if re.match(r'[0-9a-z ]+$', ' '.join(r[0].split()[:2])) else 'other' for r in recs[-40:]).items()))
     says(f'  {claim}: steps logged {steps}, path ends (contract goals) {len(ends)}, splits logged {splits}')
     if ends:
         says(f'  path ends at seconds: first {ends[0]}, last {ends[-1]}; by 30 s: ' +
@@ -196,7 +210,7 @@ def main():
         st = re.search(r'steps (\d+) splits (\d+) omega (\d+) ms (\d+)', o)
         if st:
             says(f'  run tactic: steps {st.group(1)}, splits {st.group(2)}, omega calls {st.group(3)}, {int(st.group(4)) / 1000:.1f} s inside the run, {s - int(st.group(4)) / 1000:.1f} s outside')
-        says(f'  error lines {len(re.findall(r"error:", o))}, general cause of the first: {general(o[:3000]) if "error:" in o else "none"}')
+        says(f'  error lines {len(re.findall(r"error:", o))}, general cause of the first: {general(o[o.find("error:"):][:3000]) if "error:" in o else "none"}')
         report(claim, read_log(log))
     return 0
 
