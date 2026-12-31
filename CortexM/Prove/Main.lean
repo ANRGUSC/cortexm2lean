@@ -635,7 +635,7 @@ def joinCall (cont : MVarId → X Unit) (g : MVarId) (w : WPv) (a len : Nat) (d 
   let giveUp (why : MessageData) : X Unit := do
     cmLog fun _ => return s!"call not joined: {← why.toString}"
     cmDiagLine s!"diag call not joined at {← IO.monoMsNow} ms after {(← get).steps} steps"
-    cmDiagLine ((← why.toString).take 80)
+    cmDiagLine s!"diag reason {((← why.toString).take 80)}"
     saved.restore
     set { st with noJoin := t :: st.noJoin }
   let x := w.r.getAppArgs[0]!
