@@ -40,7 +40,7 @@ python3 examples/functions/run.py                    # all example functions, al
    and the paths of a split run on both cores: at most one path at a time runs in a second thread. That thread leaves out the kernel, and the
    main thread has the kernel check every theorem it hands back. This happens as soon as the thread is done, and its environment is then
    dropped: kept until the end, the environments of all paths reached the memory limit. When a path in a thread fails, the
-   others stop and its error is the one reported; a failure in the main thread ends the proof without telling the thread. When a split replaces a word by one of its values, a fact that is false for this value ends the path.
+   others stop and its error is the one reported; after a failure in the main thread, the thread is stopped if a second run follows (step 10), and not told otherwise. When a split replaces a word by one of its values, a fact that is false for this value ends the path.
 4. `Main.lean`: at the return address, the remaining goals are about values and lists. They are closed by unfolding
    the contract, linear arithmetic, bit by bit comparison, truth tables, or enumeration.
 5. `Truth.lean`, `TruthTac.lean`: goals and conditions on at most 24 input bits are checked for all inputs at once. A
@@ -77,8 +77,10 @@ python3 examples/functions/run.py                    # all example functions, al
     segment and iteration, each next to the last one, and bounds on `i` read off the condition to stay in the loop. `fill off n g f`
     describes what such a loop has stored: `n` bytes from `off` on are a function `g` of the index, the others are as before. A trial run is
     only a guess: the claims are proved with the lemmas of `Loop.lean`, and the kernel checks them. Summaries are the last resort: a function is first
-    run without them, and once more with them, inside the same time limit, if that fails or if a path comes back to a loop whose
-    exit was open, the loop has a summary, and no bound of 64 iterations follows from the facts. The last message of a proof says how many summaries it used.
+    run without them, and once more with them, inside the same time limit, if that fails and the code has a loop of a suitable size, or if a path comes back to a loop whose
+    exit was open, the loop has a summary, and no bound of 64 iterations follows from the facts. The second run also summarises loops with a
+    literal count of 32 or more. The search is limited: 4 trial runs for a branch in the first run, at most 6 attempts to classify the registers, a loop is asked again at most 4 times on a path if a trial waits for a case split, and for one trial
+    four times as many steps as the loop has instructions. The last message of a proof says how many summaries it used.
 
 Nothing in the rules or tactics names a function. If a step has no rule or a goal stays open, there is no theorem, and
 the tool reports the cause.
@@ -115,10 +117,13 @@ is not in this repository. For a function in that file no proof is tried: the ru
 ## Limits
 
 - A loop with an unknown number of iterations has a summary if its registers and stores have the shape in step 10, it stays inside a
-  stretch of at most 64 instructions with at most 4 branches, calls nothing, and is left by a comparison that is linear in the index. Fills, copies and bytewise changes in
-  place are of this kind (`fill_from`, `invert_into`, `flip_bytes` in the examples, for buffers of any length). There is no summary for a value that is built up over the
-  iterations (a sum, a checksum), for a loop that data ends (a search for a terminator), for stores from high to low addresses, for several stores to one
-  segment in one iteration, or for a load of what the same loop has stored.
+  stretch of at most 64 instructions with at most 4 branches, calls nothing, and is left by a comparison of 32-bit words that is linear in the index, or by a byte of a region that equals a literal,
+  if the contract speaks about the first such byte as `List.idxOf`. The last kind covers the search for a terminator. Fills, copies and bytewise changes
+  in place are of this kind (`fill_from`, `invert_into`, `flip_bytes`, `flip_text` in the examples, for buffers of any length).
+- There is no summary for a value that is built up over the iterations (a sum, a checksum), for stores from high to low addresses, for several
+  stores to one segment in one iteration, for a load of what the same loop has stored, for a loop with a function call in it, or for an address
+  with a shifted index (`base + (i << 1)`, as compilers write it for halfwords): the shift is not read as a multiple. A loop `i <= n` was seen without a summary, too.
+  Stores of 2 and 4 bytes per iteration are meant to work if the address grows by a constant, but no example shows it.
 - Loops without a summary need a bound that follows from the contract and are unrolled, one path per count. Several consecutive ones with
   independent counts up to 64 or more exceed the 5 minutes.
 - A result that depends on more than 24 input bits through a table or a mix of sums and bit operations stays open.

@@ -35,6 +35,8 @@ void invert_into(const uint8_t *from, uint8_t *to, uint32_t n) { for (uint32_t i
 void flip_bytes(uint8_t *p, uint32_t n, uint8_t k) { for (uint32_t i = 0; i < n; i++) p[i] ^= k; }
 /* 512 if one of four readings has reached its limit (100, 200, 50, 10), else 0: bit 9 of an or of four sums. */
 uint32_t any_over(uint8_t a, uint8_t b, uint8_t c, uint8_t d) { return ((a + 412u) | (b + 312u) | (c + 462u) | (d + 502u)) & 512; }
+/* A loop that the data ends: every byte before the first 0 changes. */
+void flip_text(uint8_t *s) { while (*s) { *s = *s ^ 0x55; s++; } }
 /* Seconds, given as four little-endian bytes, in microseconds as eight. No wide multiply is used: the factor 1000000 is
    15 * 65536 + 16960, and the product is put together from 16-bit halves with their carry, as a core without a wide multiply does. */
 void to_micros(uint8_t *out, const uint8_t *in) {
