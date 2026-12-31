@@ -256,11 +256,14 @@ def cellNext (c c' : Expr) : Y Expr := do
 
 /-- The goal is at the head again: it follows from the hypothesis of the loop. -/
 def closeCell (g : MVarId) (w : WPv) (ih : LocalDecl) : X Unit := g.withContext do
+  let mark (what : String) : Y Unit := do cmLog fun _ => return s!"close {what} {← IO.monoMsNow}"
   let act : Y Unit := do
+    mark "start"
     let mut e := (← instantiateMVars ih.type).appArg!
     let mut pf := ih.toExpr
     repeat
       let .forallE n d b _ := e | break
+      mark "premise"
       let x ← match n with
         | `fl => pure w.f
         | .str .anonymous s =>
@@ -269,10 +272,14 @@ def closeCell (g : MVarId) (w : WPv) (ih : LocalDecl) : X Unit := g.withContext 
         | _ => closeLoop.prove d
       pf := mkApp pf x; e := b.instantiate1 x
     let some w' := wp? e | throwError "loop"
+    mark "contents"
     let mut same := []
     for (c, c') in (listElems w.C).zip (listElems w'.C) do
       same := (← if c == c' then pure (sameRefl c) else cellNext c c') :: same
-    g.assign (← convE w w'.r w'.C (← regsEq w.r w'.r) (← sameList (listElems w.C).toList (listElems w'.C).toList same.reverse) pf)
+    mark "registers"
+    let hr ← regsEq w.r w'.r
+    mark "end"
+    g.assign (← convE w w'.r w'.C hr (← sameList (listElems w.C).toList (listElems w'.C).toList same.reverse) pf)
   discard <| act.run #[]
 
 /-! ### The two shapes in order -/
