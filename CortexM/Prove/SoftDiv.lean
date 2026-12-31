@@ -399,7 +399,15 @@ theorem half {S' one' m' one y Z a3 r6 s1 : Word} {f : Flags} {b : Nat} (hs : 1 
     · show y.toNat = _
       rw [hn', Nat.mul_add_mod, Nat.mod_eq_of_lt (by omega)]
 
-set_option maxHeartbeats 800000 in
+/-- The half step with a shifted divisor above 2^31, in three pieces. -/
+theorem half1 {R0 D N S m one x s0 s1 s2 : Word} {f : Flags} : ∃ f', srun udivCode 7 (0xc0#32, ⟨R0, D, N, S, m, one, x, s0, s1, s2, f⟩) =
+    some (0xce#32, ⟨1#32 <<< ((31#32 &&& (S - 1#32)).toNat % 256), D, 31#32 &&& (S - 1#32), S - 1#32, m >>> 1, one, x, S - 1#32, s1, s2, f'⟩) := ⟨_, rfl⟩
+theorem half2 {one' D y S' m' one x s1 s2 : Word} {f : Flags} : ∃ f', srun udivCode 5 (0xce#32, ⟨one', D, y, S', m', one, x, S', s1, s2, f⟩) =
+    some (0xd8#32, ⟨one', D, x - m', (x - m').sshiftRight 31, m', one, x, S', (x - m').sshiftRight 31, one', f'⟩) := ⟨_, rfl⟩
+theorem half3 {one' D y a3 S' m' one x : Word} {f : Flags} : srun udivCode 2 (0xd8#32, ⟨one', D, y, a3, m', one, x, S', a3, one', f⟩) =
+    some (0xdc#32, ⟨one' &&& ~~~a3, D, y, a3, m', one, x, S', a3, one', subFlags y 0#32 (y - 0#32)⟩) := rfl
+
+set_option maxHeartbeats 400000 in
 /-- After the first subtraction. -/
 theorem after {R0 S m one x s0 s1 s2 : Word} {f : Flags} (h32 : s < 32) (hS : S.toNat = s) (hone : one.toNat = 2 ^ s) (hm : m.toNat = d * 2 ^ s)
     (hn : n = d * 2 ^ s + x.toNat) (up : x.toNat < d * 2 ^ s) :
@@ -427,7 +435,13 @@ theorem after {R0 S m one x s0 s1 s2 : Word} {f : Flags} (h32 : s < 32) (hS : S.
       have hm2 : m.toNat = 2 * (d * 2 ^ (s - 1)) := by rw [hm, e2, ← Nat.mul_assoc, Nat.mul_comm]
       have hm' : (m >>> 1).toNat = d * 2 ^ (s - 1) := by
         rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, hm2]; omega
-      refine .go 14 rfl ?_
+      obtain ⟨_, b1⟩ := half1 (R0 := R0) (D := D) (N := N) (S := S) (m := m) (one := one) (x := x) (s0 := s0) (s1 := s1) (s2 := s2)
+        (f := subFlags m 0#32 (m - 0#32))
+      refine .go 7 b1 ?_
+      obtain ⟨_, b2⟩ := half2 (one' := 1#32 <<< ((31#32 &&& (S - 1#32)).toNat % 256)) (D := D) (y := 31#32 &&& (S - 1#32)) (S' := S - 1#32) (m' := m >>> 1)
+        (one := one) (x := x) (s1 := s1) (s2 := s2)
+      refine .go 5 b2 ?_
+      refine .go 2 half3 ?_
       by_cases g : (m >>> 1).toNat ≤ x.toNat
       · have hx1 : (x - m >>> 1).toNat = x.toNat - (m >>> 1).toNat := by rw [BitVec.toNat_sub]; omega
         have hmsb : (x - m >>> 1).msb = false := msb_small (by omega)
