@@ -495,6 +495,8 @@ theorem no_and_r {p q : Prop} (h : ¬ q) : ¬ (p ∧ q) := fun x => h x.2
 
 theorem word_ofNat_toNat (w : Nat) (x : BitVec w) : BitVec.ofNat w x.toNat = x := by simp
 
+theorem low_and (a k : Nat) : (2 ^ k - 1) &&& a = a % 2 ^ k := by rw [Nat.and_comm, Nat.and_two_pow_sub_one_eq_mod]
+
 /-! An `or` of parts that share no bit is their sum: compilers write an index `piece * 64 + low` so. -/
 theorem or_eq_sum {a b i : Nat} (ha : a % 2 ^ i = 0) (hb : b < 2 ^ i) : a ||| b = a + b := by
   have e : a = 2 ^ i * (a / 2 ^ i) := by have := Nat.div_add_mod a (2 ^ i); omega
