@@ -38,7 +38,7 @@ uint32_t any_over(uint8_t a, uint8_t b, uint8_t c, uint8_t d) { return ((a + 412
 /* A loop that the data ends: every byte before the first 0 changes. */
 void flip_text(uint8_t *s) { while (*s) { *s = *s ^ 0x55; s++; } }
 /* Counts the byte up until it is stop, and returns what it was told to return then. The number of rounds is not known. */
-uint32_t count_to(volatile uint8_t *t, volatile uint32_t *done, uint8_t stop, uint32_t value) {
+uint32_t count_to(volatile uint8_t *t, volatile uint8_t *done, uint8_t stop, uint8_t value) {
   while (*done == 0) { *t = *t + 1; if (*t == stop) *done = value; }
   return *done;
 }

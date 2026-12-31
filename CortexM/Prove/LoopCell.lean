@@ -94,7 +94,10 @@ def planCell (w : WPv) (h last len : Nat) : X (Option CellPlan) := do
   /- the one state in which an iteration arrives at the head again -/
   let once (w : WPv) : X WPv := do
     let r ← IO.mkRef (none : Option WPv)
-    discard <| probe h last len (← goal w) fun w' _ => do
+    discard <| probe h last len (← goal w) fun w' cs => do
+      -- a way that the facts rule out is none
+      if let some _ := (← (omegaProve (mkConst ``False)).run #[]).1 then return
+      cmLog fun _ => return s!"loop {h}: a way through: {← cs.mapM fun e => return toString (← ppExpr e)}, contents {← ppExpr w'.C}"
       if (← r.get).isSome then throwError "several ways through an iteration"
       r.set (some w')
     let some w' ← r.get | throwError "no way back"
