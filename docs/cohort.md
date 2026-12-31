@@ -56,9 +56,12 @@ allowed on ARMv7-M (both as after reset), no interrupt changes the call's memory
 change its image's writable data, such as the kit's allocator arena, so `MeetsContract` for an image with such data is about a first call.
 `MeetsContractAnyData` (`CortexM/Machine/AnyData.lean`) is the same claim for any contents of that data at entry.
 
-Four more points to know when you read a theorem:
+Five more points to know when you read a theorem:
 
 - **Stack:** every claim assumes 8192 bytes of free stack below SP. The number is part of the signature.
 - **Empty regions:** a pointer to a region of length 0 is assumed to be non-null, like any other. A caller that passes a null pointer with length 0 is not covered.
 - **Read-only regions:** a function may write to one if it restores the bytes before it returns. The theorem speaks about the state at the return.
+- **Exclusive monitor:** a function may leave it open at return. A `STREX` that matches the open `LDREX` never fails in the model, while a
+  processor is allowed to refuse the store for no visible reason. A theorem therefore doesn't cover such a refusal, nor does it show that
+  a loop that retries until the store succeeds ends on hardware.
 - **Structs passed by value** can't be stated in a signature. Pointers to structs are regions of bytes.
