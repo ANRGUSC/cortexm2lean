@@ -18,6 +18,19 @@ deriving instance ToExpr for Addr
 deriving instance ToExpr for Un
 deriving instance ToExpr for Instr
 
+/-- What the proof did about loops, for its last message. -/
+structure LoopStat where
+  /-- heads at which a summary was used -/
+  used : List Nat := []
+  trials : Nat := 0
+  /-- how often one path left the same branch open, at most -/
+  opens : Nat := 0
+  deriving Inhabited
+/-- A path in a thread of its own. `task` is dropped when its theorems are in the main thread, and with it the thread's environment. -/
+structure Job where
+  task : IO.Ref (Option (Task (Except Exception (Expr × Environment))))
+  proof : IO.Ref (Option Expr)
+
 structure Cx where
   image : Image
   imgE : Expr
@@ -26,6 +39,24 @@ structure Cx where
   maxSteps : Nat := 200000
   /-- the first error of a path, so that the others stop -/
   failed : IO.Ref (Option Exception)
+  /-- the one path that runs in a thread. Many at once would keep all their environments until the main thread asks for them -/
+  running : IO.Ref (Option Job)
+  /-- trial runs of a loop so far for a branch, in the run without summaries. A few are enough -/
+  asked : IO.Ref (Std.HashMap Nat Nat)
+  /-- the same for loops with a counter in memory -/
+  askedCell : IO.Ref (Std.HashMap Nat Nat)
+  /-- the run with summaries was started for a counter in memory -/
+  cellRun : IO.Ref Bool
+  stat : IO.Ref LoopStat
+  /-- join the paths of a called routine at its return -/
+  join : Bool := false
+  /-- paths that have come to the return address of the function -/
+  ends : IO.Ref Nat
+  /-- another way to prove the whole goal, tried once when there are many paths. It throws if it has the proof, and stops when the run that
+  asks for it has failed -/
+  other : IO.Ref (Option (IO.Ref (Option Exception) → IO.Ref (Option (Task Unit)) → MetaM Unit))
+  /-- that run, once it has started. The paths of this one wait for it: there are two cores -/
+  hold : IO.Ref (Option (Task Unit))
 
 structure Site where
   i : Instr
@@ -78,6 +109,10 @@ structure ES where
   firsts : Std.HashMap FVarId Bool := {}
   /-- in a thread of its own, which starts no other one -/
   inThread : Bool := false
+  /-- called routines whose paths could not be joined at the return -/
+  noJoin : List Nat := []
+  /-- called routines, and whether their paths could be joined as far as the code shows -/
+  called : List (Nat × Bool) := []
   nat : Std.HashMap FVarId (Expr × Array FVarId) := {}
 
 abbrev X := ReaderT Cx (StateRefT ES MetaM)
