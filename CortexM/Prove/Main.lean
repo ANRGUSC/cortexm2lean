@@ -708,13 +708,13 @@ def joinCall (cont : MVarId → X Unit) (g : MVarId) (w : WPv) (a len : Nat) (d 
         if same then mkEqRefl v else
           let some (n, hc) ← clzHere x (wordLit? v) | do
             cmLog fun _ => return s!"call: no count of leading zeros of {← ppExpr x} on the path\n{← ppGoal k}"
-            throwError "call: the result is not the count of leading zeros"
+            throwError "call: no count of leading zeros on path {eqs.size} of {ks.size}"
           let goal ← mkEq (← mkAppM ``BitVec.toNat #[v]) (mkNatLit n)
           -- a result without variables is evaluated; any other is for the linear solver
           let hv? ← if v.hasFVar then pure (← (omegaProve goal).run #[]).1 else observing? (m := MetaM) (decideChecked goal)
           let some hv := hv? | do
             cmLog fun _ => return s!"call: the result is not {n} on the path\n{← ppGoal k}"
-            throwError "call: the result is not the count of leading zeros"
+            throwError "call: the result is not the count {n} on path {eqs.size} of {ks.size}"
           mkAppM ``BitVec.eq_of_toNat_eq #[← mkEqTrans hv (← mkEqSymm hc)]
       eqs := eqs.push h
       ends := ends.push k
