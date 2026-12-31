@@ -78,7 +78,7 @@ unsafe def mkCx (imgE : Expr) : MetaM Cx := do
       sctx := sctx.setSimpTheorems (sctx.simpTheorems.push (← ({} : SimpTheorems).add (.fvar d.fvarId) #[] d.toExpr))
   let mut own : Simp.Simprocs := {}
   for n in #[``divLt, ``divLe, ``linAdd, ``linSub, ``linNeg, ``litFirst, ``msbLit, ``extApp, ``setApp, ``shrApp, ``maskLit, ``andMasks, ``orMask] do own ← own.add n true
-  return { image, imgE, sctx, procs := #[procs, own], failed := ← IO.mkRef none }
+  return { image, imgE, sctx, procs := #[procs, own] }
 
 /-- Names of the definitions that a contract is made of. -/
 partial def ownDefs (n : Name) : MetaM (Array Name) := do
@@ -437,115 +437,9 @@ def isolated (g : MVarId) (act : MVarId → X Unit) : X Unit := do
   modify fun s => { s with nat := nat }
   g.assign h
 
-/-- Add the constant `n` of other environments, and all that it needs. The kernel checks each of them here. -/
-partial def adopt (srcs : Array Environment) (n : Name) : CoreM Unit := do
-  if (← getEnv).contains n then return
-  let some info := srcs.findSome? fun e => e.find? n | throwError "unknown constant {n}"
-  for c in info.getUsedConstantsAsSet do adopt srcs c
-  match info with
-  | .thmInfo v => addDecl (.thmDecl v)
-  | .defnInfo v => addDecl (.defnDecl v)
-  | _ => throwError "constant {n}"
-
-/-- A path in a thread of its own. `task` is dropped when its theorems are in the main thread, and with it the thread's environment. -/
-structure Job where
-  task : IO.Ref (Option (Task (Except Exception (Expr × Environment))))
-  proof : IO.Ref (Option Expr)
-
-/-- The paths in threads that are not taken over yet. -/
-initialize running : IO.Ref (Array Job) ← IO.mkRef #[]
-
-/-- Below this resident memory (in kB) a path may get a thread: half of the 6 GB that one proof may use. A thread saves time, but what it
-built stays in memory until the main thread takes it over, so above this the paths run one after the other. -/
-def threadsBelow : Nat := 3 * 1024 * 1024
-
-/-- Resident memory of this process in kB. `none` where the system doesn't tell: then there are no threads. -/
-def residentKB : IO (Option Nat) := do
-  try
-    for l in ← IO.FS.lines "/proc/self/status" do
-      if l.startsWith "VmRSS:" then return (l.splitOn " ").findSome? (·.toNat?)
-    return none
-  catch _ => return none
-
-/-- Wait for the thread, have the kernel check its theorems here, and let go of its environment. -/
-def Job.collect (j : Job) : CoreM Unit := do
-  let some t ← j.task.get | return
-  j.task.set none
-  match ← IO.wait t with
-  | .ok (h, env) =>
-    for c in h.getUsedConstants do adopt #[env] c
-    j.proof.set (some h)
-  | .error e => throw e
-
-/-- Processor time of this process so far, all threads together, in ms (Linux counts it in units of 10 ms). -/
-def cpuMs : IO (Option Nat) := do
-  try
-    -- the name of the program is in parentheses and may contain spaces: count from its end
-    let rest := ((← IO.FS.readFile "/proc/self/stat").splitOn ")").getLast!
-    let xs := (rest.splitOn " ").toArray
-    let (some u, some k) := (xs[12]?.bind (·.toNat?), xs[13]?.bind (·.toNat?)) | return none
-    return some (10 * (u + k))
-  catch _ => return none
-
-/-- Wall time and processor time in ms at the last look, and whether a core was idle then. -/
-initialize lastLook : IO.Ref (Nat × Nat × Bool) ← IO.mkRef (0, 0, false)
-
-/-- Whether less than one and a half cores were in use over the last second or more. The kernel checks finished paths beside the main
-thread, and where that keeps the second core busy a path in a thread only slows both down. Not known yet, or not told: no. -/
-def coreIdle : IO Bool := do
-  let some cpu ← cpuMs | return false
-  let now ← IO.monoMsNow
-  let (t, c, idle) ← lastLook.get
-  if t == 0 then lastLook.set (now, cpu, false); return false
-  if now - t < 1000 then return idle
-  let idle := 2 * (cpu - c) < 3 * (now - t)
-  lastLook.set (now, cpu, idle)
-  return idle
-
-/-- Stop the threads of a run that has failed and wait until they have: their theorems, errors and memory are not for the next run. -/
-def stopThread (cx : Cx) (ex : Exception) : CoreM Unit := do
-  cx.failed.modify (·.or (some ex))
-  for j in ← running.get do
-    if let some t ← j.task.get then discard <| IO.wait t
-    j.task.set none
-  running.set #[]
-
-/-- Prove `g` in a thread of its own if there is memory for it, otherwise here. The result is the action that waits for the proof and
-assigns `g`. A thread also needs an idle core, see `coreIdle`. It leaves out the kernel; `adopt` has the kernel check its theorems in the main thread. A thread starts no other one. -/
-def forked (g : MVarId) (act : MVarId → X Unit) : X (X Unit) := do
-  let here : X (X Unit) := do isolated g act; return pure ()
-  if (← get).inThread then return ← here
-  -- take over what is done
-  let mut left := #[]
-  for j in ← running.get do
-    match ← j.task.get with
-    | none => pure ()
-    | some t => if ← IO.hasFinished t then j.collect else left := left.push j
-  running.set left
-  -- one for each core: more would only wait, and start later without a look at the memory
-  if left.size ≥ 2 then return ← here
-  if (← residentKB).getD threadsBelow ≥ threadsBelow then return ← here
-  unless ← coreIdle do return ← here
-  let cx ← read; let es ← get
-  let mc ← readThe Meta.Context; let ms ← getThe Meta.State
-  let body (_ : Unit) : CoreM (Expr × Environment) := do
-    let run : MetaM (Expr × Environment) := do
-      let _ ← ((isolated g act).run cx).run { es with inThread := true }
-      return (← instantiateMVars (mkMVar g), ← getEnv)
-    try withOptions (fun o => o.setBool `debug.skipKernelTC true) (run.run' mc ms)
-    catch ex => cx.failed.modify (·.or (some ex)); throw ex
-  let f ← Core.wrapAsync body none
-  let j : Job := { task := ← IO.mkRef (some (← EIO.asTask (f ()))), proof := ← IO.mkRef none }
-  running.modify (·.push j)
-  return do
-    j.collect
-    let some h ← j.proof.get | throwError "path without a proof"
-    g.assign h
-
 /-- Run all paths, and `finish` each goal at the return address. After a split, each path is a theorem of its own. -/
 partial def runAll (finish : MVarId → X Unit) (g : MVarId) : X Unit := do
   if (← get).steps > (← read).maxSteps then throwError "step limit"
-  if let some ex ← (← read).failed.get then throw ex
   let ty := (← instantiateMVars (← g.getType)).consumeMData
   match wp? ty with
   | none => finish g
@@ -611,17 +505,13 @@ partial def runAll (finish : MVarId → X Unit) (g : MVarId) : X Unit := do
         let n := (← get).opens.getD a 0 + 1
         modify fun s => { s with opens := s.opens.insert a n, due := if s.summ then none else some a }
         loopStat.modify fun s => { s with opens := max s.opens n }
-      -- the processor has a second core
-      let joins ← new.pop.mapM fun g => forked g (runAll finish)
-      if let some g := new.back? then isolated g (runAll finish)
-      for j in joins do j
+      -- One after the other. Threads for paths save time only when many run at once, and then what they built fills the memory.
+      for g in new do isolated g (runAll finish)
 
 /-- Case split on the shape of the input, given by the parameters. -/
 elab "cm_shape" : tactic => do
   startEnv.set (some (← getEnv))
   codeCache.set {}; loopStat.set {}; asked.set {}
-  running.set #[]
-  lastLook.set (0, 0, false)
   tableLits.set {}
   let g ← getMainGoal
   let ty ← instantiateMVars (← g.getType)
@@ -1542,7 +1432,6 @@ elab "cm_run" : tactic => do
     let (_, st) ← try ((runAll finish g).run cx).run {} catch ex => do
       -- an unknown number of iterations, or one that this path could not count: once more with loop summaries
       unless ← (anyLoop.run cx).run' {} do throw ex
-      stopThread cx ex
       cmLog fun _ => return s!"with loop summaries, since: {← ex.toMessageData.toString}"
       saved.restore
       let cx ← unsafe mkCx imgE
