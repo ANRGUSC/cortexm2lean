@@ -762,6 +762,20 @@ theorem clz_cases (x : Word) (k : Nat) (hk : k ≤ 32) :
     by_cases h : k ≤ x.clz.toNat
     · exact .inl ⟨Nat.lt_of_lt_of_le hlt (Nat.pow_le_pow_right (by omega) (by omega)), h⟩
     · exact .inr ⟨Nat.le_trans (Nat.pow_le_pow_right (by omega) (by omega)) hge, by omega⟩
+/-- A word between two neighbouring powers of two has its leading zeros counted. `p` and `q` are the powers as literals. -/
+theorem clz_of_range (x : Word) (k p q : Nat) (hk : Nat.ble k 31 = true) (hp : Nat.beq p (2 ^ (31 - k)) = true) (hq : Nat.beq q (2 ^ (32 - k)) = true)
+    (h1 : p ≤ x.toNat) (h2 : x.toNat < q) : x.clz.toNat = k := by
+  have hk := Nat.le_of_ble_eq_true hk
+  rw [Nat.eq_of_beq_eq_true hp] at h1; rw [Nat.eq_of_beq_eq_true hq] at h2
+  have a := clz_cases x k (by omega)
+  have b := clz_cases x (k + 1) (by omega)
+  rw [show 32 - (k + 1) = 31 - k by omega] at b
+  omega
+theorem clz_of_zero (x : Word) (h : x.toNat < 1) : x.clz.toNat = 32 := by
+  have h1 : x.clz.toNat ≤ 32 := by have := BitVec.clz_le (x := x); simpa [BitVec.le_def] using this
+  have a := clz_cases x 32 (by omega)
+  simp only [Nat.sub_self, Nat.pow_zero] at a
+  omega
 theorem pair_or (hi lo : Word) : hi.toNat <<< 32 ||| lo.toNat = hi.toNat * 4294967296 + lo.toNat := by
   rw [← Nat.shiftLeft_add_eq_or_of_lt lo.isLt, Nat.shiftLeft_eq]
 @[cm_val] theorem beq_word_false (x y : Word) : ((x == y) = false) = ¬ (x = y) := by simp

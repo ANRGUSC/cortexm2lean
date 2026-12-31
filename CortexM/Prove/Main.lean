@@ -501,6 +501,204 @@ def forked (g : MVarId) (act : MVarId → X Unit) : X (X Unit) := do
     let some h ← j.proof.get | throwError "path without a proof"
     g.assign h
 
+/-- What one instruction made of a path. -/
+inductive Stepped where
+  /-- at the return address of the function -/
+  | stop
+  /-- the facts exclude this path -/
+  | closed
+  | next (gs : Array MVarId)
+
+/-- One instruction: the rule, the new facts, and a case split where the rule asks for one. -/
+def stepPaths (g : MVarId) (w : WPv) : X Stepped := do
+  -- the lemma about the instruction must outlive a failed step
+  if let some a := wordLit? w.pc then discard <| site a
+  let saved ← Meta.saveState
+  let nst := (← get).steps; cmLog fun _ => return s!"{← IO.monoMsNow} pc {(wordLit? w.pc).getD 0} steps {nst}"
+  modify fun s => { s with want := none, fresh := #[], loops := true }
+  let res : Except MessageData (Option (Array MVarId)) ← (try return .ok (← stepWP g w) catch ex => return .error ex.toMessageData)
+  modify fun s => { s with loops := false }
+  match res with
+  | .ok none => return .stop
+  | .ok (some new) =>
+    let fresh := (← get).fresh
+    let mut new' := #[]
+    for g in new do
+      match fresh.find? (·.1 == g) with
+      | none => new' := new'.push g
+      | some (_, h) => if let some g ← absorb g h then new' := new'.push g
+    return .next new'
+  | .error msg =>
+    let st ← get
+    saved.restore
+    set { st with want := none }
+    let new? ← match st.want with
+      | none => pure none
+      | some wt => splitFor g wt
+    match new? with
+    | some new => return .next new
+    | none =>
+      -- a path that is not possible
+      let (h?, _) ← g.withContext (refuteFacts.run #[])
+      match h? with
+      | some h => g.withContext do g.assign (← mkFalseElim (← g.getType) h)
+                  return .closed
+      | none =>
+        let some new ← splitFor g (.vars (← g.withContext exponents)) | throwError "at {w.pc}: {msg}\n{← ppGoal g}"
+        return .next new
+
+/-- Whether the code at `a` is a small routine without loops, calls and memory accesses other than its own `push` and `pop`: at most 64
+instructions, every way through them ends in a return. The result of such a routine is a function of its arguments. -/
+def leafRoutine (a : Nat) : X Bool := do
+  let img := (← read).image
+  let mut seen : Std.HashSet Nat := {}
+  -- depth first, with the instructions that the current way has passed: one of them again is a loop
+  let mut todo : Array (Nat × List Nat) := #[(a, [])]
+  let mut n := 0
+  while !todo.isEmpty do
+    let (a, way) := todo.back!; todo := todo.pop
+    if way.contains a then return false
+    n := n + 1
+    if n > 4096 then return false
+    seen := seen.insert a
+    if seen.size > 64 then return false
+    let some (i, len) := instr img (BitVec.ofNat 32 a) | return false
+    let nxt := a + len.toNat
+    match i with
+    | .nop | .alu .. | .mov .. | .mvn .. | .test .. | .shift .. | .un .. | .ext .. | .mul .. => todo := todo.push (nxt, a :: way)
+    | .stm rn wb db _ => if rn == 13 && wb && db then todo := todo.push (nxt, a :: way) else return false
+    | .ldm rn wb db _ pc =>
+      unless rn == 13 && wb && !db do return false
+      unless pc do todo := todo.push (nxt, a :: way)
+    | .bx rm => unless rm == 14 do return false
+    | .b c d =>
+      let t := (BitVec.ofNat 32 a + 4 + d).toNat
+      todo := todo.push (t, a :: way)
+      unless c matches .al do todo := todo.push (nxt, a :: way)
+    | _ => return false
+  return true
+
+/-- Run the paths of a called routine up to its return. A goal that is back at `ret` with the stack pointer of the call is kept in `kept`
+and not run further. -/
+partial def toReturn (ret : Nat) (sp : Expr) (fuel : IO.Ref Nat) (kept : IO.Ref (Array MVarId)) (g : MVarId) : X Unit := do
+  let ty := (← instantiateMVars (← g.getType)).consumeMData
+  let some w := wp? ty | throwError "call: no state"
+  let some a := wordLit? w.pc | throwError "call: jump"
+  if a == ret then
+    unless w.r.isAppOfArity ``regs 16 && w.r.getAppArgs[13]! == sp do throwError "call: stack"
+    kept.modify (·.push g)
+    return
+  if ← fuel.modifyGet fun n => (n == 0, n - 1) then throwError "call: too long"
+  match ← stepPaths g w with
+  | .stop => throwError "call: end of the function"
+  | .closed => return
+  | .next new => for g in new do toReturn ret sp fuel kept g
+
+/-- The leading zeros of the word `x` as the facts of this path give them: the count and a proof of `x.clz.toNat = count`. With a `hint`
+only that count is tried. -/
+def clzHere (x : Expr) (hint : Option Nat) : X (Option (Nat × Expr)) := do
+  let xn ← mkAppM ``BitVec.toNat #[x]
+  let prove (p : Expr) : X (Option Expr) := do return (← (omegaProve p).run #[]).1
+  let below (j : Nat) : X (Option Expr) := do prove (← mkAppM ``LT.lt #[xn, mkNatLit (2 ^ j)])
+  -- the highest bit that is set is bit `j - 1`
+  let top (j : Nat) : X (Option (Nat × Expr)) := do
+    let some h2 ← below j | return none
+    if j == 0 then return some (32, mkApp2 (mkConst ``clz_of_zero) x h2)
+    let some h1 ← prove (← mkAppM ``LE.le #[mkNatLit (2 ^ (j - 1)), xn]) | return none
+    let k := 32 - j
+    return some (k, mkAppN (mkConst ``clz_of_range) #[x, mkNatLit k, mkNatLit (2 ^ (j - 1)), mkNatLit (2 ^ j), boolRfl, boolRfl, boolRfl, h1, h2])
+  if let some k := hint then
+    if k ≤ 32 then return ← top (32 - k) else return none
+  let mut lo := 0; let mut hi := 32
+  while lo < hi do
+    let mid := (lo + hi) / 2
+    if (← below mid).isSome then hi := mid else lo := mid + 1
+  top lo
+
+/-- A call of a small routine without loops and memory accesses (`leafRoutine`), whose paths differ at the return only in the result and
+in registers and flags that a caller may not rely on. If the result is on every path the same value, or on every path the count of leading
+zeros of the argument, the rest of the function is proved once, for that result and for any scratch registers and flags, as a theorem of
+its own, and each path of the routine ends with it. Without this the paths of the routine are multiplied by those of everything after it.
+`ret` is the return address. `false`: nothing was done, and the call is run as any other instruction. -/
+def joinCall (cont : MVarId → X Unit) (g : MVarId) (w : WPv) (a len : Nat) (d : Word) : X Bool := do
+  unless w.r.isAppOfArity ``regs 16 do return false
+  let st ← get
+  if st.probing then return false
+  let ret := a + len
+  let t := (BitVec.ofNat 32 a + 4 + d).toNat
+  if st.noJoin.contains t then return false
+  unless ← leafRoutine t do
+    modify fun s => { s with noJoin := t :: s.noJoin }
+    return false
+  let saved ← Meta.saveState
+  let giveUp (why : MessageData) : X Unit := do
+    cmLog fun _ => return s!"call not joined: {← why.toString}"
+    saved.restore
+    set { st with noJoin := t :: st.noJoin }
+  let x := w.r.getAppArgs[0]!
+  let sp := w.r.getAppArgs[13]!
+  -- everything up to the theorem about the rest is an attempt; what the rest of the function throws is not caught here
+  let rest? : Option Expr ← (try
+    let .next #[g1] ← stepPaths g w | throwError "call: step"
+    let kept ← IO.mkRef #[]
+    toReturn ret sp (← IO.mkRef 4000) kept g1
+    let ks ← kept.get
+    if ks.size < 2 then throwError "call: one path"
+    let ws ← ks.mapM fun k => do
+      let some w := wp? (← instantiateMVars (← k.getType)).consumeMData | throwError "call: no state"
+      pure w
+    let w0 := ws[0]!
+    let r0 := w0.r.getAppArgs
+    let here := (← g.getDecl).lctx
+    for (k, wi) in ks.zip ws do
+      unless wi.E == w0.E && wi.G == w0.G && wi.pc == w0.pc && wi.it == w0.it && wi.C == w0.C && wi.Q == w0.Q do throwError "call: states differ"
+      let ri := wi.r.getAppArgs
+      for j in [4, 5, 6, 7, 8, 9, 10, 11, 13, 14, 15] do
+        unless ri[j]! == r0[j]! do throwError "call: register {j} differs"
+      -- the theorem about the rest is stated where the call is: every path must still have what is known there
+      let lk := (← k.getDecl).lctx
+      unless here.all fun d => lk.contains d.fvarId do throwError "call: a path lost a fact or an input"
+    let same := ws.all fun wi => wi.r.getAppArgs[0]! == r0[0]!
+    let res := if same then r0[0]! else mkApp2 (mkConst ``BitVec.clz) (mkNatLit 32) x
+    let mut eqs := #[]
+    for (k, wi) in ks.zip ws do
+      let v := wi.r.getAppArgs[0]!
+      let h ← k.withContext do
+        if same then mkEqRefl v else
+          let some (n, hc) ← clzHere x (wordLit? v) | throwError "call: the result is not the count of leading zeros"
+          let (hv?, _) ← (omegaProve (← mkEq (← mkAppM ``BitVec.toNat #[v]) (mkNatLit n))).run #[]
+          let some hv := hv? | throwError "call: the result is not the count of leading zeros"
+          mkAppM ``BitVec.eq_of_toNat_eq #[← mkEqTrans hv (← mkEqSymm hc)]
+      eqs := eqs.push h
+    -- the rest of the function for this result, any scratch registers and any flags
+    let word := mkApp (mkConst ``BitVec) (mkNatLit 32)
+    let T ← g.withContext do
+      withLocalDeclsD #[(`a1, fun _ => pure word), (`a2, fun _ => pure word), (`a3, fun _ => pure word), (`a12, fun _ => pure word),
+          (`fl, fun _ => pure (mkConst ``Flags))] fun xs => do
+        let r := mkAppN (mkConst ``regs) (#[res, xs[0]!, xs[1]!, xs[2]!] ++ r0.extract 4 12 ++ #[xs[3]!] ++ r0.extract 13 16)
+        mkForallFVars xs ({ w0 with r := r, f := xs[4]! } : WPv).expr
+    if T.hasAnyFVar fun f => !here.contains f then throwError "call: the state at the return needs more than the call knows"
+    let rest ← g.withContext (mkFreshExprSyntheticOpaqueMVar T)
+    for ((k, wi), h) in (ks.zip ws).zip eqs do
+      k.withContext do
+        let ri := wi.r.getAppArgs
+        let inst := mkAppN rest #[ri[1]!, ri[2]!, ri[3]!, ri[12]!, wi.f]
+        let hr ← mkAppM ``regs_congr (#[h] ++ (← (ri.extract 1 16).mapM fun e => mkEqRefl e))
+        let pf ← mkAppM ``WP.cast #[hr, ← mkEqRefl wi.f, ← mkEqRefl wi.C, inst]
+        unless ← isDefEq (← inferType pf) (← k.getType) do throwError "call: the paths do not fit the theorem about the rest"
+        k.assign pf
+    cmLog fun _ => return s!"call joined: {ks.size} paths, result {if same then "equal" else "leading zeros"}"
+    pure (some rest)
+  catch ex =>
+    if (← (← read).failed.get).isSome then throw ex
+    giveUp ex.toMessageData
+    pure none)
+  let some rest := rest? | return false
+  isolated rest.mvarId! fun m => do
+    let (_, m) ← m.introN 5
+    cont m
+  return true
+
 /-- Run all paths, and `finish` each goal at the return address. After a split, each path is a theorem of its own. -/
 partial def runAll (finish : MVarId → X Unit) (g : MVarId) : X Unit := do
   if (← get).steps > (← read).maxSteps then throwError "step limit"
@@ -529,41 +727,15 @@ partial def runAll (finish : MVarId → X Unit) (g : MVarId) : X Unit := do
             return ← runAll finish g
     else if let (some _, some a) := ((← get).due, wordLit? w.pc) then
       if ← summaryDue g w a then throwError "a loop with a summary"
-    -- the lemma about the instruction must outlive a failed step
-    if let some a := wordLit? w.pc then discard <| site a
-    let saved ← Meta.saveState
-    let nst := (← get).steps; cmLog fun _ => return s!"{← IO.monoMsNow} pc {(wordLit? w.pc).getD 0} steps {nst}"
-    modify fun s => { s with want := none, fresh := #[], loops := true }
-    let res : Except MessageData (Option (Array MVarId)) ← (try return .ok (← stepWP g w) catch ex => return .error ex.toMessageData)
-    modify fun s => { s with loops := false }
-    let new ← match res with
-      | .ok none => finish g; return
-      | .ok (some new) =>
-        let fresh := (← get).fresh
-        let mut new' := #[]
-        for g in new do
-          match fresh.find? (·.1 == g) with
-          | none => new' := new'.push g
-          | some (_, h) => if let some g ← absorb g h then new' := new'.push g
-        pure new'
-      | .error msg =>
-        let st ← get
-        saved.restore
-        set { st with want := none }
-        let new? ← match st.want with
-          | none => pure none
-          | some wt => splitFor g wt
-        match new? with
-        | some new => pure new
-        | none =>
-          -- a path that is not possible
-          let (h?, _) ← g.withContext (refuteFacts.run #[])
-          match h? with
-          | some h => g.withContext do g.assign (← mkFalseElim (← g.getType) h)
-                      return
-          | none =>
-            let some new ← splitFor g (.vars (← g.withContext exponents)) | throwError "at {w.pc}: {msg}\n{← ppGoal g}"
-            pure new
+    -- a called routine whose paths meet again at its return
+    if let some a := wordLit? w.pc then
+      if let some s ← site a then
+        if let .bl d := s.i then
+          if ← joinCall (runAll finish) g w a s.len d then return
+    let new ← match ← stepPaths g w with
+      | .stop => finish g; return
+      | .closed => return
+      | .next new => pure new
     if let #[g] := new then runAll finish g
     else
       if let some a := wordLit? w.pc then

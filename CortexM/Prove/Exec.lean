@@ -75,6 +75,8 @@ structure ES where
   firsts : Std.HashMap FVarId Bool := {}
   /-- in a thread of its own, which starts no other one -/
   inThread : Bool := false
+  /-- called routines whose paths could not be joined at the return -/
+  noJoin : List Nat := []
   nat : Std.HashMap FVarId (Expr × Array FVarId) := {}
 
 abbrev X := ReaderT Cx (StateRefT ES MetaM)
