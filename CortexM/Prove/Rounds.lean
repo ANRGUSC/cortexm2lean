@@ -152,9 +152,12 @@ def byHalves (t m : Expr) : MetaM (Option Expr) := do
   let (some (a, b), some (c, d)) := (half? x, half? y) | return none
   let want ← mkEq t m
   let h := mkAppN (mkConst n) #[a, b, c, d]
-  if (← inferType h).eq?.any (·.2.2 == m) then return some (mkExpectedPropHint h want)
+  let same (h : Expr) : MetaM Bool := do
+    let some (_, _, r) := (← inferType h).eq? | return false
+    withReducibleAndInstances (isDefEq r m)
+  if ← same h then return some (mkExpectedPropHint h want)
   let h := mkAppN (mkConst n) #[c, d, a, b]
-  if (← inferType h).eq?.any (·.2.2 == m) then
+  if ← same h then
     let flip := mkApp2 (mkConst comm) x y
     let flip ← if low then mkCongrArg (← withLocalDeclD `z (mkConst ``Nat) fun z => do mkLambdaFVars #[z] (← mkAppM ``HMod.hMod #[z, mkNatLit 4294967296])) flip else pure flip
     return some (mkExpectedPropHint (← mkEqTrans flip h) want)

@@ -435,10 +435,16 @@ def isolated (g : MVarId) (act : MVarId → X Unit) : X Unit := do
       | fuel + 1, .lam .. => lambdaTelescope e fun _ b => do go b (← getLCtx) fuel
       | fuel + 1, .app .. =>
         for a in e.getAppArgs do if ← isProof a then go a lctx fuel
-        if e.isAppOfArity ``Eq.trans 6 || e.isAppOfArity ``Eq.mp 4 || e.isAppOfArity ``Eq.mpr 4 || e.isAppOf ``congrArg || e.isAppOf ``CortexM.Prove.case_no then
-          let sh (e : Expr) : MetaM String := do return ((toString (← ppExpr e)).replace "\n" " ").take 700 |>.toString
-          cmLog fun _ => do return s!"dbgtry {e.getAppFn.constName?} : {← sh (← inferType e)}"
-          for a in e.getAppArgs do if ← isProof a then cmLog fun _ => return s!"dbgtry ... {a.getAppFn.constName?} {← sh (← inferType a)}"
+        let sh (e : Expr) : MetaM String := do return ((toString (← ppExpr e)).replace "\n" " ").take 500 |>.toString
+        cmLog fun _ => do return s!"dbgtry {e.getAppFn.constName?} : {← sh (← inferType e)}"
+        let f ← inferType e.getAppFn
+        let mut f := f
+        for a in e.getAppArgs do
+          let .forallE _ d b _ := f | break
+          if ← isProof a then
+            let t ← inferType a
+            if t != d then cmLog fun _ => do return s!"dbgtry ARG {a.getAppFn.constName?} DIFF {firstDiff t d} IS {← sh t} WANT {← sh d}"
+          f := b.instantiate1 a
         let _ := Kernel.check (← getEnv) lctx e
       | _, _ => pure ()
     go h (← getLCtx) 60
