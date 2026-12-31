@@ -679,9 +679,13 @@ def joinCall (cont : MVarId → X Unit) (g : MVarId) (w : WPv) (a len : Nat) (d 
       let v := wi.r.getAppArgs[0]!
       let h ← k.withContext do
         if same then mkEqRefl v else
-          let some (n, hc) ← clzHere x (wordLit? v) | throwError "call: the result is not the count of leading zeros"
+          let some (n, hc) ← clzHere x (wordLit? v) | do
+            cmLog fun _ => return s!"call: no count of leading zeros of {← ppExpr x} on the path\n{← ppGoal k}"
+            throwError "call: the result is not the count of leading zeros"
           let (hv?, _) ← (omegaProve (← mkEq (← mkAppM ``BitVec.toNat #[v]) (mkNatLit n))).run #[]
-          let some hv := hv? | throwError "call: the result is not the count of leading zeros"
+          let some hv := hv? | do
+            cmLog fun _ => return s!"call: the result is not {n} on the path\n{← ppGoal k}"
+            throwError "call: the result is not the count of leading zeros"
           mkAppM ``BitVec.eq_of_toNat_eq #[← mkEqTrans hv (← mkEqSymm hc)]
       eqs := eqs.push h
     -- the rest of the function for this result, any scratch registers and any flags
