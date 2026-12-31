@@ -829,7 +829,7 @@ partial def runAll (finish : MVarId → X Unit) (g : MVarId) : X Unit := do
 /-- The theorem of a run in a thread, with the environment that has its parts and the tasks in which the kernel checks them. -/
 abbrev Proved := Expr × Environment × Array (Language.SnapshotTask Language.SnapshotTree)
 
-/-- Seconds for `otherRun`. A function that is proved path by path loses at most this time by the attempt. -/
+/-- Seconds for `otherRun`. A function that is proved path by path loses about this time at most: the run stops where Lean next looks for the signal. -/
 def otherSeconds : Nat := 90
 
 /-- `run` in a thread, with the states of Lean as they are here, as another way to prove `g`. If it succeeds, the theorem goes to `found` and
