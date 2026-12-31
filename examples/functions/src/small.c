@@ -94,5 +94,5 @@ __attribute__((noinline)) static uint32_t lz(uint32_t x) {
   if (x >> 31 == 0) n += 1;
   return n;
 }
-/* 1 if both words are below 65536, else 0. The routine is called twice; its paths must not be multiplied with each other. */
-uint32_t both_short(uint32_t a, uint32_t b) { return lz(a) >= 16 && lz(b) >= 16; }
+/* 1 if all three words are below 65536, else 0. The routine is called three times; its 33 paths must not be multiplied with each other. */
+uint32_t all_short(uint32_t a, uint32_t b, uint32_t c) { return lz(a) >= 16 && lz(b) >= 16 && lz(c) >= 16; }
