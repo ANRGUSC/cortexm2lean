@@ -35,10 +35,11 @@ python3 examples/functions/run.py                    # all example functions, al
 2. `Rules.lean`: one lemma per instruction form about `WP`, proved once from the machine model.
 3. `Exec.lean`, `Drive.lean`: a tactic that applies the lemmas from the entry to the return address. It keeps values in a
    linear normal form, shows each access to be inside a segment with `omega`, and splits the path at a condition that the
-   facts don't decide. Loops are unrolled, unless step 9 is needed and applies. What the
+   facts don't decide. Loops are unrolled, unless step 10 is needed and applies. What the
    conditions of a loop say about its counter is kept as one lower and one upper bound. After a split, each path is a theorem of its own,
    and the paths of a split run on both cores: a path in a thread of its own leaves out the kernel, and the main thread has the kernel check
-   every theorem it hands back. The first path that fails stops the others and its error is the one reported.
+   every theorem it hands back. When a path in a thread of its own fails, the others stop and its error is the one reported. A failure in
+   the main thread ends the proof without telling the threads to stop.
 4. `Main.lean`: at the return address, the remaining goals are about values and lists. They are closed by unfolding
    the contract, linear arithmetic, bit by bit comparison, truth tables, or enumeration.
 5. `Truth.lean`, `TruthTac.lean`: goals and conditions on at most 24 input bits are checked for all inputs at once. A
@@ -54,16 +55,21 @@ python3 examples/functions/run.py                    # all example functions, al
    parts that both sides have in common count as inputs. Exclusive ors of widened or joined words, and of three or more whole words,
    are also named alike on both sides for linear arithmetic: in the smallest width, operands sorted.
 8. `Refute.lean`: `refute_contract` looks for an input at the edges of the parameter types on which the code violates the
-   contract and proves `¬ MeetsContract ..` by running it in the kernel. `refute_contract_with` takes a given input.
-9. `Loop.lean`, `LoopTac.lean`: loops whose number of iterations is an unknown word. The only induction is the lemma `count_up`: if one
-   iteration leads from index `i` to `i + 1` or out of the loop, for every `i`, then the state at the start is fine. That `i + 1` doesn't wrap is
-   proved in the iteration, so the loop also ends. Trial runs of one iteration, which are thrown away, suggest what to claim at the head
-   of the loop: registers that grow by a constant per iteration, other registers that can hold anything, at most one store per
-   segment and iteration, each next to the last one, and bounds on `i` read off the condition to stay in the loop. `fill off n g f`
-   describes what such a loop has stored: `n` bytes from `off` on are a function `g` of the index, the others are as before. A trial run is
-   only a guess: the claims are proved with the lemmas of `Loop.lean`, and the kernel checks them. Summaries are the last resort: a function is first
-   run without them, and once more with them, inside the same time limit, if that fails or if a path comes back to a loop whose
-   exit was open, the loop has a summary, and no bound of 64 iterations follows from the facts. The last message of a proof says how many summaries it used.
+   contract and proves `¬ MeetsContract ..` by running it in the kernel, up to 2000 steps in one piece.
+9. `Chunks.lean`: `refute_contract_with` takes a given input, and its run may be long (up to 100000 steps). Every 250 steps the state is
+   written out as numbers: the registers, PC, flags, Q, ITSTATE, and the bytes stored so far, one entry per address. Each piece is a lemma
+   of its own that the kernel evaluates from one written-out state to the next, so neither its memory nor its time depends on the steps
+   before it. The instructions of the run are decoded once. What is not written out (mode, masks, exclusive monitor, device reads and
+   trace) is proved to stay as at entry, once for all instructions, for a call without device regions in Thread mode.
+10. `Loop.lean`, `LoopTac.lean`: loops whose number of iterations is an unknown word. The only induction is the lemma `count_up`: if one
+    iteration leads from index `i` to `i + 1` or out of the loop, for every `i`, then the state at the start is fine. That `i + 1` doesn't wrap is
+    proved in the iteration, so the loop also ends. Trial runs of one iteration, which are thrown away, suggest what to claim at the head
+    of the loop: registers that grow by a constant per iteration, other registers that can hold anything, at most one store per
+    segment and iteration, each next to the last one, and bounds on `i` read off the condition to stay in the loop. `fill off n g f`
+    describes what such a loop has stored: `n` bytes from `off` on are a function `g` of the index, the others are as before. A trial run is
+    only a guess: the claims are proved with the lemmas of `Loop.lean`, and the kernel checks them. Summaries are the last resort: a function is first
+    run without them, and once more with them, inside the same time limit, if that fails or if a path comes back to a loop whose
+    exit was open, the loop has a summary, and no bound of 64 iterations follows from the facts. The last message of a proof says how many summaries it used.
 
 Nothing in the rules or tactics names a function. If a step has no rule or a goal stays open, there is no theorem, and
 the tool reports the cause.
@@ -93,11 +99,13 @@ macros, no messages of compilers, no contract text. All of that stays in `CORTEX
 the cause of its row, and the run goes on.
 
 **Counterexamples.** For a function without a proof the tool tries inputs at the edges of the types. `CC2LEAN_COUNTEREXAMPLES` names a file with
-inputs written by hand for four functions of the development side; like the contracts it is not in this repository.
+inputs written by hand for functions of the development side, as JSON `{id: {"scalars": [..], "regions": [[bytes], ..]}}`; like the contracts it
+is not in this repository. For a function in that file no proof is tried: the run on the given input is checked in pieces (`Chunks.lean`).
+`python3 -m tools.prove ... --counterexample '{"scalars": [300], "regions": ["ff.."]}'` does the same for one function of your own.
 
 ## Limits
 
-- A loop with an unknown number of iterations has a summary if its registers and stores have the shape in step 9, it stays inside a
+- A loop with an unknown number of iterations has a summary if its registers and stores have the shape in step 10, it stays inside a
   stretch of at most 64 instructions with at most 4 branches, calls nothing, and is left by a comparison that is linear in the index. Fills, copies and bytewise changes in
   place are of this kind (`fill_from`, `invert_into`, `flip_bytes` in the examples, for buffers of any length). There is no summary for a value that is built up over the
   iterations (a sum, a checksum), for a loop that data ends (a search for a terminator), for stores from high to low addresses, for several stores to one
@@ -111,7 +119,11 @@ inputs written by hand for four functions of the development side; like the cont
   is part of the proof state (`Env.mon`): a `STREX` needs the open `LDREX` of the same address and size on its path, as the machine model
   refuses any other, and then stores and returns 0; after `CLREX` or a finished pair it returns 1 without a store. At entry the monitor is
   unknown, so a `STREX` before any `LDREX` or `CLREX` has no rule. The theorem leaves the monitor at return unconstrained.
+  A word or halfword exclusive at a pointer parameter can't be proved: the call contract allows any alignment, and the model faults on an
+  unaligned one.
 - No indirect call through a pointer that isn't known.
 - The normal form of `Wire.lean` is used to close goals and inside linear arithmetic. The executor does not yet rewrite every value
   into it while it runs.
+- A refutation needs an input on which the function returns and `post` is false. A fault, a run without end, or a run through `LDREX`,
+  `STREX`, `CLREX`, `CPS` or `MSR` on the given input is not turned into a theorem.
 - What the theorem assumes about hardware and callers is listed in [cohort.md](cohort.md#the-call-contract).
