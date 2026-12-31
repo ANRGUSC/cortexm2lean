@@ -890,6 +890,8 @@ def wordFact (h : Expr) : MetaM (Option (Expr × Option Nat × Option Nat × Exp
     else none
   match ty.getAppFnArgs with
   | (``Eq, #[α, l, r]) =>
+    -- also with the literal on the left
+    let (l, r, h) ← if r.isAppOfArity ``HShiftRight.hShiftRight 6 && !l.hasFVar then pure (r, l, ← mkEqSymm h) else pure (l, r, h)
     let (``HShiftRight.hShiftRight, #[_, cTy, _, _, y, c]) := l.getAppFnArgs | return none
     unless cTy.isConstOf ``Nat && (← isBV? α).isSome && !r.hasFVar do return none
     let some cn := lit c | return none

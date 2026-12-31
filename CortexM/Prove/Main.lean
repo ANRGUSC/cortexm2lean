@@ -2012,7 +2012,8 @@ elab "cm_run" : tactic => do
         saved.restore
         try run (!first) catch ex' =>
           cmLog fun _ => return s!"path end, table route {!first}: {((← ex'.toMessageData.toString).replace "\n" " ").take 400}"
-          throw ex
+          -- the cause is what the old route left open: the other one often has only "no goal about a long table" to say
+          throw (if first then ex' else ex)
     let found : IO.Ref (Option Proved) ← IO.mkRef none
     -- first without loop summaries, then once more with them
     let runs (join : Bool) (stat : IO.Ref LoopStat) (other : Option (IO.Ref (Option Exception) → IO.Ref (Option (Task Unit)) → MetaM Unit)) : MetaM ES := do
