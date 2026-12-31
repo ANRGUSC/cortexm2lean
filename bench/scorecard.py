@@ -10,7 +10,8 @@ import argparse, collections, json, pathlib, sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 PROFILES = {'armv6m': 'ARMv6-M', 'armv7m': 'ARMv7-M'}
-LABELS = ['unconditional', 'restricted', 'conditional', 'contradicted', 'unsupported', 'inconclusive']
+LABELS = ['unconditional', 'start-data', 'restricted', 'conditional', 'contradicted', 'unsupported', 'inconclusive']
+OPEN = ('unsupported', 'inconclusive')  # the labels that have a cause
 PROGRAMS = ['PD1', 'PD2', 'PD3', 'CD1', 'CD2']  # the five development programs of the frozen list for Cortex-M
 SAMPLES, VECTORS = 200, 64
 LIMITS = {'cores': 2, 'memory_mb': 6144, 'parallel': 2, 'seconds': 300}  # those of the scorecard
@@ -84,7 +85,7 @@ def programs(profile, evidence):
 def build():
     man, cov, coh, pro, prg = (load(p) for p in ('bench/manifest.json', 'evidence/instruction-coverage.json', 'evidence/cohort-dev.json',
                                                  'evidence/proofs-dev.json', 'evidence/programs-dev.json'))
-    out = {'scorecard': 1, 'tool': 'CortexM2Lean', 'side': 'development', 'made_by': 'bench/scorecard.py', 'profiles': {}, 'held_out': 'not run'}
+    out = {'scorecard': 1.1, 'scorecard_date': '2026-12-31', 'tool': 'CortexM2Lean', 'side': 'development', 'made_by': 'bench/scorecard.py', 'profiles': {}, 'held_out': 'not run'}
     for p, name in PROFILES.items():
         total = load(f'tests/machine/profiles/{p}.json')['count']
         r = {'name': name}
@@ -102,7 +103,7 @@ def build():
         m['2'] = count(v(lambda x: x['import']), n) if coh else None
         m['3'] = count(v(lambda x: x['import'] and x['agree'] == SAMPLES), n) if coh else None
         m['4'] = {**count(v(lambda x: x['label'] == 'unconditional'), n), 'labels': {k: v(lambda x: x['label'] == k) for k in LABELS},
-                  'causes': dict(sorted(collections.Counter(x['cause'] for x in fs.values() if x['label'] in LABELS[4:]).items(), key=lambda c: (-c[1], c[0])))} if pro else None
+                  'causes': dict(sorted(collections.Counter(x['cause'] for x in fs.values() if x['label'] in OPEN).items(), key=lambda c: (-c[1], c[0])))} if pro else None
         full = [x for x in r.get('programs', {}).values() if x['label'] == 'unconditional']
         m['5'] = {'automatic': count(sum(not x['assisted'] for x in full), len(PROGRAMS)), 'assisted': count(sum(x['assisted'] for x in full), len(PROGRAMS))} if prg else None
         m['6'] = count(v(lambda x: x['admitted']), SAMPLES * n) if pro else None
@@ -147,8 +148,10 @@ def page(d):
     ms = [p['measures'] for p in ps]
     t = ['# Scorecard, development half', '',
          '*Made by `bench/scorecard.py` from the files in `evidence/`. Don\'t edit it by hand.*', '',
-         'Six measures of the CC2Lean scorecard, version 1, on the 50 shared development functions and 5 development programs. '
+         'Six measures of the CC2Lean scorecard, version 1.1, on the 50 shared development functions and 5 development programs. '
          'The two profiles are separate rows, and nothing is averaged. **Held-out half: not run yet.**', '',
+         'Version 1.1 was adopted on 2026-12-31, after development results were known. It changes one thing: functions proved from the start data of their image are '
+         'a class of their own, `start-data`, shown beside measure 4 and never added to it.', '',
          table(['Profile', '1 Instruction semantics', '1, modelled only', '2 Exact-byte import', '3 Reference agreement', '4 Checked properties',
                 '5 Complete guarantees, automatic', '5, assisted', '6 Proof admission'],
                [[f"**{p['name']}**", cell(m['1']), m['1']['modelled_only'] if m['1'] else 'not measured', cell(m['2']), cell(m['3']), cell(m['4']),
@@ -167,7 +170,9 @@ def page(d):
         t += [table(['Profile', *LABELS], [[p['name'], *m['4']['labels'].values()] for p, m in zip(ps, ms)]), '',
               'Contradicted means that Lean checked a proof that the code breaks its contract on some input, because the original code disagrees with its own documentation. '
               'The input can be given by hand (`evidence/proofs-dev.json` says which). '
-              'Conditional means that the proof needs the values that the ELF gives to writable globals. Unconditional proofs hold for any values.', '',
+              'Unconditional proofs hold for any values of writable globals. '
+              'Start-data means that the theorem has exactly one premise, the same for every function: every writable section of the ELF, whole, holds its start values at the call. It says nothing about other states, '
+              'and nothing checks that a caller is in such a state. The judge gives this label to that one statement only. A proof with any other premise is conditional and is not counted.', '',
               'The 5 minutes cover proof, witness and search for a counterexample. After that, a separate process checks each finished theorem once more. '
               + ' '.join(f"On {p['name']} this took at most {p['check_seconds']} seconds." for p in ps), '',
               'Causes of the unsupported and inconclusive rows:', '']
@@ -211,6 +216,7 @@ def readme(d):
         row('Functions imported from their ELF', lambda m: cell(m['2'])),
         row('Functions that agree with an emulator on 200 inputs each', lambda m: cell(m['3'])),
         row('Functions proved automatically', lambda m: cell(m['4'])),
+        row('Functions proved from the start data of their image, a separate class', lambda m: cell(m['4'] and count(m['4']['labels']['start-data'], m['4']['of']))),
         row('Programs proved from reset, with an agent-written proof', five)])
     if any(p['limits']['measures 4 and 6'] for p in ps):
         t += "\n\nSome of the unproved functions had less time than the scorecard allows, so this row can still rise ([details](docs/scorecard.md))."
@@ -237,7 +243,7 @@ def main():
             sys.exit('--rows needs --commit')
         a.rows.mkdir(parents=True, exist_ok=True)
         for p, r in d['profiles'].items():
-            row = {'scorecard': 1, 'tool': d['tool'], 'profile': r['name'], 'side': d['side'], 'commit': a.commit,
+            row = {'scorecard': d['scorecard'], 'scorecard_date': d['scorecard_date'], 'tool': d['tool'], 'profile': r['name'], 'side': d['side'], 'commit': a.commit,
                    'command': 'python3 tests/machine/coverage.py .lake/build/bin/thumb; python3 bench/run.py; python3 bench/prove.py; lake build Stm32 Programs',
                    'evidence': f'{URL}/tree/{a.commit}/evidence', **{k: r[k] for k in ('forms', 'functions', 'programs') if k in r}}
             (a.rows / f'cortexm2lean-{p}-dev.json').write_text(json.dumps(row, indent=1) + '\n')
