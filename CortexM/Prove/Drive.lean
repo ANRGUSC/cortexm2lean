@@ -1377,6 +1377,7 @@ where
     if let (``Mm.wr, #[o, s, x, m']) := m.getAppFnArgs then
       if let (some a, some n) := (natLit? o, byteAt.szOf s) then
         unless a ≤ j && j < a + n do
+          IO.eprintln "readByte skip"
           let h ← mkDecideProof (mkNot (mkAnd (leE o jE) (ltE jE (natAdd o (mkApp (mkConst ``Size.bytes) s)))))
           return ← mkAppOptM ``get_skip #[o, jE, s, x, m', v, h, ← readByte m' jE j v]
     mkExpectedTypeHint (← mkEqRefl v) (← mkEq (mkApp2 (mkConst ``Mm.get) m jE) v)
