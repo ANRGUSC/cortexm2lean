@@ -1273,13 +1273,12 @@ where
     let (hj, g2) ← g2.intro `hj
     let _ := hj
     let g2 ← rwSplice g2
-    if hasFill m then return ← solveFilled g2 depth
     -- offsets that were written
     let mut offs : Array Nat := #[]
     let mut c := m
     while c.isAppOfArity ``Mm.wr 4 do
       let #[o, s, _, c'] := c.getAppArgs | break
-      let some o := natLit? o | throwError "store at an offset that is not known"
+      let some o := natLit? o | if hasFill m then break else throwError "store at an offset that is not known"
       for k in [0:(byteAt.szOf s).getD 0] do
         unless offs.contains (o + k) do offs := offs.push (o + k)
       c := c'
@@ -1318,6 +1317,7 @@ where
         return m.mvarId!
       c2 := c'
     gr ← rwSplice gr
+    if hasFill c2 then return ← solveFilled gr depth
     let gs ← script gr (← `(tactic| ((try simp only [Mm.get]); (try simp only [List.getD_cons_zero, List.getD_cons_succ, getD_flat, getD_append, getD_slice, getD_take, getD_drop, List.length_reverse, bytes_length]); first | rfl | skip)))
     for g in gs do solveValue g depth
 
