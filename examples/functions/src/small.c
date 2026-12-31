@@ -90,6 +90,24 @@ void scale_e19(uint8_t *out, const uint8_t *in) {
   a += (uint64_t)(d5 * k3);
   out[16] = (uint8_t)a; out[17] = (uint8_t)(a >> 8); out[18] = (uint8_t)(a >> 16); out[19] = (uint8_t)(a >> 24);
 }
+/* Constant tables, written by tables.py. The first two answers come from a table at an index of 13 bits, for every argument. */
+#include "tables.h"
+/* Volume in a tank by the height of its float: one long table, and a mark for a height that the gauge does not have. */
+uint32_t gauge_volume(uint32_t height) { return height < 5000 ? gauge_curve[height] : 0xffff; }
+/* Price of a seat: the first table names the zone of the seat, the second one the price of the zone. Seats that don't exist cost nothing. */
+uint32_t seat_price(uint32_t seat) { return seat < 5888 ? zone_price[seat_zone[seat]] : 0; }
+/* Controls: a table of 64 entries, and comparisons without a table. They need no rule for long tables. */
+uint32_t latch_of(uint32_t key) { return key < 64 ? latch_code[key] : 99; }
+/* An organ: the pull of a stop and the wind that is left behind the bellows. The index is a product, which has no bound without the values of `pull`:
+   proved value by value, as before the rule for long tables, which must not come first here. */
+uint32_t organ_wind(uint32_t pull, uint32_t wind) { return pull < 60 ? wind >> bellows[(pull * (pull + 3)) >> 6] : 0; }
+/* The same with as many puffs as the table says, three units each. */
+uint32_t organ_puffs(uint32_t pull) {
+  uint32_t sum = 0;
+  if (pull < 70) for (uint32_t n = bellows[(pull * pull) >> 6]; n; n--) { sum += 3; __asm__ volatile("" : "+r"(sum)); }
+  return sum;
+}
+uint32_t frost_level(int32_t tenths) { return tenths < -150 ? 3 : tenths < -50 ? 2 : tenths < 0 ? 1 : 0; }
 /* Leading zeros of a word by halving, as a routine of its own: one path for each count. */
 __attribute__((noinline)) static uint32_t lz(uint32_t x) {
   uint32_t n = 0;
