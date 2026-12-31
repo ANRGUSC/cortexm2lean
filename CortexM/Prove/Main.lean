@@ -1,4 +1,4 @@
-import CortexM.Prove.LoopTac
+import CortexM.Prove.LoopCell
 import CortexM.Prove.Lists
 import CortexM.Prove.TruthTac
 /-! The tactic `prove_contract` for goals `MeetsContract image signature contract`. -/
@@ -515,7 +515,7 @@ partial def runAll (finish : MVarId → X Unit) (g : MVarId) : X Unit := do
       let isIn (h e : Nat) : Bool := match a? with | some a => h ≤ a && a ≤ e | none => false
       if (← get).atHead then modify fun s => { s with atHead := false } else
         if let some (ih, h, e) ← insideLoop? g then
-          if a? == some h then return ← closeLoop g w ih
+          if a? == some h then return ← closeAny g w ih
           unless isIn h e do
             let (g, eq?) ← leaveLoop g w ih
             match eq? with
@@ -524,11 +524,11 @@ partial def runAll (finish : MVarId → X Unit) (g : MVarId) : X Unit := do
                         return
         modify fun s => { s with unroll := s.unroll.filter fun (h, e) => isIn h e }
         if let some a := a? then
-          if let some g ← startLoop g w a then
+          if let some g ← startAny g w a then
             modify fun s => { s with atHead := true }
             return ← runAll finish g
     else if let (some _, some a) := ((← get).due, wordLit? w.pc) then
-      if ← summaryDue g w a then throwError "a loop with a summary"
+      if ← summaryDueAny g w a then throwError "a loop with a summary"
     -- the lemma about the instruction must outlive a failed step
     if let some a := wordLit? w.pc then discard <| site a
     let saved ← Meta.saveState
@@ -578,7 +578,7 @@ partial def runAll (finish : MVarId → X Unit) (g : MVarId) : X Unit := do
 /-- Case split on the shape of the input, given by the parameters. -/
 elab "cm_shape" : tactic => do
   startEnv.set (some (← getEnv))
-  codeCache.set {}; loopStat.set {}; asked.set {}
+  codeCache.set {}; loopStat.set {}; asked.set {}; askedCell.set {}
   running.set none
   tableLits.set {}
   let g ← getMainGoal
