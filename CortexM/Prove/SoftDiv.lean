@@ -378,6 +378,14 @@ theorem sub_wraps {x h : Word} (g : x.toNat < h.toNat) (h31 : h.toNat < 2 ^ 31) 
 theorem mi_zero {a : Word} : Cond.mi.holds (subFlags a 0#32 (a - 0#32)) = a.msb := by
   simp only [Cond.holds, subFlags, BitVec.sub_zero]
 
+/-- The half step with a shifted divisor above 2^31, in three pieces. -/
+theorem half1 {R0 D N S m one x s0 s1 s2 : Word} {f : Flags} : ∃ f', srun udivCode 7 (0xc0#32, ⟨R0, D, N, S, m, one, x, s0, s1, s2, f⟩) =
+    some (0xce#32, ⟨1#32 <<< ((31#32 &&& (S - 1#32)).toNat % 256), D, 31#32 &&& (S - 1#32), S - 1#32, m >>> 1, one, x, S - 1#32, s1, s2, f'⟩) := ⟨_, rfl⟩
+theorem half2 {one' D y S' m' one x s1 s2 : Word} {f : Flags} : ∃ f', srun udivCode 5 (0xce#32, ⟨one', D, y, S', m', one, x, S', s1, s2, f⟩) =
+    some (0xd8#32, ⟨one', D, x - m', (x - m').sshiftRight 31, m', one, x, S', (x - m').sshiftRight 31, one', f'⟩) := ⟨_, rfl⟩
+theorem half3 {one' D y a3 S' m' one x : Word} {f : Flags} : srun udivCode 2 (0xd8#32, ⟨one', D, y, a3, m', one, x, S', a3, one', f⟩) =
+    some (0xdc#32, ⟨one' &&& ~~~a3, D, y, a3, m', one, x, S', a3, one', subFlags y 0#32 (y - 0#32)⟩) := rfl
+
 section
 variable {d n s : Nat} {D N : Word} (hD : D.toNat = d) (hd : 0 < d)
 include hD hd
@@ -406,14 +414,6 @@ theorem half {S' one' m' one y Z a3 r6 s1 : Word} {f : Flags} {b : Nat} (hs : 1 
       rw [hn', Nat.mul_add_div hd, Nat.div_eq_of_lt (by omega), Nat.add_zero]
     · show y.toNat = _
       rw [hn', Nat.mul_add_mod, Nat.mod_eq_of_lt (by omega)]
-
-/-- The half step with a shifted divisor above 2^31, in three pieces. -/
-theorem half1 {R0 D N S m one x s0 s1 s2 : Word} {f : Flags} : ∃ f', srun udivCode 7 (0xc0#32, ⟨R0, D, N, S, m, one, x, s0, s1, s2, f⟩) =
-    some (0xce#32, ⟨1#32 <<< ((31#32 &&& (S - 1#32)).toNat % 256), D, 31#32 &&& (S - 1#32), S - 1#32, m >>> 1, one, x, S - 1#32, s1, s2, f'⟩) := ⟨_, rfl⟩
-theorem half2 {one' D y S' m' one x s1 s2 : Word} {f : Flags} : ∃ f', srun udivCode 5 (0xce#32, ⟨one', D, y, S', m', one, x, S', s1, s2, f⟩) =
-    some (0xd8#32, ⟨one', D, x - m', (x - m').sshiftRight 31, m', one, x, S', (x - m').sshiftRight 31, one', f'⟩) := ⟨_, rfl⟩
-theorem half3 {one' D y a3 S' m' one x : Word} {f : Flags} : srun udivCode 2 (0xd8#32, ⟨one', D, y, a3, m', one, x, S', a3, one', f⟩) =
-    some (0xdc#32, ⟨one' &&& ~~~a3, D, y, a3, m', one, x, S', a3, one', subFlags y 0#32 (y - 0#32)⟩) := rfl
 
 set_option maxHeartbeats 400000 in
 /-- After the first subtraction. -/
@@ -685,7 +685,7 @@ theorem WP.udiv32 (hE : E.Ok img G) {t : Word} (hc : HasCode img t udivCode) {j 
   obtain ⟨p, s', hp, hT, hq, hr⟩ := divides (D := d) (N := n) rfl rfl hdp (r2 := a2) (r3 := a3) (r4 := a4) (r5 := a5) (r6 := a6)
     (s0 := c'.load .w o) (s1 := c'.load .w (o + 4)) (s2 := c'.load .w (o + 8)) (f := f)
   have F : Frame G C j g o (g.at o) := ⟨hG, hj, rfl, by omega, align⟩
-  refine WP.same (same_set (slots_same ⟨n, d, a2, a3, a4, a5, a6, _, _, _, f⟩ rfl rfl rfl)) ?_
+  refine WP.same (same_set (slots_same (o := o) ⟨n, d, a2, a3, a4, a5, a6, _, _, _, f⟩ rfl rfl rfl)) ?_
   refine To.sound hE F hc hT ?_
   have hq' : s'.r0 = n / d := BitVec.eq_of_toNat_eq (by rw [hq]; exact (BitVec.toNat_udiv ..).symm)
   have hr' : s'.r1 = n % d := BitVec.eq_of_toNat_eq (by rw [hr]; exact (BitVec.toNat_umod ..).symm)
