@@ -615,6 +615,19 @@ def clzHere (x : Expr) (hint : Option Nat) : X (Option (Nat × Expr)) := do
     if (← below mid).isSome then hi := mid else lo := mid + 1
   top lo
 
+/-- Where two terms first differ: the way down by argument numbers and the two heads, in plain words for a log. -/
+partial def firstDiff (a b : Expr) : String :=
+  let head (e : Expr) : String := match e.getAppFn with
+    | .const n _ => (n.toString.splitOn ".").getLast!
+    | .fvar _ => "variable"
+    | .lit (.natVal n) => toString n
+    | _ => "term"
+  if a.getAppFn == b.getAppFn && a.getAppNumArgs == b.getAppNumArgs then
+    match (a.getAppArgs.zip b.getAppArgs).findIdx? fun (x, y) => x != y with
+    | some i => s!"{i} " ++ firstDiff a.getAppArgs[i]! b.getAppArgs[i]!
+    | none => "nowhere"
+  else s!"{head a} with {a.getAppNumArgs} against {head b} with {b.getAppNumArgs}"
+
 /-- A call of a small routine without loops and memory accesses (`leafRoutine`), whose paths differ at the return only in the result and
 in registers and flags that a caller may not rely on. If the result is on every path the same value, or on every path the count of leading
 zeros of the argument, the rest of the function is proved once, for that result and for any scratch registers and flags, as a theorem of
@@ -662,7 +675,7 @@ def joinCall (cont : MVarId → X Unit) (g : MVarId) (w : WPv) (a len : Nat) (d 
     let here := (← g.getDecl).lctx
     for (k, wi) in ks.zip ws do
       unless wi.E == w0.E && wi.G == w0.G && wi.pc == w0.pc && wi.it == w0.it && wi.Q == w0.Q do throwError "call: states differ"
-      unless wi.C == w0.C do throwError "call: memory differs"
+      unless wi.C == w0.C do throwError "call: memory differs at {firstDiff wi.C w0.C}"
       let ri := wi.r.getAppArgs
       for j in ([4, 5, 6, 7, 8, 9, 10, 11, 13, 14, 15] : List Nat) do
         unless ri[j]! == r0[j]! do throwError "call: register {j} differs"
@@ -679,7 +692,9 @@ def joinCall (cont : MVarId → X Unit) (g : MVarId) (w : WPv) (a len : Nat) (d 
           let some (n, hc) ← clzHere x (wordLit? v) | do
             cmLog fun _ => return s!"call: no count of leading zeros of {← ppExpr x} on the path\n{← ppGoal k}"
             throwError "call: the result is not the count of leading zeros"
-          let (hv?, _) ← (omegaProve (← mkEq (← mkAppM ``BitVec.toNat #[v]) (mkNatLit n))).run #[]
+          let goal ← mkEq (← mkAppM ``BitVec.toNat #[v]) (mkNatLit n)
+          -- a result without variables is evaluated; any other is for the linear solver
+          let hv? ← if v.hasFVar then pure (← (omegaProve goal).run #[]).1 else observing? (m := MetaM) (decideChecked goal)
           let some hv := hv? | do
             cmLog fun _ => return s!"call: the result is not {n} on the path\n{← ppGoal k}"
             throwError "call: the result is not the count of leading zeros"
