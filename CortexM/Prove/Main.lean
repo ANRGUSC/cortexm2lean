@@ -1,4 +1,4 @@
-import CortexM.Prove.LoopTac
+import CortexM.Prove.LoopCell
 import CortexM.Prove.Lists
 import CortexM.Prove.TruthTac
 /-! The tactic `prove_contract` for goals `MeetsContract image signature contract`. -/
@@ -436,7 +436,7 @@ def isolated (g : MVarId) (act : MVarId → X Unit) : X Unit := do
   -- the kernel checks the theorem in one of these tasks, which also holds its error if there is one
   modifyThe Core.State fun s => { s with snapshotTasks := tasks }
   -- what this path has learnt about loops is not for the next one, or the result would depend on which paths run in the other thread
-  modify fun s => { s with nat := nat, unroll := st.unroll, opens := st.opens, due := st.due, passed := st.passed, hopeless := st.hopeless, retry := st.retry, retries := st.retries, atHead := st.atHead }
+  modify fun s => { s with nat := nat, unroll := st.unroll, opens := st.opens, due := st.due, passed := st.passed, hopeless := st.hopeless, retry := st.retry, retries := st.retries, atHead := st.atHead, longTab := st.longTab }
   g.assign h
 
 /-- Add the constant `n` of other environments, and all that it needs. The kernel checks each of them here. -/
@@ -515,7 +515,7 @@ partial def runAll (finish : MVarId → X Unit) (g : MVarId) : X Unit := do
       let isIn (h e : Nat) : Bool := match a? with | some a => h ≤ a && a ≤ e | none => false
       if (← get).atHead then modify fun s => { s with atHead := false } else
         if let some (ih, h, e) ← insideLoop? g then
-          if a? == some h then return ← closeLoop g w ih
+          if a? == some h then return ← closeAny g w ih
           unless isIn h e do
             let (g, eq?) ← leaveLoop g w ih
             match eq? with
@@ -524,11 +524,11 @@ partial def runAll (finish : MVarId → X Unit) (g : MVarId) : X Unit := do
                         return
         modify fun s => { s with unroll := s.unroll.filter fun (h, e) => isIn h e }
         if let some a := a? then
-          if let some g ← startLoop g w a then
+          if let some g ← startAny g w a then
             modify fun s => { s with atHead := true }
             return ← runAll finish g
     else if let (some _, some a) := ((← get).due, wordLit? w.pc) then
-      if ← summaryDue g w a then throwError "a loop with a summary"
+      if ← summaryDueAny g w a then throwError "a loop with a summary"
     -- the lemma about the instruction must outlive a failed step
     if let some a := wordLit? w.pc then discard <| site a
     let saved ← Meta.saveState
@@ -578,7 +578,7 @@ partial def runAll (finish : MVarId → X Unit) (g : MVarId) : X Unit := do
 /-- Case split on the shape of the input, given by the parameters. -/
 elab "cm_shape" : tactic => do
   startEnv.set (some (← getEnv))
-  codeCache.set {}; loopStat.set {}; asked.set {}
+  codeCache.set {}; loopStat.set {}; asked.set {}; askedCell.set {}; cellRun.set false
   running.set none
   tableLits.set {}
   let g ← getMainGoal
@@ -808,6 +808,7 @@ def postGoal (table : Bool) : TacticM Unit := do
     else if i == 1 then
       evalTactic (← `(tactic| (first | exact True.intro | (simp only [roOk, List.drop_succ_cons, List.drop_zero, List.length_nil, List.length_cons, forall_const, reduceCtorEq, false_implies, Mm.get, implies_true, and_true, Nat.zero_add, Bool.true_eq_false]))))
     left := left ++ (← getUnsolvedGoals)
+  setGoals left
   if table then
     let open_ ← left.filterM fun g => return !(← asItStands g)
     if open_.length == left.length then throwError "no goal about a long table"
@@ -1678,8 +1679,11 @@ elab "cm_run" : tactic => do
       let first := (← get).longTab
       let saved ← Meta.saveState
       try run first catch ex =>
+        cmLog fun _ => return s!"path end, table route {first}: {((← ex.toMessageData.toString).replace "\n" " ").take 400}"
         saved.restore
-        try run (!first) catch _ => throw ex
+        try run (!first) catch ex' =>
+          cmLog fun _ => return s!"path end, table route {!first}: {((← ex'.toMessageData.toString).replace "\n" " ").take 400}"
+          throw ex
     let saved ← Meta.saveState
     let (_, st) ← try ((runAll finish g).run cx).run {} catch ex => do
       -- an unknown number of iterations, or one that this path could not count: once more with loop summaries

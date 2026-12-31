@@ -249,6 +249,7 @@ where
       | (``BitVec.extractLsb', #[_, o, n, a]) => viaEq e (← mkAppM ``tn_ext #[a, o, n])
       | (``BitVec.setWidth, #[_, v, a]) => viaEq e (← mkAppM ``BitVec.toNat_setWidth #[v, a])
       | (``BitVec.zeroExtend, #[_, v, a]) => viaEq e (← mkAppM ``BitVec.toNat_setWidth #[v, a])
+      | (``BitVec.truncate, #[_, v, a]) => viaEq e (← mkAppM ``BitVec.toNat_setWidth #[v, a])
       | (``BitVec.signExtend, #[_, v, a]) => viaEq e (← mkAppOptM ``tn_sext #[none, some v, some a])
       | (``HAppend.hAppend, #[_, _, _, _, a, b]) => viaEq e (← mkAppM ``tn_app #[a, b])
       | (``BitVec.append, #[_, _, a, b]) => viaEq e (← mkAppM ``tn_app #[a, b])
@@ -627,7 +628,8 @@ partial def nodeFacts (st : TSt) (root : Nat) : MetaM (Array Expr) := do
           out := out.push (mkExpectedPropHint (mkApp3 (mkConst ``read_lt) m szE addr)
             (← mkAppM ``LT.lt #[n.e, mkNatLit (2 ^ (8 * (sizeBytes? sz).getD 4))]))
     | .cast h =>
-      out := out.push h
+      -- in the words of the term: a truncation and `setWidth` are two unknowns for linear arithmetic
+      out := out.push (mkExpectedPropHint h (← mkEq n.e (ce 0)))
       todo := todo.push n.args[0]!
     | .same =>
       out := out.push (mkExpectedPropHint (← mkEqRefl n.e) (← mkEq n.e (ce 0)))
@@ -742,6 +744,12 @@ def blockVals (st : TSt) (N : Nat) (a hN hat : Expr) (hyps : Array Expr) (roots 
     | .mod k => if 0 < k && k < N && !cands.contains k then cands := cands.push k
     | _ => pure ()
   if 8 < N && !cands.contains 8 then cands := cands.push 8
+  -- blocks that end where the inputs end: with larger ones the last block would reach beyond a table whose length is no multiple of them
+  let fit := Id.run do
+    let mut k := 0
+    while k < 8 && (U + 1) % 2 ^ (k + 1) == 0 do k := k + 1
+    return k
+  if (U + 1) / 2 ^ fit ≤ 8192 && fit < N && !cands.contains fit then cands := cands.push fit
   let tRfl' := mkApp2 (mkConst ``Eq.refl [1]) (mkConst ``Bool) (mkConst ``true)
   let mut planned : Std.HashSet Nat := {}
   for o in cands do
