@@ -25,7 +25,7 @@ lake build CortexM.Prove checkproof
 python3 -m tools.prove --elf examples/functions/elf/clamp_u32-armv7m.elf --profile armv7m \
   --signature examples/functions/contracts/clamp_u32.json --contract examples/functions/contracts/clamp_u32.lean \
   --name clamp_u32.contract --out build/clamp        # exit code 0: proved
-python3 examples/functions/run.py                    # all 16 example functions, 15 of them on both profiles
+python3 examples/functions/run.py                    # all 17 example functions, 16 of them on both profiles
 ```
 
 ## How it works
@@ -37,7 +37,9 @@ python3 examples/functions/run.py                    # all 16 example functions,
    linear normal form, shows each access to be inside a segment with `omega`, and splits the path at a condition that the
    facts don't decide. Loops are unrolled, so only loops whose end follows from the facts and the path are possible. What the
    conditions of a loop say about its counter is kept as one lower and one upper bound. After a split, each path is a theorem of its own,
-   and the paths run one after the other, while the kernel checks finished ones. When a split replaces a word by one of its values, a fact
+   and at most two paths run in threads of their own, and a new one starts only while the process uses less than 3 GB, half of the limit. Above that they run one after the
+   other, because what a thread built stays in memory until the main thread takes it over. Threads leave out the kernel; the main thread has
+   the kernel check every theorem they hand back, as soon as it comes to the next split. When a split replaces a word by one of its values, a fact
    that is false for this value ends the path.
 4. `Main.lean`: at the return address, the remaining goals are about values and lists. They are closed by unfolding
    the contract, linear arithmetic, bit by bit comparison, truth tables, or enumeration.

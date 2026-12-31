@@ -437,9 +437,84 @@ def isolated (g : MVarId) (act : MVarId → X Unit) : X Unit := do
   modify fun s => { s with nat := nat }
   g.assign h
 
+/-- The first error of a path, so that the others stop. -/
+initialize pathFailed : IO.Ref (Option Exception) ← IO.mkRef none
+
+/-- Add the constant `n` of other environments, and all that it needs. The kernel checks each of them here. -/
+partial def adopt (srcs : Array Environment) (n : Name) : CoreM Unit := do
+  if (← getEnv).contains n then return
+  let some info := srcs.findSome? fun e => e.find? n | throwError "unknown constant {n}"
+  for c in info.getUsedConstantsAsSet do adopt srcs c
+  match info with
+  | .thmInfo v => addDecl (.thmDecl v)
+  | .defnInfo v => addDecl (.defnDecl v)
+  | _ => throwError "constant {n}"
+
+/-- A path in a thread of its own. `task` is dropped when its theorems are in the main thread, and with it the thread's environment. -/
+structure Job where
+  task : IO.Ref (Option (Task (Except Exception (Expr × Environment))))
+  proof : IO.Ref (Option Expr)
+
+/-- The paths in threads that are not taken over yet. -/
+initialize running : IO.Ref (Array Job) ← IO.mkRef #[]
+
+/-- Below this resident memory (in kB) a path may get a thread: half of the 6 GB that one proof may use. A thread saves time, but what it
+built stays in memory until the main thread takes it over, so above this the paths run one after the other. -/
+def threadsBelow : Nat := 3 * 1024 * 1024
+
+/-- Resident memory of this process in kB. `none` where the system doesn't tell: then there are no threads. -/
+def residentKB : IO (Option Nat) := do
+  try
+    for l in ← IO.FS.lines "/proc/self/status" do
+      if l.startsWith "VmRSS:" then return (l.splitOn " ").findSome? (·.toNat?)
+    return none
+  catch _ => return none
+
+/-- Wait for the thread, have the kernel check its theorems here, and let go of its environment. -/
+def Job.collect (j : Job) : CoreM Unit := do
+  let some t ← j.task.get | return
+  j.task.set none
+  match ← IO.wait t with
+  | .ok (h, env) =>
+    for c in h.getUsedConstants do adopt #[env] c
+    j.proof.set (some h)
+  | .error e => throw e
+
+/-- Prove `g` in a thread of its own if there is memory for it, otherwise here. The result is the action that waits for the proof and
+assigns `g`. The thread leaves out the kernel; `adopt` has the kernel check its theorems in the main thread. A thread starts no other one. -/
+def forked (g : MVarId) (act : MVarId → X Unit) : X (X Unit) := do
+  let here : X (X Unit) := do isolated g act; return pure ()
+  if (← get).inThread then return ← here
+  -- take over what is done
+  let mut left := #[]
+  for j in ← running.get do
+    match ← j.task.get with
+    | none => pure ()
+    | some t => if ← IO.hasFinished t then j.collect else left := left.push j
+  running.set left
+  -- one for each core: more would only wait, and start later without a look at the memory
+  if left.size ≥ 2 then return ← here
+  unless ((← residentKB).map (· < threadsBelow)).getD false do return ← here
+  let cx ← read; let es ← get
+  let mc ← readThe Meta.Context; let ms ← getThe Meta.State
+  let body (_ : Unit) : CoreM (Expr × Environment) := do
+    let run : MetaM (Expr × Environment) := do
+      let _ ← ((isolated g act).run cx).run { es with inThread := true }
+      return (← instantiateMVars (mkMVar g), ← getEnv)
+    try withOptions (fun o => o.setBool `debug.skipKernelTC true) (run.run' mc ms)
+    catch ex => pathFailed.modify (·.or (some ex)); throw ex
+  let f ← Core.wrapAsync body none
+  let j : Job := { task := ← IO.mkRef (some (← EIO.asTask (f ()))), proof := ← IO.mkRef none }
+  running.modify (·.push j)
+  return do
+    j.collect
+    let some h ← j.proof.get | throwError "path without a proof"
+    g.assign h
+
 /-- Run all paths, and `finish` each goal at the return address. After a split, each path is a theorem of its own. -/
 partial def runAll (finish : MVarId → X Unit) (g : MVarId) : X Unit := do
   if (← get).steps > (← read).maxSteps then throwError "step limit"
+  if let some ex ← pathFailed.get then throw ex
   let ty := (← instantiateMVars (← g.getType)).consumeMData
   match wp? ty with
   | none => finish g
@@ -481,13 +556,16 @@ partial def runAll (finish : MVarId → X Unit) (g : MVarId) : X Unit := do
             pure new
     if let #[g] := new then runAll finish g
     else
-      -- One after the other. The kernel checks the finished paths on the second core. Paths in threads of their own would have to keep
-      -- their environments until the main thread takes them over, and were slower.
-      for g in new do isolated g (runAll finish)
+      -- the processor has a second core
+      let joins ← new.pop.mapM fun g => forked g (runAll finish)
+      if let some g := new.back? then isolated g (runAll finish)
+      for j in joins do j
 
 /-- Case split on the shape of the input, given by the parameters. -/
 elab "cm_shape" : tactic => do
   startEnv.set (some (← getEnv))
+  pathFailed.set none
+  running.set #[]
   let g ← getMainGoal
   let ty ← instantiateMVars (← g.getType)
   let (any, sig) ← match_expr ty with
