@@ -1,10 +1,10 @@
 /* Gauges in memory that a loop moves until they show a value. The first one always gets there. The others step over the value for some inputs, and
    then the loop never ends: their contracts (meters.py) are false, and nothing may prove them. */
 #include <stdint.h>
-/* The height of a lift in millimetres, a word: sinks one at a time to the floor asked for. Returns the height it reads at the end. */
-uint32_t sink(volatile uint32_t *height, uint32_t floor) {
-  do *height = *height - 1; while (*height != floor);
-  return *height;
+/* A roll of tickets, numbered downwards from the largest word: tears one off at a time until the wanted number is on top, and returns that. */
+uint32_t tickets(volatile uint32_t *top, uint32_t wanted) {
+  do *top = *top - 1; while (*top != wanted);
+  return *top;
 }
 /* A climber takes two stairs at a time: an odd stair is stepped over. Returns the strides. */
 uint32_t stairs(volatile uint8_t *stair, uint8_t goal) {

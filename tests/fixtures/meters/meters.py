@@ -4,12 +4,12 @@ import json, os, pathlib, subprocess as sp, sys
 D = pathlib.Path(__file__).resolve().parent
 ROOT = D.parents[2]
 # name: kinds of the parameters after the first region, precondition and postcondition as match arms, an allowed input, whether the contract is true.
-# ARMv6-M faults on a word that is not aligned, and a contract can't ask for alignment, so `sink` is true for ARMv7-M only.
+# ARMv6-M faults on a word that is not aligned, and a contract can't ask for alignment, so `tickets` is true for ARMv7-M only.
 CASES = {
-    'sink': (['u32'], '| [floor], [h] => h == [0xa0, 0x86, 1, 0] && floor.toNat < 100000', '| [floor], _ => o.ret == floor', '[7], [[0xa0, 0x86, 1, 0]]', True),
+    'tickets': (['u32'], '| [wanted], [t] => t == [255, 255, 255, 255] && wanted.toNat < 0xffffffff', '| [wanted], _ => o.ret == wanted', '[7], [[255, 255, 255, 255]]', True),
     'stairs': (['u8'], '| [goal], [s] => s == [0] && 0 < goal.toNat', '| [goal], _ => 2 * o.ret.toNat == goal.toNat', '[6], [[0]]', False),
     'bucket': (['u8'], '| [mark], [c] => c == [0] && 0 < mark.toNat', '| [mark], _ => 2 * o.ret.toNat == mark.toNat', '[8], [[0]]', False),
-    'candles': (['region'], '| [], [a, b] => a == [240] && b.length == 1', '| [], [a, b] => a == b', '[], [[240], [200]]', False)}
+    'candles': (['region'], '| [], [a, b] => a == [255] && b.length == 1', '| [], [a, b] => a == b', '[], [[255], [200]]', False)}
 TARGET = {'armv6m': 'thumbv6m-none-eabi', 'armv7m': 'thumbv7m-none-eabi'}
 
 
