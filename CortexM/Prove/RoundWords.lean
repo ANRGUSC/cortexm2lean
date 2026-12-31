@@ -210,26 +210,43 @@ def isNumber (e : Expr) : Bool :=
     else a.size == 1 && c.getString! == "le" && a[0]!.isAppOf ``List.cons
   | none => false
 
-/-- A bound that a number has by its operations alone, as a guess without a proof. -/
+/-- A bound that a number, or a word as a number, has by its operations alone, as a guess without a proof. -/
 partial def bound? (e : Expr) : Option Nat := do
   if let some n := e.nat? <|> e.rawNatLit? then return n
   let a := e.getAppArgs
-  let two (f : Nat → Nat → Nat) : Option Nat := do return f (← bound? a[4]!) (← bound? a[5]!)
+  let lit (e : Expr) : Option Nat := e.nat? <|> e.rawNatLit?
+  -- what fits into a word, if this is one
+  let w? := if a.size == 6 || a.size == 5 then a[if a.size == 6 then 2 else 0]?.bind width? else none
+  let fit (n : Nat) : Nat := match w? with | some w => if n < 2 ^ w then n else 2 ^ w - 1 | none => n
+  let arg (x : Expr) : Option Nat := bound? x <|> w?.map (2 ^ · - 1)
+  let two (f : Nat → Nat → Nat) : Option Nat := do return fit (f (← arg a[4]!) (← arg a[5]!))
   let ones (n : Nat) : Nat := if n == 0 then 0 else 2 ^ (n.log2 + 1) - 1
   match e.getAppFn.constName?, a.size with
-  | some ``BitVec.toNat, 2 => return 2 ^ (← width?.num a[0]!) - 1
+  | some ``BitVec.toNat, 2 => return min ((bound? a[1]!).getD (2 ^ (← width?.num a[0]!) - 1)) (2 ^ (← width?.num a[0]!) - 1)
+  | some ``BitVec.ofNat, 2 => return (← lit a[1]!) % 2 ^ (← width?.num a[0]!)
+  | some ``BitVec.setWidth, 3 =>
+    let top := 2 ^ (← width?.num a[1]!) - 1
+    return min top ((bound? a[2]!).getD (2 ^ (← width?.num a[0]!) - 1))
+  | some ``BitVec.extractLsb', 4 =>
+    let top := 2 ^ (← width?.num a[2]!) - 1
+    let n := (bound? a[3]!).getD (2 ^ (← width?.num a[0]!) - 1)
+    return min top (n >>> (← lit a[1]!))
+  | some ``HAppend.hAppend, 6 =>
+    let k ← width? a[1]!
+    return ((bound? a[4]!).getD (2 ^ (← width? a[0]!) - 1)) * 2 ^ k + (2 ^ k - 1)
   | some ``HAdd.hAdd, 6 => two (· + ·)
   | some ``HMul.hMul, 6 => two (· * ·)
-  | some ``HSub.hSub, 6 => bound? a[4]!
-  | some ``HDiv.hDiv, 6 => return (← bound? a[4]!) / (← a[5]!.nat?)
+  | some ``HSub.hSub, 6 => if w?.isSome then w?.map (2 ^ · - 1) else bound? a[4]!
+  | some ``HDiv.hDiv, 6 => return (← bound? a[4]!) / (← lit a[5]!)
   | some ``HMod.hMod, 6 =>
-    let k ← a[5]!.nat?
+    let k ← lit a[5]!
     return match bound? a[4]! with | some n => min n (k - 1) | none => k - 1
   | some ``HXor.hXor, 6 | some ``HOr.hOr, 6 => two fun x y => ones (max x y)
   | some ``HAnd.hAnd, 6 => two min
-  | some ``HShiftRight.hShiftRight, 6 => return (← bound? a[4]!) >>> (← a[5]!.nat?)
+  | some ``HShiftRight.hShiftRight, 6 => return (← arg a[4]!) >>> (← lit a[5]!)
+  | some ``HShiftLeft.hShiftLeft, 6 => return fit ((← arg a[4]!) <<< (← lit a[5]!))
   | some ``ite, 5 => return max (← bound? a[3]!) (← bound? a[4]!)
-  | _, _ => none
+  | _, _ => if e.isFVar || w?.isNone then none else w?.map (2 ^ · - 1)
 
 /-- The operations that a word is made of, counted up to `max`. Joining, cutting and widening count as none. -/
 def ops (e : Expr) (max : Nat := 2) : Nat := Id.run do

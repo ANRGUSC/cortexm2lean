@@ -76,8 +76,10 @@ def visibleFacts : MetaM (Array LocalDecl) := do
 
 /-- An upper bound that the operations of a word give, if it leaves out the upper half. -/
 def smallBound (v : Expr) : X (Option (Nat × Expr)) := do
-  let some (k, h) ← (try numberUpper (wordNat v) catch _ => pure none) | return none
-  if k < 65536 then return some (k, mkExpectedPropHint h (leE (wordNat v) (mkNatLit k))) else return none
+  let some k := Rounds.bound? v | return none
+  unless k < 65536 do return none
+  let some h := (← (omegaProve (leE (wordNat v) (mkNatLit k))).run #[]).1 | return none
+  return some (k, h)
 
 /-- Which values of the state get names: whole words of the input, which the contract reads as numbers; computed values as well; or, at the end of a
 path, only those that take more than one operation. -/
