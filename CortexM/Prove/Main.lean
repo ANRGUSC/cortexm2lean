@@ -647,13 +647,13 @@ def joinCall (cont : MVarId → X Unit) (g : MVarId) (w : WPv) (a len : Nat) (d 
     let ws ← ks.mapM fun k => do
       let some w := wp? (← instantiateMVars (← k.getType)).consumeMData | throwError "call: no state"
       pure w
-    let w0 := ws[0]!
+    let some w0 := ws[0]? | throwError "call: no path"
     let r0 := w0.r.getAppArgs
     let here := (← g.getDecl).lctx
     for (k, wi) in ks.zip ws do
       unless wi.E == w0.E && wi.G == w0.G && wi.pc == w0.pc && wi.it == w0.it && wi.C == w0.C && wi.Q == w0.Q do throwError "call: states differ"
       let ri := wi.r.getAppArgs
-      for j in [4, 5, 6, 7, 8, 9, 10, 11, 13, 14, 15] do
+      for j in ([4, 5, 6, 7, 8, 9, 10, 11, 13, 14, 15] : List Nat) do
         unless ri[j]! == r0[j]! do throwError "call: register {j} differs"
       -- the theorem about the rest is stated where the call is: every path must still have what is known there
       let lk := (← k.getDecl).lctx
