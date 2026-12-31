@@ -38,7 +38,8 @@ python3 examples/functions/run.py                    # all 16 example functions,
    facts don't decide. Loops are unrolled, so only loops whose end follows from the facts and the path are possible. What the
    conditions of a loop say about its counter is kept as one lower and one upper bound. After a split, each path is a theorem of its own,
    and the paths of a split run on both cores: a path in a thread of its own leaves out the kernel, and the main thread has the kernel check
-   every theorem it hands back. The first path that fails stops the others and its error is the one reported.
+   every theorem it hands back. When a path in a thread of its own fails, the others stop and its error is the one reported. A failure in
+   the main thread ends the proof without telling the threads to stop.
 4. `Main.lean`: at the return address, the remaining goals are about values and lists. They are closed by unfolding
    the contract, linear arithmetic, bit by bit comparison, truth tables, or enumeration.
 5. `Truth.lean`, `TruthTac.lean`: goals and conditions on at most 24 input bits are checked for all inputs at once. A
