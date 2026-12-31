@@ -1346,6 +1346,43 @@ def strideOf (st : TSt) (root : Nat) : Nat × Nat := Id.run do
   let g := l.foldl (fun g (_, f) => Nat.gcd g f) 0
   return (g, if g == 0 then c else c % g)
 
+/-- A value read from the image. -/
+def isRomRead (e : Expr) : Bool := e.isAppOfArity ``Mem.read 3 && e.getAppArgs[0]!.isAppOfArity ``Image.rom 1
+
+/-- The values read from the image in a term, evaluated as far as they show. -/
+partial def romReads (e : Expr) (acc : Array Expr := #[]) : Array Expr :=
+  if !e.hasFVar || e.hasLooseBVars then acc else
+  let acc := if isRomRead e && !acc.contains e then acc.push e else acc
+  match e with
+  | .app f a => romReads a (romReads f acc)
+  | .mdata _ b => romReads b acc
+  | _ => acc
+
+/-- A goal about a number `t`, `t % g = r`, for any words in place of the values that `t` reads from the image: `prove` gets the number, the
+goal and the bounds of these words by the width of the entries. A theorem that keeps the reads in it can make the kernel evaluate them when
+it compares two terms of arithmetic, and one walk through a large image fills the memory. -/
+def overReads (goal : Expr) (prove : Expr → Expr → Array Expr → MetaM (Option Expr)) : MetaM (Option Expr) := do
+  let wordTy := mkApp (mkConst ``BitVec) (mkNatLit 32)
+  -- the outer reads: what they hold of others goes with them
+  let rec go (cur : Expr) (todo : List Expr) (vars vals bounds : Array Expr) : MetaM (Option Expr) := do
+    match todo with
+    | [] =>
+      let some (_, l, _) := cur.eq? | return none
+      let some pf ← prove l.appFn!.appArg! cur (vars.filter fun x => vars.idxOf x % 2 == 1) | return none
+      let ty ← mkForallFVars vars cur
+      let thm ← auxThm "stride" ty (← mkLambdaFVars vars pf)
+      return some (mkExpectedPropHint (mkAppN thm ((vals.zip bounds).flatMap fun (v, b) => #[v, b])) goal)
+    | R :: rest =>
+      if (cur.find? (· == R)).isNone then return ← go cur rest vars vals bounds
+      let #[m, szE, addr] := R.getAppArgs | return none
+      let some n := sizeBytes? szE | return none
+      withLocalDeclD `v wordTy fun v => do
+        let lt (x : Expr) : MetaM Expr := do mkAppM ``LT.lt #[← mkAppM ``BitVec.toNat #[x], mkNatLit (2 ^ (8 * n))]
+        withLocalDeclD `hv (← lt v) fun hv => do
+          let b := mkExpectedPropHint (mkApp3 (mkConst ``read_lt) m szE addr) (← lt R)
+          go (cur.replace fun e => if e == R then some v else none) rest (vars ++ #[v, hv]) (vals.push R) (bounds.push b)
+  go goal (romReads goal).toList #[] #[] #[]
+
 /-- For a number that runs with a stride of more than `least`: the stride `g`, the rest `r` and the proof of `t % g = r`. -/
 def numberStride (t : Expr) (least : Nat) : MetaM (Option (Nat × Nat × Expr)) := do
   let saved ← saveState
@@ -1354,12 +1391,13 @@ def numberStride (t : Expr) (least : Nat) : MetaM (Option (Nat × Nat × Expr)) 
     let (g, r) := strideOf st root
     cmLog fun _ => return s!"stride {g} from {r}"
     if g ≤ least then return none
-    let mut base := #[]
-    for at_ in st.atoms do base := base.push at_.h
-    let facts := base ++ (← modFree base (← nodeFacts st root))
     let goal ← mkEq (← mkAppM ``HMod.hMod #[t, mkNatLit g]) (mkNatLit r)
-    let some h ← omegaFacts facts goal | saved.restore; return none
-    return some (g, r, ← auxThm "stride" goal h)
+    let some h ← overReads goal fun t' goal' hyps => do
+        let (root, st) ← (rNat t').run { limit := 4096 }
+        let mut base := hyps
+        for at_ in st.atoms do base := base.push at_.h
+        omegaFacts (base ++ (← modFree base (← nodeFacts st root))) goal' | saved.restore; return none
+    return some (g, r, h)
   catch _ =>
     saved.restore
     return none
@@ -1951,9 +1989,6 @@ The result is made from a value `R` that was read from a table at an index of ma
 that it computes from the same input. Neither the work on `R` nor that on `u` needs the input: once `R.toNat = u` is proved (by
 truth tables, for all inputs at once), the goal is one about a single number below a small bound, and the kernel tries them all. -/
 
-/-- A value read from the image. -/
-def isRomRead (e : Expr) : Bool := e.isAppOfArity ``Mem.read 3 && e.getAppArgs[0]!.isAppOfArity ``Image.rom 1
-
 /-- Evaluates `e` far enough that inputs occur only inside parts that `stop` accepts, and values read from the image. The parts of a
 term come first, so what is a function of an accepted number stays folded. -/
 partial def expose (stop : Expr → MetaM Bool) (e : Expr) (fuel : Nat := 64) : MetaM Expr := do
@@ -1975,15 +2010,6 @@ partial def expose (stop : Expr → MetaM Bool) (e : Expr) (fuel : Nat := 64) : 
       ``HXor.hXor, ``ite, ``dite, ``cond, ``List.foldl].any (e.isAppOf ·) then throwError "cut: an input outside of numbers"
   let some e' ← tStep? e | throwError "cut: an input outside of numbers"
   expose stop e' (fuel - 1)
-
-/-- The values read from the image in a term, evaluated as far as they show. -/
-partial def romReads (e : Expr) (acc : Array Expr := #[]) : Array Expr :=
-  if !e.hasFVar || e.hasLooseBVars then acc else
-  let acc := if isRomRead e && !acc.contains e then acc.push e else acc
-  match e with
-  | .app f a => romReads a (romReads f acc)
-  | .mdata _ b => romReads b acc
-  | _ => acc
 
 /-- For terms with a list of thousands of elements written out, one inside the other. Too deep a recursion all the same is no proof, not an error. -/
 def withDeep {α : Type} (x : MetaM (Option α)) : MetaM (Option α) := do
