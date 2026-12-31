@@ -1608,9 +1608,12 @@ elab "cm_run" : tactic => do
        let xs ← g.withContext exponents
        if xs.isEmpty then return #[g]
        return (← splitFor g (.vars xs)).getD #[g] : X (Array MVarId))
+     let tF ← IO.monoMsNow
      for g in gs do
       let (gs, _) ← Elab.runTactic g (← `(tactic| cm_strict (cm_post <;> cm_solve)))
       unless gs.isEmpty do throwError "open goals"
+     let k ← cmDiagCount.modifyGet fun n => (n + 1, n + 1)
+     if k % 10 == 1 then cmDiagLine s!"diag path number {k} ends at {← IO.monoMsNow} ms after {(← get).steps} steps and its goals took {(← IO.monoMsNow) - tF} ms"
     let saved ← Meta.saveState
     let (_, st) ← try ((runAll finish g).run cx).run {} catch ex => do
       -- an unknown number of iterations, or one that this path could not count: once more with loop summaries
