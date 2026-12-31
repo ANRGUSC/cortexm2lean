@@ -458,7 +458,9 @@ def isolated (g : MVarId) (act : MVarId → X Unit) : X Unit := do
             let t ← inferType a
             if t != d then cmLog fun _ => do return s!"dbgtry ARG {a.getAppFn.constName?} DIFF {firstDiff t d} IS {← sh t} WANT {← sh d}"
           f := b.instantiate1 a
-        let _ := Kernel.check (← getEnv) lctx e
+        let t0 ← IO.monoMsNow
+        let ok := match Kernel.check (← getEnv) lctx e with | .ok _ => "ok" | .error _ => "bad"
+        cmLog fun _ => return s!"dbgtry checked {ok} {(← IO.monoMsNow) - t0} ms"
       | _, _ => pure ()
     go h (← getLCtx) 60
   let h ← g.withContext <| auxThm "path" ty h
