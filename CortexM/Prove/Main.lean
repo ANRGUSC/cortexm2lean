@@ -1959,20 +1959,26 @@ elab "cm_run" : tactic => do
        if xs.isEmpty then return #[g]
        return (← splitFor g (.vars xs)).getD #[g] : X (Array MVarId))
      for g in gs do
+      let t0 ← IO.monoMsNow
+      cmLog fun _ => return s!"post goal"
       let run (table : Bool) : X Unit := do
         let (gs, _) ← Elab.runTactic g (← if table then `(tactic| cm_strict (cm_post_table <;> cm_solve)) else `(tactic| cm_strict (cm_post <;> cm_solve)))
         unless gs.isEmpty do throwError "open goals"
       -- the rules for long tables come first only on a path that was already open without them, at its load; elsewhere they come last
       let first := (← get).longTab
       let saved ← Meta.saveState
-      try run first catch ex =>
+      let admit? := (← IO.getEnv "CMADMIT").isSome
+      try run first; cmLog fun _ => return s!"finish {(← IO.monoMsNow) - t0} ms" catch ex =>
         cmLog fun _ => return s!"path end, table route {first}: {((← ex.toMessageData.toString).replace "\n" " ").take 400}"
         -- another run has the proof, or this one was stopped: no second attempt
         if (← (← read).failed.get).isSome then throw ex
         saved.restore
         try run (!first) catch ex' =>
           cmLog fun _ => return s!"path end, table route {!first}: {((← ex'.toMessageData.toString).replace "\n" " ").take 400}"
-          throw ex
+          unless admit? do throw ex
+          saved.restore
+          cmLog fun _ => return s!"admitted: {← ex.toMessageData.toString}"
+          g.admit
     let found : IO.Ref (Option Proved) ← IO.mkRef none
     -- first without loop summaries, then once more with them
     let runs (join : Bool) (stat : IO.Ref LoopStat) (other : Option (IO.Ref (Option Exception) → IO.Ref (Option (Task Unit)) → MetaM Unit)) : MetaM ES := do
@@ -1981,7 +1987,7 @@ elab "cm_run" : tactic => do
       let saved ← Meta.saveState
       let cx := { (← unsafe mkCx imgE) with join, stat }
       cx.other.set other
-      try run false cx catch ex => do
+      try (if (← IO.getEnv "CMSUMM").isSome then throwError "experiment: summaries from the start" else run false cx) catch ex => do
         if (← found.get).isSome then stopThread cx ex; throw ex
         -- an unknown number of iterations, or one that this path could not count
         unless ← (anyLoop.run cx).run' {} do throw ex
