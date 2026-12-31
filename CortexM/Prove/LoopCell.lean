@@ -183,10 +183,13 @@ def byteEq (a b : Expr) : Y Expr := do
 /-- `∀ j, m.get j = (wr c.off c.sz x m).get j`: the place holds `x` already. -/
 def cellHolds (c : Cell) (m x : Expr) : Y Expr := do
   let hs ← (List.range c.bytes).mapM fun k => do
-    let some v ← byteAt m (c.off + k) | throwError "byte {c.off + k}"
     let get := mkApp2 (mkConst ``Mm.get) m (mkNatLit (c.off + k))
+    -- the values in the stores are variables for the evaluation: with unknown words in them the kernel would not come to an end
+    let (v, h) ← absEq (valuesOf (mkConst ``Unit) (mkConst ``Unit) (← mkListLit (mkConst ``Mm) [m])) get fun sub _ => do
+      let some v ← byteAt (sub m) (c.off + k) | throwError "byte {c.off + k}"
+      return (v, ← mkEqRefl v)
     let want := mkApp4 (mkConst ``BitVec.extractLsb') (mkNatLit 32) (mkNatLit (8 * k)) (mkNatLit 8) x
-    return mkExpectedPropHint (← byteEq v want) (← mkEq get want)
+    mkEqTrans h (← byteEq v want)
   let f := if c.bytes == 1 then ``cell_start_b else ``cell_start_w
   return mkAppN (mkConst f) (#[m, mkNatLit c.off, x] ++ hs.toArray)
 
