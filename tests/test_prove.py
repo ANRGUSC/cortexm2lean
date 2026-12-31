@@ -35,13 +35,13 @@ class Prove(unittest.TestCase):
         self.assertEqual((r.returncode, 'sorryAx' in r.stdout), (0, False), r.stdout + r.stderr)
 
     def test_counters_that_miss_their_end(self):
-        """A loop that waits for a counter in memory has a summary only if the counter meets its end."""
-        sys.path.insert(0, str(ROOT / 'tests/fixtures/waits'))
-        import waits
-        for name, (_, _, true) in waits.CASES.items():
+        """A loop that moves a counter in memory until it meets a value has a summary only if the counter gets there."""
+        sys.path.insert(0, str(ROOT / 'tests/fixtures/meters'))
+        import meters
+        for name, (*_, true) in meters.CASES.items():
             with self.subTest(name), tempfile.TemporaryDirectory() as t:
-                waits.write(pathlib.Path(t), name)
-                r = subprocess.run([sys.executable, '-m', 'tools.prove', '--elf', ROOT / f'tests/fixtures/waits/{name}-armv7m.elf', '--profile', 'armv7m',
+                meters.write(pathlib.Path(t), name)
+                r = subprocess.run([sys.executable, '-m', 'tools.prove', '--elf', ROOT / f'tests/fixtures/meters/{name}-armv7m.elf', '--profile', 'armv7m',
                                     '--signature', f'{t}/{name}.json', '--contract', f'{t}/{name}.lean', '--name', f'{name}.contract', '--out', f'{t}/out',
                                     '--seconds', '60'], cwd=ROOT, capture_output=True, text=True)
                 last = r.stdout.strip().split('\n')[-1]
