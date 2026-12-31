@@ -254,6 +254,8 @@ def planLoop (w : WPv) (h last len : Nat) : X (Option Plan) := do
     let some p0 ← plan.get | return none
     let decided := out == 0 || (← conds.get) == 0
     let mut p := p0
+    -- registers for which the guess that they are a function of the index was wrong
+    let noFun ← IO.mkRef ([] : List Nat)
     /- registers and stores of an arrival at the head against the plan -/
     let compare (p : Plan) (i : Expr) (w1 w' : WPv) : X (Array (Option Nat)) := do
       let mut steps := p.steps
@@ -263,7 +265,7 @@ def planLoop (w : WPv) (h last len : Nat) : X (Option Plan) := do
             unless linConst? (wSub b a) == some d do steps := steps.set! k none
         else if let some f := p.funs[k]?.join then
           let next ← sv (mkApp f (wAdd i (wordLit 1))).headBeta
-          unless next.expr == (← sv b).expr do throwError "a register is no function of the index"
+          unless next.expr == (← sv b).expr do noFun.modify fun l => if l.contains k then l else k :: l
       for (s?, c1, c') in p.stores.zip ((listElems w1.C).zip (listElems w'.C)) do
         let some new := newStores c1 c' | throwError "stores"
         match s?, new with
@@ -275,7 +277,7 @@ def planLoop (w : WPv) (h last len : Nat) : X (Option Plan) := do
       return steps
     -- 2. conditions
     let cands ← IO.mkRef (#[] : Array Expr)
-    for round in [0:4] do
+    for round in [0:6] do
       cands.set #[]
       let steps ← IO.mkRef p.steps
       let funs ← IO.mkRef (p.steps.map fun _ => (none : Option Expr))
@@ -289,7 +291,7 @@ def planLoop (w : WPv) (h last len : Nat) : X (Option Plan) := do
           -- what the register holds at the end of iteration `i - 1`, if it holds that before the loop, too
           seen.modify (· + 1)
           for (x, k) in w'.r.getAppArgs.zipIdx do
-            if p1.free k && x.containsFVar i.fvarId! && outer x #[i] then
+            if p1.free k && !(← noFun.get).contains k && x.containsFVar i.fvarId! && outer x #[i] then
               let f ← mkLambdaFVars #[i] (← sv (x.replaceFVar i (wSub i (wordLit 1)))).expr
               if (← sv (mkApp f (wordLit 0)).headBeta).expr == w.r.getAppArgs[k]! then funs.modify (·.set! k (some f))
           steps.modify fun s => (s.zip new).map fun (a, b) => if a == b then a else none
@@ -303,11 +305,15 @@ def planLoop (w : WPv) (h last len : Nat) : X (Option Plan) := do
                 let b ← mkLambdaFVars #[i] b
                 unless (← cands.get).contains b do cands.modify (·.push b)
       if out == 0 then return none
+      let wrong ← noFun.get
+      if (List.range p1.funs.size).any fun k => (p1.funs[k]!).isSome && wrong.contains k then
+        p := { p1 with funs := p1.funs.mapIdx fun k f => if wrong.contains k then none else f }
+        continue
       let fs ← if (← seen.get) == 1 then funs.get else pure (p.steps.map fun _ => none)
       if (← steps.get) == p.steps && (p1.funs.any (·.isSome) || fs.all (·.isNone)) then
         if let some m ← data.get then throwError m
       if (← steps.get) == p.steps && (p1.funs.any (·.isSome) || fs.all (·.isNone)) then break
-      if round == 3 then throwError "registers"
+      if round ≥ 4 then throwError "registers"
       p := { p with steps := ← steps.get, funs := if (← steps.get) == p.steps then fs else #[] }
     -- a loop whose number of iterations is a literal is unrolled
     if decided && (← cands.get).all (!·.hasFVar) && !(← cands.get).any longCount then return none
@@ -332,6 +338,8 @@ def planLoop (w : WPv) (h last len : Nat) : X (Option Plan) := do
             unless (← bad.get).isEmpty do return
             if let (none, _) ← (omegaProve (noWrap i)).run #[] then throwError "the index may wrap"
             unless (← compare p1 i w1 w') == p1.steps do throwError "registers"
+            let wrong ← noFun.get
+            unless (List.range p1.funs.size).all fun k => (p1.funs[k]!).isNone || !wrong.contains k do throwError "a register is no function of the index"
             for (x, k) in w'.r.getAppArgs.zipIdx do
               if p1.free k then unless outer x #[i] do throwError "a register depends on its value before"
             let mut vs := #[]
