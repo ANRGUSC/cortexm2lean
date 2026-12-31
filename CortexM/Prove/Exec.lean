@@ -26,6 +26,12 @@ structure Cx where
   maxSteps : Nat := 200000
   /-- the first error of a path, so that the others stop -/
   failed : IO.Ref (Option Exception)
+  /-- join the paths of a called routine at its return -/
+  join : Bool := false
+  /-- paths that have come to the return address of the function -/
+  ends : IO.Ref Nat
+  /-- another way to prove the whole goal, tried once when there are many paths. It throws if it has the proof -/
+  other : IO.Ref (Option (CoreM Unit))
 
 structure Site where
   i : Instr
@@ -80,6 +86,8 @@ structure ES where
   inThread : Bool := false
   /-- called routines whose paths could not be joined at the return -/
   noJoin : List Nat := []
+  /-- called routines, and whether their paths could be joined as far as the code shows -/
+  called : List (Nat × Bool) := []
   nat : Std.HashMap FVarId (Expr × Array FVarId) := {}
 
 abbrev X := ReaderT Cx (StateRefT ES MetaM)

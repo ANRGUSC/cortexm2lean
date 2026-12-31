@@ -78,7 +78,7 @@ unsafe def mkCx (imgE : Expr) : MetaM Cx := do
       sctx := sctx.setSimpTheorems (sctx.simpTheorems.push (← ({} : SimpTheorems).add (.fvar d.fvarId) #[] d.toExpr))
   let mut own : Simp.Simprocs := {}
   for n in #[``divLt, ``divLe, ``linAdd, ``linSub, ``linNeg, ``litFirst, ``msbLit, ``extApp, ``setApp, ``shrApp, ``maskLit, ``andMasks, ``orMask] do own ← own.add n true
-  return { image, imgE, sctx, procs := #[procs, own], failed := ← IO.mkRef none }
+  return { image, imgE, sctx, procs := #[procs, own], failed := ← IO.mkRef none, ends := ← IO.mkRef 0, other := ← IO.mkRef none }
 
 /-- Names of the definitions that a contract is made of. -/
 partial def ownDefs (n : Name) : MetaM (Array Name) := do
@@ -652,11 +652,13 @@ partial def firstDiff (a b : Expr) : String :=
     | none => "nowhere"
   else s!"{head a} with {a.getAppNumArgs} against {head b} with {b.getAppNumArgs}"
 
-/-- A call of a small routine without loops and memory accesses (`leafRoutine`), whose paths differ at the return only in the result and
-in registers and flags that a caller may not rely on. If the result is on every path the same value, or on every path the count of leading
-zeros of the argument, the rest of the function is proved once, for that result and for any scratch registers and flags, as a theorem of
-its own, and each path of the routine ends with it. Without this the paths of the routine are multiplied by those of everything after it.
-`ret` is the return address. `false`: nothing was done, and the call is run as any other instruction. -/
+/-- A call of a small routine without loops and memory accesses (`leafRoutine`), whose paths differ at the return only in the result, in r1 to
+r3 and r12 and in the flags. If the result is on every path the same value, or on every path the count of leading zeros of the argument, the
+rest of the function is proved once, for that result and for any value of those registers and flags, as a theorem of its own, and each path
+of the routine ends with it. Without this the paths of the routine are multiplied by those of everything after it.
+What the paths knew about the result, and what they left in those registers, is lost for the rest: a 64-bit result has its upper half in r1, and
+a caller in assembly may read any of them. So a goal can stay open that is proved path by path, and this is only used in a run of its own
+(`otherRun`). `ret` is the return address. `false`: nothing was done, and the call is run as any other instruction. -/
 def joinCall (cont : MVarId → X Unit) (g : MVarId) (w : WPv) (a len : Nat) (d : Word) : X Bool := do
   unless w.r.isAppOfArity ``regs 16 do return false
   let st ← get
@@ -764,6 +766,22 @@ def joinCall (cont : MVarId → X Unit) (g : MVarId) (w : WPv) (a len : Nat) (d 
     cont m
   return true
 
+/-- Paths that are proved one by one before `otherRun` is tried. -/
+def pathsFirst : Nat := 16
+
+/-- At the end of a path. In a function that calls a routine whose paths could be joined, the paths multiply; after `pathsFirst` of them the other
+way is tried, once. If it fails, the run goes on here as if nothing had happened. -/
+def pathEnd : X Unit := do
+  let cx ← read
+  let n ← cx.ends.modifyGet fun n => (n + 1, n + 1)
+  cmLog fun _ => return s!"{← IO.monoMsNow} path {n} ends"
+  let st ← get
+  if cx.join || st.inThread || n < pathsFirst || !st.called.any (·.2) then return
+  let some act ← cx.other.modifyGet fun a => (a, none) | return
+  -- the thread's theorems belong to this run
+  if let some j ← running.get then j.collect
+  act
+
 /-- Run all paths, and `finish` each goal at the return address. After a split, each path is a theorem of its own. -/
 partial def runAll (finish : MVarId → X Unit) (g : MVarId) : X Unit := do
   if (← get).steps > (← read).maxSteps then throwError "step limit"
@@ -796,9 +814,15 @@ partial def runAll (finish : MVarId → X Unit) (g : MVarId) : X Unit := do
     if let some a := wordLit? w.pc then
       if let some s ← site a then
         if let .bl d := s.i then
-          if ← joinCall (runAll finish) g w a s.len d then return
+          if (← read).join then
+            if ← joinCall (runAll finish) g w a s.len d then return
+          else
+            let t := (BitVec.ofNat 32 a + 4 + d).toNat
+            unless (← get).called.any (·.1 == t) do
+              let leaf ← leafRoutine t
+              modify fun s => { s with called := (t, leaf) :: s.called }
     let new ← match ← stepPaths g w with
-      | .stop => finish g; return
+      | .stop => finish g; pathEnd; return
       | .closed => return
       | .next new => pure new
     if let #[g] := new then runAll finish g
@@ -811,6 +835,28 @@ partial def runAll (finish : MVarId → X Unit) (g : MVarId) : X Unit := do
       let joins ← new.pop.mapM fun g => forked g (runAll finish)
       if let some g := new.back? then isolated g (runAll finish)
       for j in joins do j
+
+/-- `run` in a thread, with the states of Lean as they are here, as another way to prove `g`. If it succeeds, the theorem goes to `found` and
+the run that asked ends with an error. If not, nothing is left of it. -/
+def otherRun (g : MVarId) (run : MetaM Unit) (found : IO.Ref (Option (Expr × Environment × Array (Language.SnapshotTask Language.SnapshotTree)))) : MetaM (CoreM Unit) := do
+  let mc ← readThe Meta.Context; let ms ← getThe Meta.State
+  let body (_ : Unit) : CoreM (Expr × Environment × Array (Language.SnapshotTask Language.SnapshotTree)) := do
+    let h ← (do run; instantiateMVars (mkMVar g) : MetaM Expr).run' mc ms
+    return (h, ← getEnv, (← get).snapshotTasks)
+  -- started from the state of now, not from that of the path that asks
+  let f ← Core.wrapAsync body none
+  return do
+    let stat ← loopStat.get; let ask ← asked.get
+    cmLog fun _ => return s!"{← IO.monoMsNow} the other run starts"
+    asked.set {}
+    match ← IO.wait (← EIO.asTask (f ()) .dedicated) with
+    | .ok r =>
+      cmLog fun _ => return s!"{← IO.monoMsNow} the other run has a proof"
+      found.set (some r)
+      throwError "proved by the other run"
+    | .error ex =>
+      cmLog fun _ => return s!"{← IO.monoMsNow} the other run fails: {← ex.toMessageData.toString}"
+      loopStat.set stat; asked.set ask
 
 /-- Case split on the shape of the input, given by the parameters. -/
 elab "cm_shape" : tactic => do
@@ -1868,7 +1914,6 @@ elab "cm_run" : tactic => do
   g.withContext do
     let hE ← findOk w.E
     let imgE := (← inferType hE).getAppArgs[1]!
-    let cx ← unsafe mkCx imgE
     let t0 ← IO.monoMsNow
     let finish (g : MVarId) : X Unit := do
      let gs ← (do
@@ -1879,15 +1924,35 @@ elab "cm_run" : tactic => do
      for g in gs do
       let (gs, _) ← Elab.runTactic g (← `(tactic| cm_strict (cm_post <;> cm_solve)))
       unless gs.isEmpty do throwError "open goals"
+    let found ← IO.mkRef none
+    -- first without loop summaries, then once more with them
+    let runs (join : Bool) (other : Option (CoreM Unit)) : MetaM ES := do
+      let run (summ : Bool) (cx : Cx) : MetaM ES := do
+        return (← ((if join then isolated g (runAll finish) else runAll finish g).run cx).run { summ }).2
+      let saved ← Meta.saveState
+      let cx := { (← unsafe mkCx imgE) with join }
+      cx.other.set other
+      try run false cx catch ex => do
+        -- an unknown number of iterations, or one that this path could not count
+        let again ← if (← found.get).isSome then pure false else (anyLoop.run cx).run' {}
+        if again || join then stopThread cx ex
+        unless again do throw ex
+        cmLog fun _ => return s!"with loop summaries, since: {← ex.toMessageData.toString}"
+        saved.restore
+        let cx' := { (← unsafe mkCx imgE) with join }
+        cx'.other.set (← cx.other.get)
+        try run true cx' catch ex => do
+          if join then stopThread cx' ex
+          throw ex
     let saved ← Meta.saveState
-    let (_, st) ← try ((runAll finish g).run cx).run {} catch ex => do
-      -- an unknown number of iterations, or one that this path could not count: once more with loop summaries
-      unless ← (anyLoop.run cx).run' {} do throw ex
-      stopThread cx ex
-      cmLog fun _ => return s!"with loop summaries, since: {← ex.toMessageData.toString}"
+    let other ← otherRun g (discard <| runs true none) found
+    let st ← try runs false (some other) catch ex => do
+      let some (h, env, tasks) ← found.get | throw ex
       saved.restore
-      let cx ← unsafe mkCx imgE
-      ((runAll finish g).run cx).run { summ := true }
+      setEnv env
+      modifyThe Core.State fun s => { s with snapshotTasks := s.snapshotTasks ++ tasks }
+      g.assign h
+      pure {}
     let ls ← loopStat.get
     logInfo m!"loops: {ls.used.length} summaries, {ls.trials} trial runs, at most {ls.opens} open conditions at one branch of a path"
     let t1 ← IO.monoMsNow
