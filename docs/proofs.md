@@ -45,7 +45,8 @@ python3 examples/functions/run.py                    # all example functions, al
    the contract, linear arithmetic, bit by bit comparison, truth tables, or enumeration.
 5. `Truth.lean`, `TruthTac.lean`: goals and conditions on at most 24 input bits are checked for all inputs at once. A
    truth table is one number with a bit per input, so the kernel's built-in arithmetic does the work. Tables in the image, shifts, sums and
-   comparisons are covered, and facts such as `n ≤ 32` reduce the bits of an input.
+   comparisons are covered, and facts such as `n ≤ 32` reduce the bits of an input. Equal tables are one object in all proofs of a function
+   (`shareTables`), so that Lean writes each of them to the compiled file once. The proof term and what the kernel checks stay the same.
 6. `Floor.lean`: sums, products, quotients and remainders by constants in one normal form over the integers. Carries
    become quotients, a multiplication by a rounded inverse becomes a division, so arithmetic on 64 or 128 bits in words is compared
    with one number. Divisibility tests that a compiler wrote as a product, a rotation and a comparison become `x % d = 0`.
