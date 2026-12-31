@@ -52,13 +52,10 @@ uint32_t usher(uint8_t *row, uint8_t ticket) {
   if (s < 10) row[s] = ticket;
   return s;
 }
-/* A walker tosses a coin four times: heads is a step east, tails a step north and the number of the toss goes into the diary. Both ways of the
+/* Sorts three parcels by weight: a light one (below 100) is counted, a heavy one is noted on the slip, over the one before. Both ways of the
    branch come back to it. */
-void walk(volatile uint8_t *place, uint8_t tosses) {
-  for (int i = 0; i < 4; i++) {
-    if (tosses >> i & 1) place[0] = place[0] + 1;
-    else { place[1] = place[1] + 1; place[2] = i; }
-  }
+void parcels(volatile uint8_t *slip, const uint8_t *weight) {
+  for (int i = 0; i < 3; i++) { if (weight[i] < 100) slip[0] = slip[0] + 1; else slip[1] = weight[i]; }
 }
 /* Seconds, given as four little-endian bytes, in microseconds as eight. No wide multiply is used: the factor 1000000 is
    15 * 65536 + 16960, and the product is put together from 16-bit halves with their carry, as a core without a wide multiply does. */
