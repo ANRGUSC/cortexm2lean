@@ -2,10 +2,10 @@ import CC2Lean
 open CC2Lean
 namespace usher
 /-- The row with the ticket on the first free seat. -/
-def seated (t : Byte) : List Byte → List Byte
+def seated (t : BitVec 8) : List (BitVec 8) → List (BitVec 8)
   | [] => []
   | x :: xs => if x == 0 then t :: xs else x :: seated t xs
-def firstFree : List Byte → Nat
+def firstFree : List (BitVec 8) → Nat
   | [] => 0
   | x :: xs => if x == 0 then 0 else 1 + firstFree xs
 def pre (i : In) : Bool := match i.regions with
