@@ -25,7 +25,7 @@ lake build CortexM.Prove checkproof
 python3 -m tools.prove --elf examples/functions/elf/clamp_u32-armv7m.elf --profile armv7m \
   --signature examples/functions/contracts/clamp_u32.json --contract examples/functions/contracts/clamp_u32.lean \
   --name clamp_u32.contract --out build/clamp        # exit code 0: proved
-python3 examples/functions/run.py                    # all 17 example functions, 16 of them on both profiles
+python3 examples/functions/run.py                    # all example functions, all but one of them on both profiles
 ```
 
 ## How it works
@@ -35,17 +35,19 @@ python3 examples/functions/run.py                    # all 17 example functions,
 2. `Rules.lean`: one lemma per instruction form about `WP`, proved once from the machine model.
 3. `Exec.lean`, `Drive.lean`: a tactic that applies the lemmas from the entry to the return address. It keeps values in a
    linear normal form, shows each access to be inside a segment with `omega`, and splits the path at a condition that the
-   facts don't decide. Loops are unrolled, so only loops whose end follows from the facts and the path are possible. What the
+   facts don't decide. Loops are unrolled, unless step 10 is needed and applies. What the
    conditions of a loop say about its counter is kept as one lower and one upper bound. After a split, each path is a theorem of its own,
-   and at most two paths run in threads of their own, and a new one starts only while the process uses less than 3 GB, half of the limit. Above that they run one after the
-   other, because what a thread built stays in memory until the main thread takes it over. Threads leave out the kernel; the main thread has
-   the kernel check every theorem they hand back, as soon as it comes to the next split. When a split replaces a word by one of its values, a fact
-   that is false for this value ends the path.
+   and at most two paths run in threads of their own. A new thread starts only while the process uses less than 3 GB, half of the limit.
+   Above that the paths run one after the other, because what a thread built stays in memory until the main thread takes it over. Threads
+   leave out the kernel; the main thread has the kernel check every theorem they hand back, as soon as it comes to the next split. When a
+   path in a thread fails, the others stop and its error is the one reported; a failure in the main thread ends the proof without telling
+   the threads. When a split replaces a word by one of its values, a fact that is false for this value ends the path.
 4. `Main.lean`: at the return address, the remaining goals are about values and lists. They are closed by unfolding
    the contract, linear arithmetic, bit by bit comparison, truth tables, or enumeration.
 5. `Truth.lean`, `TruthTac.lean`: goals and conditions on at most 24 input bits are checked for all inputs at once. A
    truth table is one number with a bit per input, so the kernel's built-in arithmetic does the work. Tables in the image, shifts, sums and
-   comparisons are covered, and facts such as `n ≤ 32` reduce the bits of an input.
+   comparisons are covered, and facts such as `n ≤ 32` reduce the bits of an input. Equal tables are one object in all proofs of a function
+   (`shareTables`), so that Lean writes each of them to the compiled file once. The proof term and what the kernel checks stay the same.
 6. `Floor.lean`: sums, products, quotients and remainders by constants in one normal form over the integers. Carries
    become quotients, a multiplication by a rounded inverse becomes a division, so arithmetic on 64 or 128 bits in words is compared
    with one number. Divisibility tests that a compiler wrote as a product, a rotation and a comparison become `x % d = 0`.
@@ -62,6 +64,15 @@ python3 examples/functions/run.py                    # all 17 example functions,
    of its own that the kernel evaluates from one written-out state to the next, so neither its memory nor its time depends on the steps
    before it. The instructions of the run are decoded once. What is not written out (mode, masks, exclusive monitor, device reads and
    trace) is proved to stay as at entry, once for all instructions, for a call without device regions in Thread mode.
+10. `Loop.lean`, `LoopTac.lean`: loops whose number of iterations is an unknown word. The only induction is the lemma `count_up`: if one
+    iteration leads from index `i` to `i + 1` or out of the loop, for every `i`, then the state at the start is fine. That `i + 1` doesn't wrap is
+    proved in the iteration, so the loop also ends. Trial runs of one iteration, which are thrown away, suggest what to claim at the head
+    of the loop: registers that grow by a constant per iteration, other registers that can hold anything, at most one store per
+    segment and iteration, each next to the last one, and bounds on `i` read off the condition to stay in the loop. `fill off n g f`
+    describes what such a loop has stored: `n` bytes from `off` on are a function `g` of the index, the others are as before. A trial run is
+    only a guess: the claims are proved with the lemmas of `Loop.lean`, and the kernel checks them. Summaries are the last resort: a function is first
+    run without them, and once more with them, inside the same time limit, if that fails or if a path comes back to a loop whose
+    exit was open, the loop has a summary, and no bound of 64 iterations follows from the facts. The last message of a proof says how many summaries it used.
 
 Nothing in the rules or tactics names a function. If a step has no rule or a goal stays open, there is no theorem, and
 the tool reports the cause.
@@ -97,8 +108,13 @@ is not in this repository. For a function in that file no proof is tried: the ru
 
 ## Limits
 
-- Loops need a bound that follows from the contract and are unrolled, one path per count. Several consecutive loops with
-  independent counts up to 64 or more exceed the 5 minutes. There is no loop invariant.
+- A loop with an unknown number of iterations has a summary if its registers and stores have the shape in step 10, it stays inside a
+  stretch of at most 64 instructions with at most 4 branches, calls nothing, and is left by a comparison that is linear in the index. Fills, copies and bytewise changes in
+  place are of this kind (`fill_from`, `invert_into`, `flip_bytes` in the examples, for buffers of any length). There is no summary for a value that is built up over the
+  iterations (a sum, a checksum), for a loop that data ends (a search for a terminator), for stores from high to low addresses, for several stores to one
+  segment in one iteration, or for a load of what the same loop has stored.
+- Loops without a summary need a bound that follows from the contract and are unrolled, one path per count. Several consecutive ones with
+  independent counts up to 64 or more exceed the 5 minutes.
 - A result that depends on more than 24 input bits through a table or a mix of sums and bit operations stays open.
 - Tables at an index that isn't bounded, for example by a first table, are not supported.
 - Linked data in a region (trees, reference counts) is only followed as far as the facts give literal offsets.

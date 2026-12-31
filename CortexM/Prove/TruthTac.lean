@@ -573,7 +573,7 @@ where
   let hM := mkExpectedPropHint hM (← mkEq (mkApp2 (mkConst ``Nat.testBit) mE aE) (mkConst ``true))
   let hsB ← (hsA.zip (st.atoms.zip offs)).mapM fun (h, at_, o) => do
     return mkExpectedPropHint h (← mkEq (← mkAppM ``HMod.hMod #[← mkAppM ``HDiv.hDiv #[aE, ← twoPow o], ← twoPow at_.w]) at_.e)
-  return some (mkAppN body (#[aE, hM, hltA] ++ hsB))
+  return some (← shareTables (mkAppN body (#[aE, hM, hltA] ++ hsB)))
  trimAdd (l : List Nat) := l
  /-- `f x` where the tables `X` stand for `x`. -/
  tabOf (a mE hM f : Expr) (X : List Nat) (x XE hx : Expr) : MetaM TVal := do
