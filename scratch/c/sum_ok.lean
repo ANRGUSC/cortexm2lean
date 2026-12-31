@@ -1,0 +1,12 @@
+import CC2Lean
+open CC2Lean
+namespace sum_ok
+def pre (i : In) : Bool := match i.scalars, i.regions with
+  | [], [out, s] => out.length == 5 && s.length == 8
+  | _, _ => false
+def post (i : In) (o : Out) : Bool := match i.regions, o.regions with
+  | [_, s], [out', s'] => s' == s && out' == bytes 5 (le (slice s 0 4) + le (slice s 4 4))
+  | _, _ => false
+def contract : Contract := ⟨pre, post⟩
+theorem witness : ∃ i, contract.pre i = true := ⟨⟨[], [List.replicate 5 0, List.replicate 8 1]⟩, by decide⟩
+end sum_ok
