@@ -1355,11 +1355,42 @@ where
       useFact s2.mvarId (← s2.mvarId.withContext <| mkEqFalse (mkFVar s2.fvarId))
   /-- An equation of bytes that may name the same elements by different indices. -/
   leaf (g : MVarId) (depth : Nat) : X Unit := do
-    let g ← clean g
+    let g ← oneIndex (← clean g)
     g.withContext do
       if let some (_, a, b) := (← instantiateMVars (← g.getType)).eq? then
         if let (some h, _) ← (sameIndex a b).run #[] then g.assign h; return
       solveValue g depth
+  /-- Indices that are the same number are the same term, the shortest one. -/
+  oneIndex (g : MVarId) : X MVarId := g.withContext do
+    let ty ← instantiateMVars (← g.getType)
+    let mut idx : Array Expr := #[]
+    let mut todo := #[ty]
+    while !todo.isEmpty do
+      let e := todo.back!; todo := todo.pop
+      if let .app .. := e then
+        if e.isAppOfArity ``List.getD 4 then
+          let i := e.getAppArgs[2]!
+          unless i.hasLooseBVars || (natLit? i).isSome || idx.contains i do idx := idx.push i
+        todo := todo ++ e.getAppArgs
+    -- a number that was made a word and read again
+    let mut all := idx
+    for i in idx do
+      if i.isAppOfArity ``BitVec.toNat 2 && i.appArg!.isAppOfArity ``BitVec.ofNat 2 then
+        let n := i.appArg!.appArg!
+        unless all.contains n do all := all.push n
+        if let (``HSub.hSub, #[_, _, _, _, a, _]) := n.getAppFnArgs then unless all.contains a do all := all.push a
+    all := all.qsort fun a b => a.approxDepth < b.approxDepth || (a.approxDepth == b.approxDepth && Expr.lt a b)
+    let mut g := g
+    for i in idx do
+      for k in all do
+        if k == i then break
+        let (some h, _) ← (omegaProve (natEq i k)).run #[] | continue
+        let ty ← instantiateMVars (← g.getType)
+        let f := Expr.lam `x (mkConst ``Nat) (← kabstract ty i) .default
+        let m ← mkFreshExprSyntheticOpaqueMVar (f.beta #[k])
+        g.assign (mkApp4 (mkConst ``Eq.mpr [0]) (f.beta #[i]) (f.beta #[k]) (mkExpectedPropHint (← mkCongrArg f h) (← mkEq (f.beta #[i]) (f.beta #[k]))) m)
+        g := m.mvarId!; break
+    return g
   /-- Equal terms up to numbers that are equal by linear arithmetic. -/
   sameIndex (a b : Expr) : Y (Option Expr) := do
     if a == b then return some (← mkEqRefl a)

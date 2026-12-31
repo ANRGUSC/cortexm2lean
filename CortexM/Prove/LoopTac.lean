@@ -3,7 +3,7 @@ import CortexM.Prove.Drive
 Loop summaries for the executor (lemmas in `Loop.lean`).
 
 At the first instruction of a loop, the plan of a summary is found by trial runs of one iteration, which are thrown away:
-1. From the state at hand: how much each register grows, and where the iteration stores. A register that doesn't grow by a constant
+1. From the state before the loop: how much each register grows, and where the iteration stores. A register that doesn't grow by a constant
    can hold anything at the head of the loop.
 2. From the state after `i` iterations: the conditions under which the run stays in the loop. Each is linear in `i` and gives a bound
    on `i`, tried as an invariant.
@@ -199,7 +199,7 @@ def planLoop (w : WPv) (h last : Nat) : X (Option Plan) := do
           throwError "stores differ"
       plan.set (some { steps, stores, vals := stores.map fun _ => none, invs := #[] })
     let some p0 ← plan.get | return none
-    if out == 0 || (← conds.get) == 0 then return none
+    let decided := out == 0 || (← conds.get) == 0
     let mut p := p0
     /- registers and stores of an arrival at the head against the plan -/
     let compare (p : Plan) (i : Expr) (w1 w' : WPv) : X (Array (Option Nat)) := do
@@ -223,7 +223,7 @@ def planLoop (w : WPv) (h last : Nat) : X (Option Plan) := do
       cands.set #[]
       let steps ← IO.mkRef p.steps
       let p1 := p
-      discard <| p1.inside w false fun i _ _ w1 => do
+      let out ← p1.inside w false fun i _ _ w1 => do
         probe h last (← goal w1) fun w' cs' => do
           let new ← compare p1 i w1 w'
           steps.modify fun s => (s.zip new).map fun (a, b) => if a == b then a else none
@@ -236,9 +236,12 @@ def planLoop (w : WPv) (h last : Nat) : X (Option Plan) := do
               if outer b #[i] then
                 let b ← mkLambdaFVars #[i] b
                 unless (← cands.get).contains b do cands.modify (·.push b)
+      if out == 0 then return none
       if (← steps.get) == p.steps then break
       if round == 3 then throwError "registers"
       p := { p with steps := ← steps.get }
+    -- a loop whose number of iterations is a literal is unrolled
+    if decided && (← cands.get).all (!·.hasFVar) then return none
     probing false
     let mut invs := #[]
     for b in ← cands.get do
