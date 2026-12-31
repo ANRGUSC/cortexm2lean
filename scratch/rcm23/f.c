@@ -41,3 +41,32 @@ void band(volatile uint8_t *p, uint32_t n, uint8_t v) {
   for (uint32_t i = 0; i < n; i++) p[i] = v;
   p[2] = 7; p[90] = 9;
 }
+/* Second set. A word of four single bytes is stored above the part that the loop fills (n up to 64), then bytes are stored on both sides of
+   it, and the word is read as one. The loop's length is not known. */
+#define WORD(name, LAST) uint32_t name(uint32_t n, uint8_t v) { \
+  volatile uint8_t b[96] __attribute__((aligned(8))); \
+  if (n > 64) return 0; \
+  KEEP; \
+  b[80] = 1; b[81] = 2; b[82] = 3; b[83] = v; \
+  for (uint32_t i = 0; i < n; i++) b[i] = v; \
+  b[2] = 7; b[90] = 9; LAST \
+  return *(volatile uint32_t *)(b + 80); }
+WORD(word, )
+WORD(wover, b[81] = 5;)
+/* No value is read back: only the saved registers. The loop may fill the whole buffer (keep) or one byte more (past). */
+void keep(uint32_t n, uint8_t v) {
+  volatile uint8_t b[96];
+  if (n > 96) return;
+  KEEP;
+  for (uint32_t i = 0; i < n; i++) b[i] = v;
+  b[2] = 7; b[90] = 9;
+}
+void past(uint32_t n, uint8_t v) {
+  volatile uint8_t b[96];
+  if (n > 97) return;
+  KEEP;
+  volatile uint8_t *q = b;
+  __asm__ volatile("" : "+r"(q));
+  for (uint32_t i = 0; i < n; i++) q[i] = v;
+  b[2] = 7; b[90] = 9;
+}
