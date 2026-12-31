@@ -808,6 +808,7 @@ def postGoal (table : Bool) : TacticM Unit := do
     else if i == 1 then
       evalTactic (← `(tactic| (first | exact True.intro | (simp only [roOk, List.drop_succ_cons, List.drop_zero, List.length_nil, List.length_cons, forall_const, reduceCtorEq, false_implies, Mm.get, implies_true, and_true, Nat.zero_add, Bool.true_eq_false]))))
     left := left ++ (← getUnsolvedGoals)
+  setGoals left
   if table then
     let open_ ← left.filterM fun g => return !(← asItStands g)
     if open_.length == left.length then throwError "no goal about a long table"
