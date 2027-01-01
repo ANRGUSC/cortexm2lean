@@ -79,7 +79,7 @@ unsafe def mkCx (imgE : Expr) : MetaM Cx := do
       sctx := sctx.setSimpTheorems (sctx.simpTheorems.push (← ({} : SimpTheorems).add (.fvar d.fvarId) #[] d.toExpr))
   let mut own : Simp.Simprocs := {}
   for n in #[``divLt, ``divLe, ``linAdd, ``linSub, ``linNeg, ``litFirst, ``msbLit, ``extApp, ``setApp, ``shrApp, ``maskLit, ``andMasks, ``orMask] do own ← own.add n true
-  return { image, imgE, sctx, procs := #[procs, own], failed := ← IO.mkRef none, running := ← IO.mkRef none, asked := ← IO.mkRef {}, askedCell := ← IO.mkRef {}, cellRun := ← IO.mkRef false, stat := ← IO.mkRef {}, ends := ← IO.mkRef 0, other := ← IO.mkRef none, hold := ← IO.mkRef none, divSplits := ← IO.mkRef 0 }
+  return { image, imgE, sctx, procs := #[procs, own], failed := ← IO.mkRef none, running := ← IO.mkRef none, asked := ← IO.mkRef {}, askedCell := ← IO.mkRef {}, cellRun := ← IO.mkRef false, stat := ← IO.mkRef {}, ends := ← IO.mkRef 0, other := ← IO.mkRef none, hold := ← IO.mkRef none, divSplits := ← IO.mkRef 0, divSeen := ← IO.mkRef false }
 
 /-- Names of the definitions that a contract is made of. -/
 partial def ownDefs (n : Name) : MetaM (Array Name) := do
@@ -855,8 +855,12 @@ def divCall (g : MVarId) (w : WPv) (a : Nat) : X (Option (Array MVarId)) := do
         let (b_y, py) ← sign y
         return some (x, hx, y, hy, bx, b_y, px, py)
       let sg ← signs
-      let .no hd := (← (decideP (← mkEq d (wordLit 0))).run #[]).1 | throwError "division: the divisor may be 0"
-      let hd ← mkAppM ``of_eq_false #[hd]
+      let nonzero (e : Expr) : X Expr := do
+        let .no h := (← (decideP (← mkEq e (wordLit 0))).run #[]).1 | throwError "division: the divisor may be 0"
+        mkAppM ``of_eq_false #[h]
+      let hd ← match sg with
+        | none => nonzero d
+        | some (_, _, y, hy, _) => mkAppM ``Udiv.absw_ne #[hy, ← nonzero y]
       let act : Y Expr := do
         let hE ← findOk w.E
         let (x, _) ← resolve w (mkApp w.r (toExpr (13 : Reg)))
@@ -918,7 +922,7 @@ def divCall (g : MVarId) (w : WPv) (a : Nat) : X (Option (Array MVarId)) := do
     let wt := (← get).want
     saved.restore
     set { st with want := none }
-    cmLog fun _ => return s!"division at {a} not used: {← ex.toMessageData.toString}"
+    cmLog fun _ => return s!"division at {a} not used: {← ex.toMessageData.toString}; of {← g.withContext (ppExpr w.r.getAppArgs[0]!)} by {← g.withContext (ppExpr w.r.getAppArgs[1]!)}"
     match wt with
     | some (.cond p) => splitFor g (.cond p)
     | _ => return none
@@ -985,7 +989,9 @@ partial def runAll (finish : MVarId → X Unit) (g : MVarId) : X Unit := do
     -- the division routine, in the run that joins paths
     if let some a := wordLit? w.pc then
       if (← get).divIn != some a then
-        if ← udivAt a then modify fun s => { s with divIn := some a }
+        if ← udivAt a then
+          modify fun s => { s with divIn := some a }
+          (← read).divSeen.set true
       if (← read).join && (← get).divIn == some a then
         if let some new ← divCall g w a then
           for g in new do isolatedIf (new.size > 1) g (runAll finish)
@@ -2164,6 +2170,7 @@ elab "cm_run" : tactic => do
           cmLog fun _ => return s!"path end, table route {!first}: {((← ex'.toMessageData.toString).replace "\n" " ").take 400}"
           throw ex
     let found : IO.Ref (Option Proved) ← IO.mkRef none
+    let divSeen ← IO.mkRef false
     -- first without loop summaries, then once more with them
     let runs (join : Bool) (stat : IO.Ref LoopStat) (other : Option (IO.Ref (Option Exception) → IO.Ref (Option (Task Unit)) → MetaM Unit)) : MetaM ES := do
       let run (summ : Bool) (cx : Cx) : MetaM ES := do
@@ -2173,7 +2180,7 @@ elab "cm_run" : tactic => do
       let quiet (cx : Cx) (ex : Exception) : MetaM Unit := do
         if join then stopThread cx ex else cx.failed.modify (·.or (some ex))
       let saved ← Meta.saveState
-      let cx := { (← unsafe mkCx imgE) with join, stat }
+      let cx := { (← unsafe mkCx imgE) with join, stat, divSeen }
       cx.other.set other
       try run false cx catch ex => do
         if (← found.get).isSome then stopThread cx ex; throw ex
@@ -2185,7 +2192,7 @@ elab "cm_run" : tactic => do
         if (← found.get).isSome then throw ex
         cmLog fun _ => return s!"with loop summaries, since: {← ex.toMessageData.toString}"
         saved.restore
-        let cx' := { (← unsafe mkCx imgE) with join, stat, cellRun := cx.cellRun }
+        let cx' := { (← unsafe mkCx imgE) with join, stat, divSeen, cellRun := cx.cellRun }
         cx'.other.set (← cx.other.get)
         try run true cx' catch ex => do
           if (← found.get).isSome then stopThread cx' ex else quiet cx' ex
@@ -2194,7 +2201,11 @@ elab "cm_run" : tactic => do
     let stat ← IO.mkRef {}
     let stat' ← IO.mkRef {}
     let other ← otherRun g (discard <| runs true stat' none) found
-    let st ← try runs false stat (some other) catch ex => do
+    let asked ← IO.mkRef false
+    let st ← try runs false stat (some fun failed hold => do asked.set true; other failed hold) catch ex => do
+      -- a goal stayed open on a path through the division routine: once more with its summary, if that has not been tried
+      if (← found.get).isNone && !(← asked.get) && (← divSeen.get) then
+        try other (← IO.mkRef none) (← IO.mkRef none) catch ex' => if (← found.get).isNone then throw ex'
       let some (h, env, tasks) ← found.get | throw ex
       saved.restore
       setEnv env
