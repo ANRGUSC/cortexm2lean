@@ -62,7 +62,7 @@ python3 examples/functions/run.py                    # all example functions, al
    and the paths of a split run on both cores: at most one path at a time runs in a second thread. The main thread keeps a path that can come back to the
    split, read off the branches of the code (`longLast`), and the others go to the thread: they end soon, and the next split finds it free. A way back through the head
    of a loop with a summary (step 10) doesn't count, since the path ends there. The order
-   decides only where a path is proved, not how (`usher` and `parcels` in the examples have a split of each kind). That thread leaves out the kernel, and the
+   decides where a path is proved, and with that also what it can use: all paths share the counters of trial runs for loops (`usher` and `parcels` in the examples have a split of each kind). That thread leaves out the kernel, and the
    main thread has the kernel check every theorem it hands back. This happens as soon as the thread is done, and its environment is then
    dropped: kept until the end, the environments of all paths reached the memory limit. When a path in a thread fails, the
    others stop and its error is the one reported; after a failure in the main thread, the thread is told, and waited for if another run follows (steps 10 and 12). When a split replaces a word by one of its values, a fact that is false for this value ends the path.
@@ -153,6 +153,22 @@ python3 examples/functions/run.py                    # all example functions, al
     `organ_puffs` read a table at a product of a small input and have to stay proofs value by value.
     With `CMLOG=FILE`, `CMSYNC=1` logs the time of the kernel for each of these theorems.
 
+14. `Runs.lean`: a contract that gives a number by sorted runs, a list of pairs (start, value) of which the last one that starts at or before
+    the input counts. Read one comparison at a time, 1500 runs at 19 input bits would be 1500 numbers of 64 KB. Here the whole fold is one step
+    function. Its truth table is written down directly, and the kernel compares it with 128 runs in one check (`runsOk`, `TV.runs`). Left folds are
+    read, with either way to write the condition, over one list, joined lists or a list of lists, and the search for the last run from the end
+    (`runs.reverse.find?`). The argument has to be the input itself; otherwise the runs are read one comparison at a time, as before.
+    `Runs.lean` knows nothing of the machine and is the file of ARM2Lean, as is most of the tactic around it.
+    A result that isn't a number, such as bytes picked by such a number, is cut in two (`cutProve`): the one value of a table through which the input
+    reaches the result is found, and the number of the contract that agrees with it; both are proved equal for all inputs, and then the kernel tries
+    each of the few values. For inputs past the last run, bounds give the number (`boundsProve`).
+    The loads: only the entries at the stride of the index count for a bound, as in a table of records of which one small field is read
+    (`packed_le_step`). The stride is proved for any value of the tables, without the image in the theorem (`overReads`): with a read of a large
+    image in it, one such proof filled the kernel's memory.
+    For a contract with 256 list elements or more these rules come before steps 4 to 7, which would unfold the lists into one term; elsewhere they
+    come after them. Examples: `tier_small`, `tier_staged`, `tide_mark`, and `crane_reach` for the stride. `ctl_small`, `ctl_mask` and `seat_zone`
+    need none of this and proved before.
+
 Nothing in the rules or tactics names a function. If a step has no rule or a goal stays open, there is no theorem, and
 the tool reports the cause.
 
@@ -208,7 +224,10 @@ is not in this repository. For a function in that file no proof is tried: the ru
 - A result that depends on more than 24 input bits through a table or a mix of sums and bit operations stays open.
 - Tables at an index of more than 12 bits need step 13: one input word with at most 22 open bits, an index that is linear in the low bits and
   in the entry of at most one first table, tables that are aligned and lie inside one piece of the image. An index that mixes two inputs is not covered.
-- A contract with several thousand ranges doesn't fit into the memory limit, since each comparison at 21 input bits is a number of 262 KB. A few hundred fit.
+- A contract with several thousand ranges that aren't sorted runs (step 14) doesn't fit into the memory limit, since each comparison at 21 input bits is a
+  number of 262 KB. A few hundred fit.
+- A wrong contract with more than a thousand runs is refused, but often only at the time limit: when the rules of step 14 find no proof, the older
+  steps unfold every run.
 - Linked data in a region (trees, reference counts) is only followed as far as the facts give literal offsets.
 - `LDREX`, `STREX` and `CLREX` (with the byte and halfword forms) have rules outside IT blocks. The state of the local exclusive monitor
   is part of the proof state (`Env.mon`): a `STREX` needs the open `LDREX` of the same address and size on its path, as the machine model

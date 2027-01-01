@@ -375,19 +375,7 @@ def inverseFacts (ps : List Expr) : MetaM (List Expr × List Expr) := do
   return (out, prods)
 
 /-- Quotients and remainders of words that occur in `ps`. `pos` proves that a divisor is positive. -/
-def quotFacts (ps : List Expr) (pos : Expr → MetaM (Option Expr)) (unsigned : Bool) : MetaM (List Expr) := do
-  let pairs ← IO.mkRef (#[] : Array (Expr × Expr))
-  -- an unsigned division by an unknown number, of words or of their numbers
-  let plain (t x y : Expr) : MetaM (List Expr) := do
-    unless unsigned do return []
-    let some (x, y) ← (do
-      if t.isConstOf ``Nat then return some (x, y)
-      if ← isDefEq t wordTy then return some (mkApp2 (mkConst ``BitVec.toNat) (mkNatLit 32) x, mkApp2 (mkConst ``BitVec.toNat) (mkNatLit 32) y)
-      return none : MetaM (Option (Expr × Expr))) | return []
-    if (natLit? y).isSome || (y.isApp && (wordLit? y.appArg!).isSome) || (← pairs.get).contains (x, y) then return []
-    pairs.modify (·.push (x, y))
-    let some h ← pos (← mkAppM ``LT.lt #[mkNatLit 0, y]) | return []
-    return [mkApp3 (mkConst ``Udiv.quot_facts) x y h]
+def quotFacts (ps : List Expr) (pos : Expr → MetaM (Option Expr)) : MetaM (List Expr) := do
   let mut seen : Std.HashSet Expr := {}
   let mut out := []
   let mut todo := ps.toArray
@@ -407,9 +395,33 @@ def quotFacts (ps : List Expr) (pos : Expr → MetaM (Option Expr)) (unsigned : 
             if let some h ← pos (← mkAppM ``LT.lt #[toExpr (0 : Int), mkApp2 (mkConst ``BitVec.toInt) w y]) then out := mkApp3 (mkConst ``sdiv_fact') x y h :: out
         | (``HDiv.hDiv, #[t, _, _, _, x, y]) =>
           if (← isDefEq t wordTy) && !(wordLit? y).isSome then out := mkApp2 (mkConst ``udiv_mul_eq) x y :: out
-          out := (← plain t x y) ++ out
-        | (``HMod.hMod, #[t, _, _, _, x, y]) => out := (← plain t x y) ++ out
         | _ => pure ()
+      todo := todo ++ e.getAppArgs
+  return out
+
+/-- Facts about unsigned quotients and remainders by unknown numbers, of words or of their numbers. `num` brings a number to the normal form of the
+solver; the facts are stated for that form, since a simplifier would take some of them for trivial. -/
+def udivFacts (ps : List Expr) (num : Expr → MetaM Expr) (pos : Expr → MetaM (Option Expr)) : MetaM (List Expr) := do
+  let mut seen : Std.HashSet Expr := {}
+  let mut pairs : Array (Expr × Expr) := #[]
+  let mut out := []
+  let mut todo := ps.toArray
+  while !todo.isEmpty do
+    let e := todo.back!; todo := todo.pop
+    if seen.contains e then continue
+    seen := seen.insert e
+    if let .app .. := e then
+      if !e.hasLooseBVars && (e.isAppOfArity ``HDiv.hDiv 6 || e.isAppOfArity ``HMod.hMod 6) then
+        let args := e.getAppArgs
+        let nat (x : Expr) : Expr := mkApp2 (mkConst ``BitVec.toNat) (mkNatLit 32) x
+        let some (x, y) ← (do
+          if args[0]!.isConstOf ``Nat then return some (args[4]!, args[5]!)
+          if ← isDefEq args[0]! wordTy then return some (nat args[4]!, nat args[5]!)
+          return none : MetaM (Option (Expr × Expr))) | todo := todo ++ args; continue
+        let x ← num x; let y ← num y
+        if (natLit? y).isNone && !pairs.contains (x, y) then
+          pairs := pairs.push (x, y)
+          if let some h ← pos (← mkAppM ``LT.lt #[mkNatLit 0, y]) then out := mkApp3 (mkConst ``Udiv.quot_facts) x y h :: out
       todo := todo ++ e.getAppArgs
   return out
 
@@ -652,10 +664,11 @@ def omegaProve (p : Expr) : Y (Option Expr) := do
       unless sums.isEmpty do
         if let some r ← core (sums ++ clz ++ fs) p 200000 then return some r
         fs := sums ++ fs
-    let quots ← quotFacts raw (fun p => core fs0 p) join
+    let quots ← quotFacts raw fun p => core fs0 p
     let quots ← quots.mapM fun h => do
       let (q, _) ← simp (← inferType h) c procs
       match q.proof? with | some e => mkEqMP e h | none => pure h
+    let quots ← if join then pure ((← udivFacts raw (fun e => return (← simp e c procs).1.expr) (fun p => core fs0 p)) ++ quots) else pure quots
     if !quots.isEmpty then
       let more ← iteFacts (← quots.mapM fun f => do instantiateMVars (← inferType f))
       if let some r ← core (more ++ quots ++ fs) p 200000 then return some r
@@ -1695,8 +1708,10 @@ def withFact (fact proof : Expr) (k : Y (Option Expr)) : Y (Option Expr) :=
 
 /-- Bounds for the values in `A` that were read from a table of the image at an index that is not known: such a value is at most
 the largest entry that its index can reach. The index is bounded as tightly as the facts allow, since entries of other
-tables may follow. Returns facts `(rom.read sz (i + k)).toNat ≤ B` with proofs, for the reads that have no bound in the context yet. -/
-def tableBounds (A : Expr) : Y (Array (Expr × Expr)) := do
+tables may follow. Returns facts `(rom.read sz (i + k)).toNat ≤ B` with proofs, for the reads that have no bound in the context yet.
+With `strided` only the entries count that an index with a stride can reach, as in a table of records where one field is read: then the
+reads that have a bound already get a second one if it is tighter. -/
+def tableBounds (A : Expr) (strided : Bool := false) : Y (Array (Expr × Expr)) := do
   let img := (← read).image; let imgE := (← read).imgE
   let mut reads : Array Expr := #[]
   let isRead (t : Expr) : Bool := t.isAppOfArity ``Mem.read 3 && t.getAppArgs[0]!.isAppOfArity ``Image.rom 1 && !t.hasLooseBVars
@@ -1715,12 +1730,15 @@ def tableBounds (A : Expr) : Y (Array (Expr × Expr)) := do
     let tN := mkApp2 (mkConst ``BitVec.toNat) (mkNatLit 32) t
     -- a bound that is known already
     let mut known := false
+    let mut knownB := 2 ^ 64
     for d in ← getLCtx do
       if d.isImplementationDetail then continue
       match (← instantiateMVars d.type).getAppFnArgs with
       | (``LE.le, #[_, _, a, _]) | (``LT.lt, #[_, _, a, _]) => if a == tN then known := true
       | _ => pure ()
-    if known then continue
+      if strided then if let (``LE.le, #[_, _, a, b]) := (← instantiateMVars d.type).getAppFnArgs then
+        if a == tN then if let some b := b.nat? <|> b.rawNatLit? then knownB := min knownB b
+    if known && !strided then continue
     let #[_, szE, addr] := t.getAppArgs | continue
     let some sz := (match szE.constName? with
       | some ``Size.b => some Size.b | some ``Size.h => some Size.h | some ``Size.w => some Size.w
@@ -1728,7 +1746,21 @@ def tableBounds (A : Expr) : Y (Array (Expr × Expr)) := do
     let (``HAdd.hAdd, #[_, _, _, _, i, kE]) := addr.getAppFnArgs | continue
     let some k := wordLit? kE | continue
     let iN ← mkAppM ``BitVec.toNat #[i]
-    let lt (n : Nat) : Y (Option Expr) := do omegaProve (← mkAppM ``LT.lt #[iN, mkNatLit n])
+    let allLe (cnt : Nat) (le : Expr → MetaM Expr) : Y Expr := do
+      let pB ← withLocalDeclD `e (mkConst ``Nat) fun e => do mkLambdaFVars #[e] (← le e)
+      let Q ← withLocalDeclD `e (mkConst ``Nat) fun e => do mkLambdaFVars #[e] (← mkEq (← le e) (mkConst ``true))
+      uptoParts Q cnt 1024 fun j0 m => do
+        let pred ← withLocalDeclD `i (mkConst ``Nat) fun i => do mkLambdaFVars #[i] (← le (← mkAdd (mkRawNatLit j0) i))
+        let hc ← auxThm "largest entry" (← mkEq (mkApp2 (mkConst ``allB) (mkRawNatLit m) pred) (mkConst ``true)) boolRfl
+        return mkAppN (mkConst ``part_of) #[pB, mkRawNatLit j0, mkRawNatLit m, hc]
+    -- first by one lemma for each operation: the kernel checks that at once, but not every proof of the general search (an index that is a
+    -- multiple of an entry of another table)
+    let upper? ← numberUpper iN
+    let lt (n : Nat) : Y (Option Expr) := do
+      let ltE ← mkAppM ``LT.lt #[iN, mkNatLit n]
+      if let some (u, hu) := upper? then
+        if u < n then return some (mkExpectedPropHint (mkAppN (mkConst ``ub_lt) #[iN, mkNatLit u, mkNatLit n, hu, boolRfl]) ltE)
+      omegaProve ltE
     let far := tableRoom img k sz.bytes
     -- the least number of bytes that holds every index: first by powers of two, then by halves
     let mut lo := 0; let mut best : Option (Nat × Expr) := none
@@ -1747,8 +1779,27 @@ def tableBounds (A : Expr) : Y (Array (Expr × Expr)) := do
       | some h => hi := mid; hp := h
       | none => lo := mid
     let n := hi
+    if strided then
+      -- a table of records may hold small values at the one place of a record that the index reaches
+      let some (g, r, hr) ← numberStride iN sz.bytes | continue
+      if r + sz.bytes > g || r ≥ n then continue
+      let cnt := (n - r + g - 1) / g
+      let len := g * (cnt - 1) + r + sz.bytes
+      let some (TE, hP) ← (try some <$> packedTable imgE kE len catch _ => pure none : MetaM _) | continue
+      let B := (List.range cnt).foldl (fun m e => max m (img.rom.read sz (BitVec.ofNat 32 (g * e + r + k))).toNat) 0
+      if B + 1 ≥ 2 ^ (8 * sz.bytes) || B ≥ knownB then continue
+      let szB := mkApp (mkConst ``Size.bytes) szE
+      let hAll ← allLe cnt fun e => do
+        return mkApp2 (mkConst ``Nat.ble) (mkApp3 (mkConst ``rdP) TE (← mkAdd (← mkMul (mkRawNatLit g) e) (mkRawNatLit r)) szB) (mkNatLit B)
+      let fact ← mkAppM ``LE.le #[tN, mkNatLit B]
+      let proof := mkAppN (mkConst ``packed_le_step) #[imgE, kE, mkRawNatLit len, TE, hP, szE, i, mkRawNatLit n, mkRawNatLit g, mkRawNatLit r, mkRawNatLit cnt,
+        mkNatLit B, mkExpectedPropHint hp (← mkAppM ``LT.lt #[iN, mkRawNatLit n]), hr, boolRfl, boolRfl, hAll]
+      out := out.push (fact, ← auxThm "bound of an entry, strided" fact proof)
+      continue
     let hs ← if sz.bytes == 1 then mkAppM ``Nat.mod_one #[iN] else do
-      let some h ← omegaProve (← mkEq (← mkAppM ``HMod.hMod #[iN, mkNatLit sz.bytes]) (mkNatLit 0)) | continue
+      let hsE ← mkEq (← mkAppM ``HMod.hMod #[iN, mkNatLit sz.bytes]) (mkNatLit 0)
+      if let some h ← numberFact iN hsE then pure h else
+      let some h ← omegaProve hsE | continue
       pure h
     let B := (List.range (n / sz.bytes)).foldl (fun m e => max m (img.rom.read sz (BitVec.ofNat 32 (e * sz.bytes + k))).toNat) 0
     -- no news if the largest entry fills the width
@@ -1760,16 +1811,11 @@ def tableBounds (A : Expr) : Y (Array (Expr × Expr)) := do
     let cnt := n / sz.bytes
     let le (e : Expr) : MetaM Expr := do
       return mkApp2 (mkConst ``Nat.ble) (mkApp3 (mkConst ``rdP) TE (← mkAppM ``HMul.hMul #[e, bytesE]) bytesE) (mkNatLit B)
-    let pB ← withLocalDeclD `e (mkConst ``Nat) fun e => do mkLambdaFVars #[e] (← le e)
-    let Q ← withLocalDeclD `e (mkConst ``Nat) fun e => do mkLambdaFVars #[e] (← mkEq (← le e) (mkConst ``true))
-    let hAll ← uptoParts Q cnt 1024 fun j0 m => do
-      let pred ← withLocalDeclD `i (mkConst ``Nat) fun i => do mkLambdaFVars #[i] (← le (← mkAdd (mkRawNatLit j0) i))
-      let hc ← auxThm "largest entry" (← mkEq (mkApp2 (mkConst ``allB) (mkRawNatLit m) pred) (mkConst ``true)) boolRfl
-      return mkAppN (mkConst ``part_of) #[pB, mkRawNatLit j0, mkRawNatLit m, hc]
+    let hAll ← allLe cnt le
     let fact ← mkAppM ``LE.le #[tN, mkNatLit B]
     let hp' ← mkExpectedTypeHint hp (← mkAppM ``LT.lt #[iN, ← mkAppM ``HMul.hMul #[mkRawNatLit cnt, bytesE]])
     let proof := mkAppN (mkConst ``packed_le) #[imgE, kE, mkRawNatLit n, TE, hP, szE, i, mkRawNatLit cnt, mkNatLit B, boolRfl, hp', hs, hAll]
-    out := out.push (fact, ← mkExpectedTypeHint proof fact)
+    out := out.push (fact, ← auxThm "bound of an entry" fact proof)
   return out
 
 /-- Proof of `EX` for the instruction. -/
@@ -1990,6 +2036,9 @@ where
           match ← numberFact iN (← mkEq (← mkAppM ``HMod.hMod #[iN, mkNatLit sz.bytes]) (mkNatLit 0)) with
           | some h => pure h
           | none => pure hs
+        -- theorems of their own: the check of the whole path must not have to look into a proof by linear arithmetic
+        let hi ← auxThm "index" ltE hi
+        let hs ← auxThm "alignment" (← mkEq (← mkAppM ``HMod.hMod #[iN, bytesE]) (mkNatLit 0)) hs
         modifyThe ES fun s => { s with longTab := true }
         return some (← load n hi hs (← whole n))
       return none
@@ -1999,6 +2048,12 @@ where
     unless bounds.isEmpty do
       let r? ← bounds.foldr (fun (fact, proof) k => withFact fact proof k) long
       if let some r := r? then return r
+    -- the same with the entries at the stride of the index only
+    let r? ← bounds.foldr (fun (fact, proof) k => withFact fact proof k) (do
+      let more ← tableBounds A (strided := true)
+      if more.isEmpty then return none
+      more.foldr (fun (fact, proof) k => withFact fact proof k) long)
+    if let some r := r? then return r
     want (.vars vs) m!"table load from {A}"
   codeLoad (nm : List (Name × Expr)) (A pA : Expr) (sz : Size) (rt : Reg) : Y Expr := do
     let some a := wordLit? A | tableLoad nm A pA sz rt
