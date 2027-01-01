@@ -375,19 +375,7 @@ def inverseFacts (ps : List Expr) : MetaM (List Expr × List Expr) := do
   return (out, prods)
 
 /-- Quotients and remainders of words that occur in `ps`. `pos` proves that a divisor is positive. -/
-def quotFacts (ps : List Expr) (pos : Expr → MetaM (Option Expr)) (unsigned : Bool) : MetaM (List Expr) := do
-  let pairs ← IO.mkRef (#[] : Array (Expr × Expr))
-  -- an unsigned division by an unknown number, of words or of their numbers
-  let plain (t x y : Expr) : MetaM (List Expr) := do
-    unless unsigned do return []
-    let some (x, y) ← (do
-      if t.isConstOf ``Nat then return some (x, y)
-      if ← isDefEq t wordTy then return some (mkApp2 (mkConst ``BitVec.toNat) (mkNatLit 32) x, mkApp2 (mkConst ``BitVec.toNat) (mkNatLit 32) y)
-      return none : MetaM (Option (Expr × Expr))) | return []
-    if (natLit? y).isSome || (y.isApp && (wordLit? y.appArg!).isSome) || (← pairs.get).contains (x, y) then return []
-    pairs.modify (·.push (x, y))
-    let some h ← pos (← mkAppM ``LT.lt #[mkNatLit 0, y]) | return []
-    return [mkApp3 (mkConst ``Udiv.quot_facts) x y h]
+def quotFacts (ps : List Expr) (pos : Expr → MetaM (Option Expr)) : MetaM (List Expr) := do
   let mut seen : Std.HashSet Expr := {}
   let mut out := []
   let mut todo := ps.toArray
@@ -407,9 +395,33 @@ def quotFacts (ps : List Expr) (pos : Expr → MetaM (Option Expr)) (unsigned : 
             if let some h ← pos (← mkAppM ``LT.lt #[toExpr (0 : Int), mkApp2 (mkConst ``BitVec.toInt) w y]) then out := mkApp3 (mkConst ``sdiv_fact') x y h :: out
         | (``HDiv.hDiv, #[t, _, _, _, x, y]) =>
           if (← isDefEq t wordTy) && !(wordLit? y).isSome then out := mkApp2 (mkConst ``udiv_mul_eq) x y :: out
-          out := (← plain t x y) ++ out
-        | (``HMod.hMod, #[t, _, _, _, x, y]) => out := (← plain t x y) ++ out
         | _ => pure ()
+      todo := todo ++ e.getAppArgs
+  return out
+
+/-- Facts about unsigned quotients and remainders by unknown numbers, of words or of their numbers. `num` brings a number to the normal form of the
+solver; the facts are stated for that form, since a simplifier would take some of them for trivial. -/
+def udivFacts (ps : List Expr) (num : Expr → MetaM Expr) (pos : Expr → MetaM (Option Expr)) : MetaM (List Expr) := do
+  let mut seen : Std.HashSet Expr := {}
+  let mut pairs : Array (Expr × Expr) := #[]
+  let mut out := []
+  let mut todo := ps.toArray
+  while !todo.isEmpty do
+    let e := todo.back!; todo := todo.pop
+    if seen.contains e then continue
+    seen := seen.insert e
+    if let .app .. := e then
+      if !e.hasLooseBVars && (e.isAppOfArity ``HDiv.hDiv 6 || e.isAppOfArity ``HMod.hMod 6) then
+        let args := e.getAppArgs
+        let nat (x : Expr) : Expr := mkApp2 (mkConst ``BitVec.toNat) (mkNatLit 32) x
+        let some (x, y) ← (do
+          if args[0]!.isConstOf ``Nat then return some (args[4]!, args[5]!)
+          if ← isDefEq args[0]! wordTy then return some (nat args[4]!, nat args[5]!)
+          return none : MetaM (Option (Expr × Expr))) | todo := todo ++ args; continue
+        let x ← num x; let y ← num y
+        if (natLit? y).isNone && !pairs.contains (x, y) then
+          pairs := pairs.push (x, y)
+          if let some h ← pos (← mkAppM ``LT.lt #[mkNatLit 0, y]) then out := mkApp3 (mkConst ``Udiv.quot_facts) x y h :: out
       todo := todo ++ e.getAppArgs
   return out
 
@@ -652,10 +664,11 @@ def omegaProve (p : Expr) : Y (Option Expr) := do
       unless sums.isEmpty do
         if let some r ← core (sums ++ clz ++ fs) p 200000 then return some r
         fs := sums ++ fs
-    let quots ← quotFacts raw (fun p => core fs0 p) join
+    let quots ← quotFacts raw fun p => core fs0 p
     let quots ← quots.mapM fun h => do
       let (q, _) ← simp (← inferType h) c procs
       match q.proof? with | some e => mkEqMP e h | none => pure h
+    let quots ← if join then pure ((← udivFacts raw (fun e => return (← simp e c procs).1.expr) (fun p => core fs0 p)) ++ quots) else pure quots
     if !quots.isEmpty then
       let more ← iteFacts (← quots.mapM fun f => do instantiateMVars (← inferType f))
       if let some r ← core (more ++ quots ++ fs) p 200000 then return some r

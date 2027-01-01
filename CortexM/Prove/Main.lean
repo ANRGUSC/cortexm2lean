@@ -926,7 +926,7 @@ def divCall (g : MVarId) (w : WPv) (a : Nat) : X (Option (Array MVarId)) := do
     | _ => return none
 
 /-- Case splits inside the division routine before `otherRun` is tried. Its paths are as many as the quotients. -/
-def divSplitsFirst : Nat := 8
+def divSplitsFirst : Nat := 4
 
 /-- Paths that are proved one by one before `otherRun` is tried. -/
 def pathsFirst : Nat := 16
