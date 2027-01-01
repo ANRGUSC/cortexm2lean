@@ -60,7 +60,8 @@ structure Cx where
   /-- the run with summaries from the start and the rules of `Cx.late`, as one more way to prove the whole goal: tried once, when unrolling has made
   more paths than one loop can -/
   lateTry : IO.Ref (Option (IO.Ref (Option Exception) → IO.Ref (Option (Task Unit)) → MetaM Unit))
-  /-- this is that run: words are kept in the normal form of their bits, and linear arithmetic starts with the facts near the goal -/
+  /-- this is that run: words are kept in the normal form of their bits (`Wire.lean`), and equations that say nothing are
+  dropped after a loop (`dropIdentities`) -/
   late : Bool := false
   /-- that run, once it has started. The paths of this one wait for it: there are two cores -/
   hold : IO.Ref (Option (Task Unit))

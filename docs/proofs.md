@@ -152,6 +152,15 @@ python3 examples/functions/run.py                    # all example functions, al
     Examples: `gauge_volume` (one table of 5000 entries), `seat_price` (a table whose entries pick the entry of another). `organ_wind` and
     `organ_puffs` read a table at a product of a small input and have to stay proofs value by value.
     With `CMLOG=FILE`, `CMSYNC=1` logs the time of the kernel for each of these theorems.
+14. The late run (`lateTry` and `pathEnd` in `Main.lean`): one more way for a function whose loops multiply. Unrolling one loop makes at most 64 paths
+    (`unrollLimit`). If more than 64 paths have ended and a loop that has a summary was unrolled, something else multiplies that loop: a second loop
+    over the same length, or a case split before it. Then the whole goal is tried once more from its start, with summaries from the first loop on. If that
+    run has the proof, it is the proof. If a goal stays open in it, or after 150 seconds (`lateSeconds`), nothing is left of it and the proof path by path goes
+    on where it was. So a function that is proved path by path is still proved that way, as long as the time is enough for both.
+    Two rules are on in this run only. Words are kept in the normal form of their bits (the rules of `Wire.lean`, which elsewhere are used for goals): a tag
+    in the low bits of a shifted length is then the number it is, and a jump on it needs no case for each length. And after a loop, equations of words that
+    hold for every value, such as `n - (n - 1) = 1`, are dropped (`dropIdentities`): they say nothing, and each remainder in them is one more case for the
+    linear solver. The run can't prove everything that unrolling proves, which is why it comes second.
 
 Nothing in the rules or tactics names a function. If a step has no rule or a goal stays open, there is no theorem, and
 the tool reports the cause.

@@ -1859,11 +1859,6 @@ where
       else solveFilled g2 depth
   /-- Byte `j` of contents that a loop has filled, for any `j`: it is in the filled part or not. -/
   solveFilled (g : MVarId) (depth : Nat) : X Unit := do
-    -- the lengths of bytes that are written out first: each condition on the index would carry the values in them along
-    let g ← if !(← read).late then pure g else do
-      match ← script g (← `(tactic| (try simp only [getD_append, bytes_length, List.length_append, List.length_cons, List.length_nil, Nat.sub_zero, Nat.zero_add, Nat.add_zero, Nat.reduceAdd]))) with
-      | [g] => pure g
-      | _ => return
     let gs ← script g (← `(tactic| (simp only [Mm.get, fill, gen_one, Size.bytes, getD_flat, flat_len, getD_append, getD_slice, getD_take, getD_drop, getD_bytes,
       getD_replicate, getD_map, getD_dropLast, getD_cons, getD_nil, List.length_dropLast, List.length_cons, List.length_nil, List.length_replicate, List.length_map, List.length_take, List.length_drop, List.length_append]; skip)))
     cmLog fun _ => return s!"{← IO.monoMsNow} filled {gs.length}"
