@@ -140,8 +140,8 @@ elab "cm_facts" : tactic => do
   | some g => replaceMainGoal [g]
   | none => replaceMainGoal []
 
-/-- Unfold the precondition into facts. -/
-elab "cm_pre" : tactic => do
+/-- Unfold the precondition into facts. The definitions in `folded` stay as they are. -/
+def preFacts (folded : Array Name := #[]) : TacticM Unit := do
   let g ← getMainGoal
   let hpre := mkIdent `hpre
   let c ← g.withContext do
@@ -155,7 +155,7 @@ elab "cm_pre" : tactic => do
       pure (a.getAppArgs[0]!.constName?.getD .anonymous)
   let v ← getConstInfoDefn c
   let some pre := v.value.getAppArgs[0]!.constName? | throwError "contract"
-  let defs ← ownDefs pre
+  let defs := (← ownDefs pre).filter (!folded.contains ·)
   let ids := (#[c] ++ defs).map fun n => mkIdent n
   evalTactic (← `(tactic| (try simp [-BitVec.toNat_setWidth, -BitVec.toNat_append, -List.getD_eq_getElem?_getD, -List.headD_eq_head?_getD, List.getD_cons_zero, List.getD_cons_succ, $[$ids:ident],*, cm_val, cm_post, slice, le] at $hpre:ident)))
   -- a pattern on the bytes of a region
@@ -191,6 +191,8 @@ elab "cm_pre" : tactic => do
         let hS ← g.withContext <| Lean.Elab.Term.exprToSyntax (mkFVar x)
         evalTactic (← `(tactic| try simp [-BitVec.toNat_setWidth, -BitVec.toNat_append, -List.getD_eq_getElem?_getD, -List.headD_eq_head?_getD, List.getD_cons_zero, List.getD_cons_succ, $[$ids:ident],*, cm_val, cm_post, slice, le] at $(⟨hS⟩):term))
       if !(← getGoals).isEmpty then evalTactic (← `(tactic| cm_facts))
+
+elab "cm_pre" : tactic => preFacts
 
 theorem ne_of_not_and {α : Sort u} {x v : α} {A : α → Prop} (h : ¬ (A x ∧ x = v)) (hA : A v) : ¬ x = v :=
   fun e => h ⟨e ▸ hA, e⟩
@@ -2063,6 +2065,7 @@ def cmRun (rounds : Bool := false) : TacticM Unit := do
       let cx ← unsafe mkCx imgE
       -- a word that is widened stays one word
       let ts := cx.sctx.simpTheorems.map fun t => [``BitVec.setWidth_and, ``BitVec.setWidth_or, ``BitVec.setWidth_xor].foldl (fun t n => t.eraseCore (.decl n)) t
+      let ts := ts.push (← ({} : SimpTheorems).addConst ``not_decide_toNat)
       discard <| ((runAll finish g).run { cx with sctx := cx.sctx.setSimpTheorems ts }).run { rounds := true }
       replaceMainGoal []
       return
@@ -2144,7 +2147,7 @@ def roundsRun : TacticM Unit := do
   for x in v.value.getUsedConstants do for n in ← ownDefs x do unless defs.contains n do defs := defs.push n
   let ids := (← defs.mapM fun n => (unfoldings n : MetaM _)).flatten.map mkCIdent
   -- the simp set for contracts, without rules that open words
-  let t ← `(tactic| simp [-BitVec.setWidth_ushiftRight, -BitVec.toInt_setWidth, -BitVec.toInt_srem, -BitVec.toInt_add, -BitVec.toInt_sub, -BitVec.toInt_ushiftRight, hi_append, lo_append, -BitVec.setWidth_and, -BitVec.setWidth_or, -BitVec.setWidth_xor, -BitVec.toNat_setWidth, -BitVec.toNat_append, -BitVec.toNat_and, -BitVec.toNat_or, -BitVec.toNat_xor, -BitVec.toNat_not, -BitVec.toNat_shiftLeft, -BitVec.toNat_ushiftRight, -BitVec.toNat_add, -BitVec.toNat_sub, -BitVec.toNat_neg, -BitVec.toNat_mul, -BitVec.extractLsb'_toNat, linAdd, linSub, litFirst, msbLit, extApp, setApp, shrApp, -List.getD_eq_getElem?_getD, -List.headD_eq_head?_getD, List.getD_cons_zero, List.getD_cons_succ, $[$ids:ident],*, cm_val, cm_post, CC2Lean.slice, CC2Lean.le])
+  let t ← `(tactic| simp [-BitVec.setWidth_ushiftRight, -BitVec.toInt_setWidth, -BitVec.toInt_srem, -BitVec.toInt_add, -BitVec.toInt_sub, -BitVec.toInt_ushiftRight, hi_append, lo_append, -BitVec.setWidth_and, -BitVec.setWidth_or, -BitVec.setWidth_xor, -BitVec.toNat_setWidth, -BitVec.toNat_append, -BitVec.toNat_and, -BitVec.toNat_or, -BitVec.toNat_xor, -BitVec.toNat_not, -BitVec.toNat_shiftLeft, -BitVec.toNat_ushiftRight, -BitVec.toNat_add, -BitVec.toNat_sub, -BitVec.toNat_neg, -BitVec.toNat_mul, -BitVec.extractLsb'_toNat, linAdd, linSub, litFirst, msbLit, extApp, setApp, shrApp, -List.getD_eq_getElem?_getD, -List.headD_eq_head?_getD, List.getD_cons_zero, List.getD_cons_succ, $[$ids:ident],*, cm_val, cm_post, CC2Lean.slice, CC2Lean.le, toNat_pair'])
   let sim ← IO.mkRef none
   let m ← mkFreshExprSyntheticOpaqueMVar (mkConst ``True)
   discard <| Tactic.run m.mvarId! do
@@ -2153,7 +2156,8 @@ def roundsRun : TacticM Unit := do
   roundSet.set (← sim.get)
   roundRecs.set (← defs.filterM fun n => (isRecursiveDefinition n : MetaM _))
   evalTactic (← `(tactic| have $held := Held.mk $hpre))
-  evalTactic (← `(tactic| cm_pre))
+  let recs ← roundRecs.get
+  preFacts recs
   let g ← getMainGoal
   let g ← g.withContext do
     let mut g := g
@@ -2168,7 +2172,7 @@ def roundsRun : TacticM Unit := do
           g.assert `__held T (← mkEqMP e d.toExpr)).intro1P
         hide g' h
         g ← g'.tryClear d.fvarId
-      else if ty.sizeWithoutSharing > 100 && ty.isAppOf ``Or || (ty.find? fun e => e.isAppOf ``ite || e.isAppOf ``dite || e.isAppOf ``cond).isSome then g ← g.tryClear d.fvarId
+      else if (ty.find? fun e => e.isConst && recs.contains e.constName!).isSome then g ← g.tryClear d.fvarId
     return g
   replaceMainGoal [g]
   cmRun true

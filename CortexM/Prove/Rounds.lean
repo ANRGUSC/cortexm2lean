@@ -297,7 +297,7 @@ def openContract (T : Expr) (recs : Array Name) : MetaM (Expr × Expr) := do
 them if the facts decide its condition; if not, it stays whole and nothing inside it is looked at, so the rounds that the path has not
 seen are not unfolded. A number is replaced by the word or the pair of words of the run that has the same values on made-up inputs, if the
 equation can be proved. -/
-def evaluate (prove : Expr → Y (Option Expr)) (T : Expr) (ctx : Simp.Context) (procs : Simp.SimprocsArray) : X Simp.Result := do
+def evaluate (prove : Expr → Y (Option Expr)) (T : Expr) (ctx : Simp.Context) (procs : Simp.SimprocsArray) (premise : Bool := false) : X Simp.Result := do
   let cx ← read
   let ns ← names
   let mut seeds : Std.HashMap Expr (Option (Array Nat)) := {}
@@ -351,6 +351,9 @@ def evaluate (prove : Expr → Y (Option Expr)) (T : Expr) (ctx : Simp.Context) 
     return none
   let decide (c : Expr) : MetaM (Option (Bool × Expr)) := do
     let t0 ← IO.monoMsNow
+    -- a condition that no fact speaks of is open
+    let vs := (collectFVars {} c).fvarSet
+    unless (← visibleFacts).any fun d => d.type.hasAnyFVar vs.contains do return none
     let r ← (((decideP c).run #[]).run cx).run' {}
     cmLog fun _ => return s!"condition: {match r.1 with | .yes _ => "yes" | .no _ => "no" | .open_ => "open"} in {(← IO.monoMsNow) - t0} ms"
     match r.1 with
@@ -362,26 +365,47 @@ def evaluate (prove : Expr → Y (Option Expr)) (T : Expr) (ctx : Simp.Context) 
   let asked ← IO.mkRef ({} : Std.HashMap Expr (Option (Bool × Expr)))
   let base := Simp.mkDefaultMethodsCore procs
   let simple (α : Expr) : Bool := α.isConstOf ``Nat || α.isAppOf ``BitVec || α.isConstOf ``Int
+  let recs ← roundRecs.get
+  -- what goes on with the rounds: everything else is evaluated as usual
+  let goesOn (e : Expr) : Bool := (e.find? fun t => t.isConst && recs.contains t.constName!).isSome
+  -- whether the facts decide `c`, with a proof of `c = True` or `c = False`
+  let ask (c : Expr) : SimpM (Option (Bool × Expr)) := do
+    let r ← Simp.simp c
+    if r.expr.isConstOf ``True then return some (true, ← r.getProof)
+    if r.expr.isConstOf ``False then return some (false, ← r.getProof)
+    let h? ← match (← asked.get)[r.expr]? with
+      | some h? => pure h?
+      | none => do
+        let h? ← decide r.expr
+        asked.modify (·.insert r.expr h?)
+        pure h?
+    h?.mapM fun (b, h) => do return (b, ← mkEqTrans (← r.getProof) h)
   let pre (e : Expr) : SimpM Simp.Step := do
     if e.isAppOfArity ``ite 5 && !e.hasLooseBVars then
       let #[α, c, d, a, b] := e.getAppArgs | return .continue
-      unless simple α do
-        let r ← Simp.simp c
-        let ans? ← if r.expr.isConstOf ``True then pure (some (true, ← r.getProof)) else if r.expr.isConstOf ``False then pure (some (false, ← r.getProof)) else do
-          let h? ← match (← asked.get)[r.expr]? with
-            | some h? => pure h?
-            | none => do
-              let h? ← decide r.expr
-              asked.modify (·.insert r.expr h?)
-              pure h?
-          h?.mapM fun (b, h) => do return (b, ← mkEqTrans (← r.getProof) h)
+      if goesOn e || !(simple α || α.isAppOf ``Prod) then
         let us := e.getAppFn.constLevels!
-        match ans? with
+        match ← ask c with
         | some (true, h) => return .visit { expr := a, proof? := some (mkAppN (mkConst ``case_yes us) #[α, c, d, a, b, h]) }
         | some (false, h) => return .visit { expr := b, proof? := some (mkAppN (mkConst ``case_no us) #[α, c, d, a, b, h]) }
         | none =>
           stuck.modify (·.insert e)
           return .done { expr := e }
+      -- a pair that is chosen by a condition is a pair of numbers that are
+      if let (``Prod.mk, #[_, _, a1, a2]) := a.getAppFnArgs then if let (``Prod.mk, #[_, _, b1, b2]) := b.getAppFnArgs then
+        let (``Prod, #[A, B]) := α.getAppFnArgs | return .continue
+        let h ← mkAppOptM ``ite_pair #[some A, some B, some c, some d, some a1, some b1, some a2, some b2]
+        let some (_, _, r) := (← inferType h).eq? | return .continue
+        return .visit { expr := r, proof? := some h }
+    -- one more round, or not
+    if e.isAppOfArity ``or 2 && !e.hasLooseBVars && goesOn e.appArg! then
+      let a := e.appFn!.appArg!; let b := e.appArg!
+      match ← ask (← mkEq a (mkConst ``true)) with
+      | some (true, h) => return .done { expr := mkConst ``true, proof? := some (mkApp3 (mkConst ``or_yes) a b h) }
+      | some (false, h) => return .visit { expr := b, proof? := some (mkApp3 (mkConst ``or_no) a b h) }
+      | none =>
+        stuck.modify (·.insert e)
+        return .done { expr := e }
     base.pre e
   let logic : List Name := [``and, ``or, ``not, ``And, ``Or, ``Not, ``Eq]
   let post (e : Expr) : SimpM Simp.Step := do
@@ -394,14 +418,20 @@ def evaluate (prove : Expr → Y (Option Expr)) (T : Expr) (ctx : Simp.Context) 
     if Rounds.isNumber e && !e.hasLooseBVars then
       if let some (m, h) ← word? e then return .done { expr := m, proof? := some h }
     base.post e
-  return (← Simp.main T ctx (methods := { base with pre, post })).1
+  let r := (← Simp.main T ctx (methods := { base with pre, post })).1
+  -- the last test stands alone
+  if !goesOn r.expr && !r.expr.isConstOf ``True && !r.expr.isConstOf ``False && r.expr.hasFVar && premise then
+    if let some (b, h) ← decide r.expr then
+      let r' : Simp.Result := { expr := mkConst (if b then ``True else ``False), proof? := some h }
+      return ← r.mkEqTrans r'
+  return r
 
 /-- The premise of the contract, evaluated as far as the path has come. `none` if it is false, so that the path is closed. -/
 def advance (prove : Expr → Y (Option Expr)) (g : MVarId) : X (Option MVarId) := g.withContext do
   let some d := (← getLCtx).decls.toList.reduceOption.find? fun d => d.isImplementationDetail && d.userName.eraseMacroScopes == `__held | return g
   let some (ctx, procs) ← roundSet.get | return g
   let t0 ← IO.monoMsNow
-  let r ← evaluate prove (← instantiateMVars d.type) ctx procs
+  let r ← evaluate prove (← instantiateMVars d.type) ctx procs (premise := true)
   cmLog fun _ => return s!"premise in {(← IO.monoMsNow) - t0} ms{if r.expr.isConstOf ``False then ", excludes another round" else ""}"
   let some p := r.proof? | return g
   let h ← mkEqMP p d.toExpr

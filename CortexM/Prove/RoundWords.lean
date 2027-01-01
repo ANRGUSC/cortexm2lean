@@ -50,6 +50,19 @@ theorem name_it {α : Type} (v : α) {P : α → Prop} (h : ∀ x, x = v → P x
 theorem case_yes {α : Sort u} {c : Prop} {d : Decidable c} (a b : α) (h : c = True) : (if c then a else b) = a := by subst h; simp
 theorem case_no {α : Sort u} {c : Prop} {d : Decidable c} (a b : α) (h : c = False) : (if c then a else b) = b := by subst h; simp
 
+theorem or_yes {a b : Bool} (h : (a = true) = True) : (a || b) = true := by
+  have : a = true := by rw [h]; trivial
+  simp [this]
+theorem or_no {a b : Bool} (h : (a = true) = False) : (a || b) = b := by
+  cases a with
+  | false => rfl
+  | true => simp at h
+theorem ite_pair {α β : Type} {c : Prop} [Decidable c] {a a' : α} {b b' : β} :
+    (if c then (a, b) else (a', b')) = (if c then a else a', if c then b else b') := by split <;> rfl
+
+/-- A borrow as a number. -/
+theorem not_decide_toNat (p : Prop) [Decidable p] : (!decide p).toNat = if p then 0 else 1 := by by_cases h : p <;> simp [h]
+
 namespace Rounds
 
 /-- How many inputs are made up. A carry can be the same on a few of them by chance. -/
@@ -207,6 +220,7 @@ def isNumber (e : Expr) : Bool :=
   | some c =>
     if a.size == 6 then a[2]!.isConstOf ``Nat && e.nat?.isNone && e.hasFVar &&
       [``HAdd.hAdd, ``HMul.hMul, ``HMod.hMod, ``HDiv.hDiv, ``HXor.hXor, ``HAnd.hAnd, ``HOr.hOr, ``HSub.hSub, ``HShiftRight.hShiftRight, ``HShiftLeft.hShiftLeft].contains c
+    else if c == ``ite && a.size == 5 then a[0]!.isConstOf ``Nat && e.hasFVar
     else a.size == 1 && c.getString! == "le" && a[0]!.isAppOf ``List.cons
   | none => false
 
