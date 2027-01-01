@@ -54,6 +54,7 @@ theorem funnel1 {a b : BitVec 32} : (BitVec.ofBool (b.getLsbD 0) ++ a.extractLsb
     simp
 /-- A number from its two halves. -/
 theorem of_halves {t a b : Nat} (h : t % 4294967296 = a) (h' : t / 4294967296 = b) : t = a + 4294967296 * b := by omega
+theorem pair_congr {a a' b b' : BitVec 32} (h : a = a') (h' : b = b') : a.toNat + 4294967296 * b.toNat = a'.toNat + 4294967296 * b'.toNat := by rw [h, h']
 /-- What holds for every value with an equation holds for its value. -/
 theorem name_it {α : Type} (v : α) {P : α → Prop} (h : ∀ x, x = v → P x) : P v := h v rfl
 theorem case_yes {α : Sort u} {c : Prop} {d : Decidable c} (a b : α) (h : c = True) : (if c then a else b) = a := by subst h; simp

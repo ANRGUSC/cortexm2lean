@@ -1005,6 +1005,7 @@ elab "cm_shape" : tactic => do
   codeCache.set {}
   backTargets.set none
   provedRounds.set {}
+  decidedRounds.set {}
   tableLits.set {}
   let g ← getMainGoal
   let ty ← instantiateMVars (← g.getType)

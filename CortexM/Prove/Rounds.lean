@@ -163,6 +163,9 @@ partial def nameState (g : MVarId) (what : Named) (fuel : Nat := 64) : X MVarId 
 /-- Statements about one round that are proved so far, or could not be proved. Leaves share them. -/
 initialize provedRounds : IO.Ref (Std.HashMap Expr (Option Name)) ← IO.mkRef {}
 
+/-- Conditions that the facts of a path have decided. The paths that leave the loop later have these facts, too. -/
+initialize decidedRounds : IO.Ref (Std.HashMap Expr (Bool × Expr × Array FVarId)) ← IO.mkRef {}
+
 /-- XOR, AND or OR of two numbers in halves, whole or its low half, against words of the run. -/
 def byHalves (t m : Expr) : MetaM (Option Expr) := do
   let half? (e : Expr) : Option (Expr × Expr) := do
@@ -173,25 +176,29 @@ def byHalves (t m : Expr) : MetaM (Option Expr) := do
   let low := t.isAppOfArity ``HMod.hMod 6 && (t.getArg! 5).nat? == some 4294967296
   let u := if low then t.getArg! 4 else t
   let some (n, comm) := (match u.getAppFn.constName? with
-    | some ``HXor.hXor => some (if low then ``low_xor else ``both_xor, ``Nat.xor_comm)
-    | some ``HAnd.hAnd => some (if low then ``low_and else ``both_and, ``Nat.and_comm)
-    | some ``HOr.hOr => some (if low then ``low_or else ``both_or, ``Nat.or_comm)
+    | some ``HXor.hXor => some (if low then ``low_xor else ``both_xor, ``BitVec.xor_comm)
+    | some ``HAnd.hAnd => some (if low then ``low_and else ``both_and, ``BitVec.and_comm)
+    | some ``HOr.hOr => some (if low then ``low_or else ``both_or, ``BitVec.or_comm)
     | _ => none) | return none
   unless u.getAppNumArgs == 6 do return none
-  let x := u.getArg! 4; let y := u.getArg! 5
-  let (some (a, b), some (c, d)) := (half? x, half? y) | return none
+  let (some (a, b), some (c, d)) := (half? (u.getArg! 4), half? (u.getArg! 5)) | return none
   let want ← mkEq t m
   let h := mkAppN (mkConst n) #[a, b, c, d]
-  let same (h : Expr) : MetaM Bool := do
-    let some (_, _, r) := (← inferType h).eq? | return false
-    withReducibleAndInstances (isDefEq r m)
-  if ← same h then return some (mkExpectedPropHint h want)
-  let h := mkAppN (mkConst n) #[c, d, a, b]
-  if ← same h then
-    let flip := mkApp2 (mkConst comm) x y
-    let flip ← if low then mkCongrArg (← withLocalDeclD `z (mkConst ``Nat) fun z => do mkLambdaFVars #[z] (← mkAppM ``HMod.hMod #[z, mkNatLit 4294967296])) flip else pure flip
-    return some (mkExpectedPropHint (← mkEqTrans flip h) want)
-  return none
+  let some (_, _, r) := (← inferType h).eq? | return none
+  -- each half in the order that the word has
+  let order (x y : Expr) : MetaM (Option Expr) := do
+    if ← withReducibleAndInstances (isDefEq x y) then return some (← mkEqRefl x)
+    let h := mkApp3 (mkConst comm) (mkNatLit 32) (x.getArg! 4) (x.getArg! 5)
+    let some (_, _, x') := (← inferType h).eq? | return none
+    if ← withReducibleAndInstances (isDefEq x' y) then return some h else return none
+  let word? (e : Expr) : Option Expr := if e.isAppOfArity ``BitVec.toNat 2 then some e.appArg! else none
+  if low then
+    let (some x, some y) := (word? r, word? m) | return none
+    let some k ← order x y | return none
+    return some (mkExpectedPropHint (← mkEqTrans h (← mkCongrArg (mkApp (mkConst ``BitVec.toNat) (mkNatLit 32)) k)) want)
+  let (some (x, y), some (x', y')) := (half? r, half? m) | return none
+  let (some k, some k') := (← order x x', ← order y y') | return none
+  return some (mkExpectedPropHint (← mkEqTrans h (← mkAppM ``pair_congr #[k, k'])) want)
 
 /-- A proof of `t = m` as a closed statement of its own: the names in `t` are plain words in it, others stand for what they are equal to.
 The two halves of a pair are proved one by one if they are not proved together. -/
@@ -303,7 +310,7 @@ def openContract (T : Expr) (recs : Array Name) : MetaM (Expr × Expr) := do
 them if the facts decide its condition; if not, it stays whole and nothing inside it is looked at, so the rounds that the path has not
 seen are not unfolded. A number is replaced by the word or the pair of words of the run that has the same values on made-up inputs, if the
 equation can be proved. -/
-def evaluate (prove : Expr → Y (Option Expr)) (T : Expr) (ctx : Simp.Context) (procs : Simp.SimprocsArray) (premise : Bool := false) : X Simp.Result := do
+def evaluate (prove : Expr → Y (Option Expr)) (T : Expr) (ctx : Simp.Context) (procs : Simp.SimprocsArray) (premise : Bool := false) (state : Array Expr := #[]) : X Simp.Result := do
   let cx ← read
   let ns ← names
   let mut seeds : Std.HashMap Expr (Option (Array Nat)) := {}
@@ -318,7 +325,7 @@ def evaluate (prove : Expr → Y (Option Expr)) (T : Expr) (ctx : Simp.Context) 
   let mut words : Array Expr := (ns.map (·.1)).reverse
   for d in ← getLCtx do
     if !d.isImplementationDetail && !words.contains d.toExpr then if Rounds.width? (← instantiateMVars d.type) == some 32 then words := words.push d.toExpr
-  for e in #[T] ++ (← (← visibleFacts).mapM fun d => instantiateMVars d.type) ++ ns.map (·.2.1) do
+  for e in #[T] ++ state ++ (← (← visibleFacts).mapM fun d => instantiateMVars d.type) ++ ns.map (·.2.1) do
     for t in (Rounds.subterms e isWord).reverse do
       if (← (do try widthOf? t catch _ => return none : MetaM (Option Nat))) == some 32 then unless words.contains t do words := words.push t
   let mut table : Std.HashMap (Array Nat) (Array Expr) := {}
@@ -376,6 +383,9 @@ def evaluate (prove : Expr → Y (Option Expr)) (T : Expr) (ctx : Simp.Context) 
     return none
   let decide (c : Expr) : MetaM (Option (Bool × Expr)) := do
     let t0 ← IO.monoMsNow
+    if let some (b, h, xs) := (← decidedRounds.get)[c]? then
+      let lctx ← getLCtx
+      if xs.all (lctx.contains ·) then return some (b, h)
     -- a condition that no fact speaks of is open
     let vs := (collectFVars {} c).fvarSet
     let facts ← visibleFacts
@@ -391,26 +401,41 @@ def evaluate (prove : Expr → Y (Option Expr)) (T : Expr) (ctx : Simp.Context) 
           P' := P'.replaceFVar x v
           pf := mkExpectedPropHint pf P'
       if P' != P then more := more.push (P', pf)
-    unless !more.isEmpty || facts.any fun d => d.type.hasAnyFVar vs.contains do return none
+    -- the other way round: what the names in `c` stand for
+    let mut c' := c; let mut pc ← mkEqRefl c   -- c = c'
+    for (x, v, h) in ns.reverse do
+      if c'.containsFVar x.fvarId! && facts.any fun d => (collectFVars {} d.type).fvarIds.any fun y => v.containsFVar y then
+        pc ← mkEqTrans pc (← mkCongrArg (← mkLambdaFVars #[x] c') (mkFVar h))
+        c' := c'.replaceFVar x v
+        pc := mkExpectedPropHint pc (← mkEq c c')
+        break
+    unless c' != c || !more.isEmpty || facts.any fun d => d.type.hasAnyFVar vs.contains do return none
     let plain (c : Expr) : MetaM Decision := return (← (((decideP c).run #[]).run cx).run' {}).1
     let _ : Inhabited Decision := ⟨.open_⟩
-    let first ← if facts.any fun d => d.type.hasAnyFVar vs.contains then plain c else pure .open_
+    let first ← if more.isEmpty then
+        if facts.any fun d => d.type.hasAnyFVar vs.contains then plain c else pure .open_
+      else withLocalDeclsD (more.map fun (P, _) => (`hname, fun _ => pure P)) fun hs => do
+        let close (h : Expr) : MetaM Expr := return (← mkLambdaFVars hs h).beta (more.map (·.2))
+        match ← plain c with
+        | .yes h => return Decision.yes (← close h)
+        | .no h => return Decision.no (← close h)
+        | .open_ => return Decision.open_
     let r ← match first with
       | .yes h => pure (Decision.yes h)
       | .no h => pure (Decision.no h)
-      | .open_ =>
-        if more.isEmpty then pure Decision.open_ else
-        withLocalDeclsD (more.map fun (P, _) => (`hname, fun _ => pure P)) fun hs => do
-          let close (h : Expr) : MetaM Expr := return (← mkLambdaFVars hs h).beta (more.map (·.2))
-          match ← plain c with
-          | .yes h => return Decision.yes (← close h)
-          | .no h => return Decision.no (← close h)
-          | .open_ => return Decision.open_
+      | .open_ => if c' == c then pure Decision.open_ else match ← plain c' with
+        | .yes h => pure (Decision.yes (← mkEqTrans pc h))
+        | .no h => pure (Decision.no (← mkEqTrans pc h))
+        | .open_ => pure Decision.open_
     cmLog fun _ => return s!"condition: {match r with | .yes _ => "yes" | .no _ => "no" | .open_ => "open"} in {(← IO.monoMsNow) - t0} ms"
-    match r with
-    | .yes h => return some (true, h)
-    | .no h => return some (false, h)
-    | .open_ => return none
+    let out : Option (Bool × Expr) := match r with
+      | .yes h => some (true, h)
+      | .no h => some (false, h)
+      | .open_ => none
+    if let some (b, h) := out then
+      let h ← instantiateMVars h
+      unless h.hasMVar do decidedRounds.modify (·.insert c (b, h, (collectFVars {} h).fvarIds))
+    return out
   -- conditionals that stay whole, and what is made of them
   let stuck ← IO.mkRef ({} : Std.HashSet Expr)
   let asked ← IO.mkRef ({} : Std.HashMap Expr (Option (Bool × Expr)))
@@ -442,6 +467,10 @@ def evaluate (prove : Expr → Y (Option Expr)) (T : Expr) (ctx : Simp.Context) 
         | none =>
           stuck.modify (·.insert e)
           return .done { expr := e }
+      if let some (b', h) ← ask c then
+        let us := e.getAppFn.constLevels!
+        if b' then return .visit { expr := a, proof? := some (mkAppN (mkConst ``case_yes us) #[α, c, d, a, b, h]) }
+        return .visit { expr := b, proof? := some (mkAppN (mkConst ``case_no us) #[α, c, d, a, b, h]) }
       -- a pair that is chosen by a condition is a pair of numbers that are
       if let (``Prod.mk, #[_, _, a1, a2]) := a.getAppFnArgs then if let (``Prod.mk, #[_, _, b1, b2]) := b.getAppFnArgs then
         let (``Prod, #[A, B]) := α.getAppFnArgs | return .continue
@@ -473,11 +502,12 @@ def evaluate (prove : Expr → Y (Option Expr)) (T : Expr) (ctx : Simp.Context) 
       if let some (m, h) ← word? e then return .done { expr := m, proof? := some h }
     base.post e
   let r := (← Simp.main T ctx (methods := { base with pre, post })).1
-  -- the last test stands alone
-  if !goesOn r.expr && !r.expr.isConstOf ``True && !r.expr.isConstOf ``False && r.expr.hasFVar && premise then
+  -- The last test stands alone. If it is open it is kept as the contract writes it: what the tests to come say is about its words.
+  if premise && !goesOn r.expr && !r.expr.isConstOf ``True && !r.expr.isConstOf ``False then
     if let some (b, h) ← decide r.expr then
       let r' : Simp.Result := { expr := mkConst (if b then ``True else ``False), proof? := some h }
       return ← r.mkEqTrans r'
+    return { expr := T }
   return r
 
 /-- The premise of the contract, evaluated as far as the path has come. `none` if it is false, so that the path is closed. -/
@@ -485,7 +515,8 @@ def advance (prove : Expr → Y (Option Expr)) (g : MVarId) : X (Option MVarId) 
   let some d := (← getLCtx).decls.toList.reduceOption.find? fun d => d.isImplementationDetail && d.userName.eraseMacroScopes == `__held | return g
   let some (ctx, procs) ← roundSet.get | return g
   let t0 ← IO.monoMsNow
-  let r ← evaluate prove (← instantiateMVars d.type) ctx procs (premise := true)
+  let state := match wp? (← instantiateMVars (← g.getType)).consumeMData with | some w => valuesOf w.r (mkConst ``Unit) w.C | none => #[]
+  let r ← evaluate prove (← instantiateMVars d.type) ctx procs (premise := true) (state := state)
   cmLog fun _ => return s!"premise in {(← IO.monoMsNow) - t0} ms{if r.expr.isConstOf ``False then ", excludes another round" else ""}"
   let some p := r.proof? | return g
   let h ← mkEqMP p d.toExpr
