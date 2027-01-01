@@ -27,11 +27,11 @@ theorem both_or {a b c d : BitVec 32} : (a.toNat + 4294967296 * b.toNat) ||| (c.
   have h := Nat.mod_add_div ((a.toNat + 4294967296 * b.toNat) ||| (c.toNat + 4294967296 * d.toNat)) (2 ^ 32)
   rw [Nat.or_mod_two_pow, Nat.or_div_two_pow, halves_mod a.isLt, halves_mod c.isLt, halves_div a.isLt, halves_div c.isLt] at h
   rw [BitVec.toNat_or, BitVec.toNat_or]; exact h.symm
-theorem low_xor {a b c d : BitVec 32} : ((a.toNat + 4294967296 * b.toNat) ^^^ (c.toNat + 4294967296 * d.toNat)) % 4294967296 = (a ^^^ c).toNat := by
+theorem lowHalf_xor {a b c d : BitVec 32} : ((a.toNat + 4294967296 * b.toNat) ^^^ (c.toNat + 4294967296 * d.toNat)) % 4294967296 = (a ^^^ c).toNat := by
   rw [both_xor]; exact halves_mod (BitVec.isLt _)
-theorem low_and {a b c d : BitVec 32} : ((a.toNat + 4294967296 * b.toNat) &&& (c.toNat + 4294967296 * d.toNat)) % 4294967296 = (a &&& c).toNat := by
+theorem lowHalf_and {a b c d : BitVec 32} : ((a.toNat + 4294967296 * b.toNat) &&& (c.toNat + 4294967296 * d.toNat)) % 4294967296 = (a &&& c).toNat := by
   rw [both_and]; exact halves_mod (BitVec.isLt _)
-theorem low_or {a b c d : BitVec 32} : ((a.toNat + 4294967296 * b.toNat) ||| (c.toNat + 4294967296 * d.toNat)) % 4294967296 = (a ||| c).toNat := by
+theorem lowHalf_or {a b c d : BitVec 32} : ((a.toNat + 4294967296 * b.toNat) ||| (c.toNat + 4294967296 * d.toNat)) % 4294967296 = (a ||| c).toNat := by
   rw [both_or]; exact halves_mod (BitVec.isLt _)
 /-- The end of one word and the start of another in one: a double word that is shifted right. -/
 theorem funnel {a b : BitVec 32} {j k : Nat} (h : j + k = 32) : a >>> j ||| b <<< k = a >>> j + b <<< k := by

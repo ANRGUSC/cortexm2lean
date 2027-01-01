@@ -1,5 +1,6 @@
 {
- "scorecard": 1,
+ "scorecard": 1.1,
+ "scorecard_date": "2026-12-31",
  "tool": "CortexM2Lean",
  "side": "development",
  "made_by": "bench/scorecard.py",
@@ -413,6 +414,7 @@
      "percent": 46.0,
      "labels": {
       "unconditional": 23,
+      "start-data": 0,
       "restricted": 0,
       "conditional": 0,
       "contradicted": 2,
@@ -871,6 +873,7 @@
      "percent": 56.0,
      "labels": {
       "unconditional": 28,
+      "start-data": 0,
       "restricted": 0,
       "conditional": 0,
       "contradicted": 2,

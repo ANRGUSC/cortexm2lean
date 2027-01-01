@@ -123,7 +123,7 @@ jobs:
   proofs:
     # The prover on our own example functions, both profiles
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -134,11 +134,28 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y elan
           elan toolchain install "$(cat lean-toolchain)"
-          python -m pip install capstone==5.0.9 pyelftools==0.33
+          python -m pip install capstone==5.0.9 pyelftools==0.33 unicorn==2.1.4
       - name: Build the prover
         run: lake build CortexM.Prove CC2Lean checkproof
       - name: Prove the example functions from their ELFs
         run: lake env python examples/functions/run.py
+  proofs-limits:
+    # The tests of the proof tool, in a job of their own: together with the examples they pass the time limit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Lean and the ELF readers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y elan
+          elan toolchain install "$(cat lean-toolchain)"
+          python -m pip install capstone==5.0.9 pyelftools==0.33 unicorn==2.1.4
+      - name: Build the prover
+        run: lake build CortexM.Prove CC2Lean checkproof
       - name: Contracts that try to fool the tool, start values of globals, limits
         run: lake env python -m unittest tests.test_prove -v
   clean-install:

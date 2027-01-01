@@ -11,12 +11,34 @@ contract allows fits into memory. It looks for one at the edges of the types, or
 
 **Globals.** `MeetsContract` starts with the values that the ELF gives to writable globals. If the image has such data, the tool first tries
 `MeetsContractAnyData` (`CortexM/Machine/AnyData.lean`): the same claim for any bytes in them, from which `MeetsContract` follows. Only that one is
-`unconditional`. If only `MeetsContract` can be proved, the label is `conditional`, with the cause "start values of globals".
+`unconditional`.
+
+If only `MeetsContract` can be proved, the tool derives a theorem with one fixed premise from it, `MeetsContractStartData image startData signature
+contract` (`CortexM/Machine/StartData.lean`): the claim for any data, for the entry states in which every writable section of the ELF, `.data` and `.bss`
+alike, holds its start values, whole. The label is `start-data`, a class of its own beside `unconditional` (scorecard v1.1, 2026-12-31). The premise is
+the same for every function. `MeetsContract` fixes only the ranges that the code of one function reaches, so it is not that premise.
+
+- The importer writes the list `startData` into the image module from the section headers alone. `check_image.py` reads the headers again with code of
+  its own and refuses any other list.
+- The kernel evaluates that every byte that `MeetsContract` fixes lies in a chunk of the list with the same value (`within`).
+- A witness shows that an allowed input fits into memory beside all of these sections (`CallableStartData`), so the premises can be met.
+- The row keeps the cause why the claim for any data failed (`any_data`).
+
+The label stays `conditional`, and the row says why (`start`), where that theorem can't be derived: a writable section is thread-local, not in one
+writable segment or overlaps another; a reached range covers padding between two sections, which the importer joins over gaps of up to 3 bytes; no input is
+shown to fit beside the sections; or the time or memory limit ends one of these small theorems. The witness of `MeetsContract` is compiled before them, so the
+label `conditional` doesn't depend on them. `tests/fixtures/startdata` has these cases.
+
+The theorem covers a call in a state where the image's initialised memory has not changed since it was loaded. It says nothing about other start states,
+nothing shows that a caller is in such a state, and a function that changes this memory leaves the premise false for the next call.
 
 **The judge.** A contract is a Lean file, and a Lean file can change what later text means, `#print axioms` included. So the label doesn't come from
 Lean's output. `checkproof` (`CheckMain.lean`), a separate process, reads the compiled theorem as plain constants, without the contract's syntax or
 initialisers. It has the kernel check the image, the contract and the proof again on top of the library alone, compares the type of the
-theorem as an expression with the claim about the image, signature and contract of the expected modules, and collects the axioms itself. Hashes show that
+theorem as an expression with the claim about the image, signature and contract of the expected modules, and collects the axioms itself. It also decides
+the label, from the attempt (to prove or to refute) and all theorems of the call: `start-data` belongs to the one statement with the generated list, beside its
+witness. A theorem with another list or with hypotheses in front of the claim is `conditional`, with the reason. A true theorem that doesn't belong to the attempt gives no
+label. Lemmas in `CheckMain.lean` state this, and that no label of an older claim has changed. Hashes show that
 the compiled library, the judge and the image didn't change while the contract was compiled. A contract still runs as code while Lean
 compiles it, so compile only contracts that you would run.
 
@@ -40,7 +62,7 @@ python3 examples/functions/run.py                    # all example functions, al
    and the paths of a split run on both cores: at most one path at a time runs in a second thread. The main thread keeps a path that can come back to the
    split, read off the branches of the code (`longLast`), and the others go to the thread: they end soon, and the next split finds it free. A way back through the head
    of a loop with a summary (step 10) doesn't count, since the path ends there. The order
-   decides only where a path is proved, not how (`usher` and `parcels` in the examples have a split of each kind). That thread leaves out the kernel, and the
+   decides where a path is proved, and with that also what it can use: all paths share the counters of trial runs for loops (`usher` and `parcels` in the examples have a split of each kind). That thread leaves out the kernel, and the
    main thread has the kernel check every theorem it hands back. This happens as soon as the thread is done, and its environment is then
    dropped: kept until the end, the environments of all paths reached the memory limit. When a path in a thread fails, the
    others stop and its error is the one reported; after a failure in the main thread, the thread is told, and waited for if another run follows (steps 10 and 12). When a split replaces a word by one of its values, a fact that is false for this value ends the path.
@@ -131,6 +153,22 @@ python3 examples/functions/run.py                    # all example functions, al
     `organ_puffs` read a table at a product of a small input and have to stay proofs value by value.
     With `CMLOG=FILE`, `CMSYNC=1` logs the time of the kernel for each of these theorems.
 
+14. `Runs.lean`: a contract that gives a number by sorted runs, a list of pairs (start, value) of which the last one that starts at or before
+    the input counts. Read one comparison at a time, 1500 runs at 19 input bits would be 1500 numbers of 64 KB. Here the whole fold is one step
+    function. Its truth table is written down directly, and the kernel compares it with 128 runs in one check (`runsOk`, `TV.runs`). Left folds are
+    read, with either way to write the condition, over one list, joined lists or a list of lists, and the search for the last run from the end
+    (`runs.reverse.find?`). The argument has to be the input itself; otherwise the runs are read one comparison at a time, as before.
+    `Runs.lean` knows nothing of the machine and is the file of ARM2Lean, as is most of the tactic around it.
+    A result that isn't a number, such as bytes picked by such a number, is cut in two (`cutProve`): the one value of a table through which the input
+    reaches the result is found, and the number of the contract that agrees with it; both are proved equal for all inputs, and then the kernel tries
+    each of the few values. For inputs past the last run, bounds give the number (`boundsProve`).
+    The loads: only the entries at the stride of the index count for a bound, as in a table of records of which one small field is read
+    (`packed_le_step`). The stride is proved for any value of the tables, without the image in the theorem (`overReads`): with a read of a large
+    image in it, one such proof filled the kernel's memory.
+    For a contract with 256 list elements or more these rules come before steps 4 to 7, which would unfold the lists into one term; elsewhere they
+    come after them. Examples: `tier_small`, `tier_staged`, `tide_mark`, and `crane_reach` for the stride. `ctl_small`, `ctl_mask` and `seat_zone`
+    need none of this and proved before.
+
 Nothing in the rules or tactics names a function. If a step has no rule or a goal stays open, there is no theorem, and
 the tool reports the cause.
 
@@ -138,7 +176,7 @@ the tool reports the cause.
 
 `evidence/proofs-dev.json` has the label, claim, time, memory, axioms or cause for each of the 50 development functions on both
 profiles, with the hashes of ELF, signature and contract, the commits of prover and runner, and the limits. Labels are `unconditional` (proved, and
-not empty), `conditional` (proved for the start values of globals in the ELF only), `contradicted` (the negation is proved: the code disagrees with its documentation) and `inconclusive`. Counts are in
+not empty), `start-data` (proved from the start values of all writable sections of the ELF, and not empty), `conditional` (proved with another premise), `contradicted` (the negation is proved: the code disagrees with its documentation) and `inconclusive`. Counts are in
 [scorecard.md](scorecard.md).
 
 ```sh
@@ -186,7 +224,10 @@ is not in this repository. For a function in that file no proof is tried: the ru
 - A result that depends on more than 24 input bits through a table or a mix of sums and bit operations stays open.
 - Tables at an index of more than 12 bits need step 13: one input word with at most 22 open bits, an index that is linear in the low bits and
   in the entry of at most one first table, tables that are aligned and lie inside one piece of the image. An index that mixes two inputs is not covered.
-- A contract with several thousand ranges doesn't fit into the memory limit, since each comparison at 21 input bits is a number of 262 KB. A few hundred fit.
+- A contract with several thousand ranges that aren't sorted runs (step 14) doesn't fit into the memory limit, since each comparison at 21 input bits is a
+  number of 262 KB. A few hundred fit.
+- A wrong contract with more than a thousand runs is refused, but often only at the time limit: when the rules of step 14 find no proof, the older
+  steps unfold every run.
 - Linked data in a region (trees, reference counts) is only followed as far as the facts give literal offsets.
 - `LDREX`, `STREX` and `CLREX` (with the byte and halfword forms) have rules outside IT blocks. The state of the local exclusive monitor
   is part of the proof state (`Env.mon`): a `STREX` needs the open `LDREX` of the same address and size on its path, as the machine model

@@ -176,9 +176,9 @@ def byHalves (t m : Expr) : MetaM (Option Expr) := do
   let low := t.isAppOfArity ``HMod.hMod 6 && (t.getArg! 5).nat? == some 4294967296
   let u := if low then t.getArg! 4 else t
   let some (n, comm) := (match u.getAppFn.constName? with
-    | some ``HXor.hXor => some (if low then ``low_xor else ``both_xor, ``BitVec.xor_comm)
-    | some ``HAnd.hAnd => some (if low then ``low_and else ``both_and, ``BitVec.and_comm)
-    | some ``HOr.hOr => some (if low then ``low_or else ``both_or, ``BitVec.or_comm)
+    | some ``HXor.hXor => some (if low then ``lowHalf_xor else ``both_xor, ``BitVec.xor_comm)
+    | some ``HAnd.hAnd => some (if low then ``lowHalf_and else ``both_and, ``BitVec.and_comm)
+    | some ``HOr.hOr => some (if low then ``lowHalf_or else ``both_or, ``BitVec.or_comm)
     | _ => none) | return none
   unless u.getAppNumArgs == 6 do return none
   let (some (a, b), some (c, d)) := (half? (u.getArg! 4), half? (u.getArg! 5)) | return none
