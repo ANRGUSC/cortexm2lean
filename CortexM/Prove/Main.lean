@@ -887,9 +887,14 @@ def divCall (g : MVarId) (w : WPv) (a : Nat) : X (Option (Array MVarId)) := do
           (`n, n), (`d, d), (`a2, rs[2]!), (`a3, rs[3]!), (`a4, rs[4]!), (`a5, rs[5]!), (`a6, rs[6]!), (`a7, rs[7]!), (`a8, rs[8]!), (`a9, rs[9]!), (`a10, rs[10]!), (`a11, rs[11]!),
           (`a12, rs[12]!), (`sp, rs[13]!), (`lr, rs[14]!), (`a15, rs[15]!), (`ret, ret), (`f, w.f), (`hd, hd), (`hG, hG), (`hC, hC), (`hsp, hsp), (`room, room), (`align, align),
           (`hlr, boolRfl), (`hret, hret), (`E, w.E), (`img, (← read).imgE), (`G, w.G), (`C, w.C), (`Q, w.Q)]
-        let split := sg.isNone && n.isFVar && (wordLit? d).isSome
+        let split := sg.isNone && !n.hasLooseBVars && (wordLit? n).isNone && (wordLit? d).isSome
         let nm := if let (true, some m) := (split, wordLit? d) then (`m, mkNatLit m) :: nm else nm
         let nm ← if let (true, some m) := (split, wordLit? d) then pure ((`hm, ← mkExpectedTypeHint (← mkEqRefl (mkNatLit m)) (← mkEq (← mkAppM ``BitVec.toNat #[d]) (mkNatLit m))) :: nm) else pure nm
+        let nm ← if !split then pure nm else do
+          let fs ← (List.range 8).mapM fun i => do
+            let body ← kabstract rs[i + 4]! n
+            return (Name.mkSimple s!"e{i + 4}", mkLambda `z .default wordTy body)
+          pure (fs ++ nm)
         let c := mkConst (if split then ``Udiv.call_split else if sg.isNone then ``Udiv.call_named else ``Udiv.call)
         let (ms, _, _) ← forallMetaTelescope (noMData (← inferType c))
         for m in ms do
@@ -904,9 +909,6 @@ def divCall (g : MVarId) (w : WPv) (a : Nat) : X (Option (Array MVarId)) := do
             match sg with
             | none =>
               let hn ← next w b
-              -- the equation for the dividend is used at once
-              if split then
-                if let some m := (← getThe (Array MVarId)).back? then modifyThe ES fun s => { s with fresh := s.fresh.push (m, xs.back!.fvarId!) }
               mkLambdaFVars xs hn
             | some (x, hx, y, hy, bx, b_y, px, py) =>
               -- the results as the signed division has them

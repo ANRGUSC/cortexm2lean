@@ -780,28 +780,30 @@ theorem call_named (hE : E.Ok img G) {t : Word} (hc : HasCode img t udivCode) {j
     h (n / d) (n % d) r2 r3 w0 w1 w2 f (BitVec.toNat_udiv ..) (BitVec.toNat_umod ..) (congrArg BitVec.toNat (sub_udiv_mul n d)) (quot_facts (Nat.pos_of_ne_zero fun e => hd (BitVec.eq_of_toNat_eq e)))
 
 theorem split_word {n d : Word} {m : Nat} (hd : d ≠ 0#32) (hm : d.toNat = m) :
-    (n % d).toNat < m ∧ (n / d).toNat * m + (n % d).toNat < 4294967296 ∧ n = n / d * d + n % d := by
+    (n % d).toNat < m ∧ n.toNat = (n / d).toNat * m + (n % d).toNat ∧ n / d * d + n % d = n := by
   subst hm
   have h0 : 0 < d.toNat := Nat.pos_of_ne_zero fun e => hd (BitVec.eq_of_toNat_eq e)
   have h1 := Nat.div_add_mod n.toNat d.toNat
   rw [Nat.mul_comm] at h1
-  have h2 := n.isLt
-  refine ⟨by rw [BitVec.toNat_umod]; exact Nat.mod_lt _ h0, by rw [BitVec.toNat_umod, BitVec.toNat_udiv, h1]; exact h2, ?_⟩
+  refine ⟨by rw [BitVec.toNat_umod]; exact Nat.mod_lt _ h0, by rw [BitVec.toNat_umod, BitVec.toNat_udiv, h1], ?_⟩
   rw [← sub_udiv_mul, BitVec.add_comm, BitVec.sub_add_cancel]
 
-/-- `call` for a known divisor `m`: the dividend is written as `q * m + r`. A program that computes the remainder from the quotient then gets `r`
-by linear arithmetic, and `r` is small. -/
-theorem call_split (hE : E.Ok img G) {m : Nat} {t : Word} (hc : HasCode img t udivCode) {j o : Nat} {g : Seg} {c : Mm} {n d a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 sp lr a15 ret : Word}
+/-- `call` for a known divisor `m`. Where a register holds the dividend, it holds `q * m + r` from now on: a program that computes the remainder
+from the quotient then gets `r` by linear arithmetic. The registers are given as functions of the dividend. -/
+theorem call_split (hE : E.Ok img G) {m : Nat} {e4 e5 e6 e7 e8 e9 e10 e11 : Word → Word} {t : Word} (hc : HasCode img t udivCode) {j o : Nat} {g : Seg} {c : Mm} {n d a2 a3 a12 sp lr a15 ret : Word}
     {f : Flags} (hd : d ≠ 0#32) (hm : d.toNat = m) (hG : G[j]? = some g) (hC : C[j]? = some c) (hsp : sp = g.at (o + 32)) (room : o + 32 ≤ g.2)
     (align : (g.1.toNat + o) % 4 = 0) (hlr : lr.getLsbD 0 = true) (hret : lr &&& 0xFFFFFFFE#32 = ret)
     (h : ∀ (q r r2 r3 w0 w1 w2 : Word) (f : Flags),
-      r.toNat < m → q.toNat * m + r.toNat < 4294967296 → n = q * d + r →
-      WP E G (regs q r r2 r3 a4 a5 a6 a7 a8 a9 a10 a11 a12 sp lr a15) ret f 0
+      r.toNat < m → n.toNat = q.toNat * m + r.toNat →
+      WP E G (regs q r r2 r3 (e4 (q * d + r)) (e5 (q * d + r)) (e6 (q * d + r)) (e7 (q * d + r)) (e8 (q * d + r)) (e9 (q * d + r)) (e10 (q * d + r)) (e11 (q * d + r)) a12 sp lr a15) ret f 0
       (C.set j (.wr (o + 8) .w w2 (.wr (o + 4) .w w1 (.wr o .w w0
-        (.wr (o + 28) .w lr (.wr (o + 24) .w a7 (.wr (o + 20) .w a6 (.wr (o + 16) .w a5 (.wr (o + 12) .w a4 c))))))))) Q) :
-    WP E G (regs n d a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 sp lr a15) t f 0 C Q :=
+        (.wr (o + 28) .w lr (.wr (o + 24) .w (e7 n) (.wr (o + 20) .w (e6 n) (.wr (o + 16) .w (e5 n) (.wr (o + 12) .w (e4 n) c))))))))) Q) :
+    WP E G (regs n d a2 a3 (e4 n) (e5 n) (e6 n) (e7 n) (e8 n) (e9 n) (e10 n) (e11 n) a12 sp lr a15) t f 0 C Q := by
   have s := split_word (n := n) hd hm
-  call hE hc hd hG hC hsp room align hlr hret fun r2 r3 w0 w1 w2 f => h (n / d) (n % d) r2 r3 w0 w1 w2 f s.1 s.2.1 s.2.2
+  refine call hE hc hd hG hC hsp room align hlr hret fun r2 r3 w0 w1 w2 f => ?_
+  have h' := h (n / d) (n % d) r2 r3 w0 w1 w2 f s.1 s.2.1
+  rw [s.2.2] at h'
+  exact h'
 
 /-! ### For the executor -/
 
