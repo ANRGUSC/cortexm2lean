@@ -89,7 +89,7 @@ theorem Gives.br {c d k s} (b : Bool) (hi : udivCode[k.toNat / 2]? = some (some 
 
 theorem dbl_toNat {x : Word} (h : x.toNat < 2 ^ 31) : (x <<< 1).toNat = 2 * x.toNat := by
   rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq]; omega
-theorem step_yes {m x : Word} (hm : m.toNat < 2 ^ 31) (hx : x.toNat < m.toNat) (h : m.toNat ≤ 2 * x.toNat + 1) :
+theorem step_yes {m x : Word} (hm : m.toNat < 2 ^ 31) (_hx : x.toNat < m.toNat) (h : m.toNat ≤ 2 * x.toNat + 1) :
     (x <<< 1 + (1#32 - m)).toNat = sub1 m.toNat x.toNat ∧ (x <<< 1 + (1#32 - m)).msb = false := by
   have e : (x <<< 1 + (1#32 - m)).toNat = 2 * x.toNat + 1 - m.toNat := by
     rw [BitVec.toNat_add, dbl_toNat (by omega), BitVec.toNat_sub]; simp only [BitVec.toNat_ofNat]; omega
@@ -792,7 +792,7 @@ theorem abs_div {x y : Word} {a b : Bool} (hx : x.msb = a) (hy : y.msb = b) :
     absw x / absw y = (bif a == b then x.sdiv y else -x.sdiv y) ∧ absw x % absw y = (bif a then -x.srem y else x.srem y) := by
   subst hx hy
   cases hx : x.msb <;> cases hy : y.msb <;>
-    simp only [absw_pos, absw_neg, hx, hy, BitVec.sdiv, BitVec.srem, BitVec.neg_neg, BitVec.udiv_eq, BitVec.umod_eq, beq_self_eq_true, cond_true, cond_false, and_self] <;>
+    simp only [absw_pos, absw_neg, hx, hy, BitVec.sdiv, BitVec.srem, BitVec.neg_neg, BitVec.udiv_eq, BitVec.umod_eq, beq_self_eq_true, Bool.cond_true, Bool.cond_false] <;>
     exact ⟨by simp, by simp⟩
 
 end CortexM.Prove.Udiv

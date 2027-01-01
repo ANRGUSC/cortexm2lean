@@ -835,7 +835,7 @@ def divCall (g : MVarId) (w : WPv) (a : Nat) : X (Option (Array MVarId)) := do
     let hc ← match (← get).divs[a]? with
       | some n => pure (mkConst n)
       | none => do
-        let p ← mkEq (mkAppN (mkConst ``Udiv.checkCode) #[← return (← read).imgE, wordLit a, mkNatLit 0, mkConst ``Udiv.udivCode]) (mkConst ``true)
+        let p ← mkEq (mkAppN (mkConst ``Udiv.checkCode) #[(← read).imgE, wordLit a, mkNatLit 0, mkConst ``Udiv.udivCode]) (mkConst ``true)
         let n ← mkAuxLemma [] p boolRfl
         modify fun s => { s with divs := s.divs.insert a n }
         pure (mkConst n)
@@ -849,7 +849,7 @@ def divCall (g : MVarId) (w : WPv) (a : Nat) : X (Option (Array MVarId)) := do
           let p ← mkEq (mkApp2 (mkConst ``BitVec.msb) (mkNatLit 32) z) (mkConst ``true)
           match (← (decideP p).run #[]).1 with
           | .yes h => return (true, ← mkOfEqTrue h)
-          | .no h => return (false, ← mkAppM ``Bool.eq_false_iff.mpr #[← mkAppM ``of_eq_false #[h]])
+          | .no h => return (false, ← mkAppM ``eq_false_of_ne_true #[← mkAppM ``of_eq_false #[h]])
           | .open_ => want (.cond p) m!"sign of an argument"
         let (bx, px) ← sign x
         let (b_y, py) ← sign y
