@@ -2116,7 +2116,7 @@ def cmRun (rounds : Bool := false) : TacticM Unit := do
       -- a word that is widened stays one word
       let ts := cx.sctx.simpTheorems.map fun t => [``BitVec.setWidth_and, ``BitVec.setWidth_or, ``BitVec.setWidth_xor].foldl (fun t n => t.eraseCore (.decl n)) t
       let ts := ts.push (← ({} : SimpTheorems).addConst ``not_decide_toNat)
-      discard <| ((runAll finish g).run { cx with sctx := cx.sctx.setSimpTheorems ts }).run { rounds := true, inThread := (← IO.getEnv "CMONE").isSome }
+      discard <| ((runAll finish g).run { cx with sctx := cx.sctx.setSimpTheorems ts }).run { rounds := true }
       replaceMainGoal []
       return
     let found : IO.Ref (Option Proved) ← IO.mkRef none

@@ -292,12 +292,12 @@ def decide(out, mod, contract_mod, contract, before, seconds=LIMIT_S, call=None,
         log.append(o)
         return got
 
-    def proof(name, claim):
-        """One claim. For a function that the run by rounds may help: `prove_contract` with a limit, then rounds, then, if the first try was ended at
-        its limit, `prove_contract` again with the time that is left. For every other function: `prove_contract`."""
+    def proof(name, claim, tactic='prove_contract'):
+        """One claim. For a function that the run by rounds may help: the tactic with a limit, then rounds, then, if the first try was ended at its
+        limit, the tactic again with the time that is left. For every other function: the tactic."""
         left = lambda: end - time.time() - keep
         text = lambda *a: theorem(mod, contract_mod, contract, 'meets', claim, *a)
-        first = attempt(name, text('prove_contract', FIRST_S), left())
+        first = attempt(name, text(tactic, FIRST_S), left())
         if first[0] or ROUNDS_NEXT not in first[2]:
             return first
         was = row['seconds']
@@ -307,7 +307,7 @@ def decide(out, mod, contract_mod, contract, before, seconds=LIMIT_S, call=None,
             return second
         if 'has failed' in first[2].split(ROUNDS_NEXT)[1]:
             return first
-        return attempt(name, text('prove_contract'), left())
+        return attempt(name, text(tactic), left())
 
     keep = min(15, seconds // 5)  # for the witness or the search for a counterexample
     open_ = None
