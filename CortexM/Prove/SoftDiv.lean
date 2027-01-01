@@ -465,7 +465,8 @@ theorem after {R0 S m one x s0 s1 s2 : Word} {f : Flags} (h32 : s < 32) (hS : S.
         have nn : n = d * (2 ^ s + 2 ^ (s - 1) * 1) + (x - m >>> 1).toNat := by
           rw [hx1, Nat.mul_one, Nat.mul_add, ← hm', hn, Nat.add_assoc, Nat.add_sub_cancel' g]
         refine .br true rfl rfl (ge_zero.trans (congrArg (!·) hmsb)) ?_
-        exact half hD hd (b := 1) hs h32 hS' hone' hone hm' h31' (by decide) z hx2 nn
+        exact half (Z := (1#32 <<< ((31#32 &&& (S - 1#32)).toNat % 256)) &&& ~~~((x - m >>> 1).sshiftRight 31)) (y := x - m >>> 1) (S' := S - 1#32)
+          (one' := 1#32 <<< ((31#32 &&& (S - 1#32)).toNat % 256)) (m' := m >>> 1) (one := one) hD hd (b := 1) hs h32 hS' hone' hone hm' h31' (by decide) z hx2 nn
       · have g' : x.toNat < (m >>> 1).toNat := Nat.lt_of_not_le g
         have hmsb : (x - m >>> 1).msb = true := msb_large (sub_wraps g' h31')
         have z : ((1#32 <<< ((31#32 &&& (S - 1#32)).toNat % 256)) &&& ~~~((x - m >>> 1).sshiftRight 31)).toNat = 2 ^ (s - 1) * 0 := by
@@ -473,7 +474,8 @@ theorem after {R0 S m one x s0 s1 s2 : Word} {f : Flags} (h32 : s < 32) (hS : S.
         have nn : n = d * (2 ^ s + 2 ^ (s - 1) * 0) + x.toNat := by rw [Nat.mul_zero, Nat.add_zero]; exact hn
         refine .br false rfl rfl (ge_zero.trans (congrArg (!·) hmsb)) ?_
         refine .go 1 rfl ?_
-        exact half hD hd (b := 0) hs h32 hS' hone' hone hm' h31' (by decide) z g' nn
+        exact half (Z := (1#32 <<< ((31#32 &&& (S - 1#32)).toNat % 256)) &&& ~~~((x - m >>> 1).sshiftRight 31)) (y := x) (S' := S - 1#32)
+          (one' := 1#32 <<< ((31#32 &&& (S - 1#32)).toNat % 256)) (m' := m >>> 1) (one := one) hD hd (b := 0) hs h32 hS' hone' hone hm' h31' (by decide) z g' nn
   · refine .br false rfl rfl (cs_iff.trans (decide_eq_false (by rw [hD]; exact c))) ?_
     refine .go 3 rfl ⟨_, _, .inr (.inl rfl), .refl, ?_, ?_⟩
     · show one.toNat = _
@@ -538,13 +540,15 @@ theorem found {h1 h2 h3 h4 h5 r6 a : Word} {f : Flags} {s : Nat} (h32 : s < 32) 
 
 theorem fifth {h1 h2 h3 h4 a r5 s0 : Word} {f : Flags} {s : Nat} (h32 : s < 31) (hs : (h2 + h1 + h3 + h4).toNat = s) (h : At n d s a 2) :
     Gives (n / d) (n % d) (0x50#32, ⟨h4, D, N, h3, a, r5, 0#32, s0, h2, h1, f⟩) := by
+  have e1 : (h2 + h1 + h3 + h4 + 1#32).toNat = s + 1 := by rw [BitVec.toNat_add, hs]; simp only [BitVec.toNat_ofNat]; omega
+  have e0 : (h2 + h1 + h3 + h4 + 0#32).toNat = s := by rw [BitVec.add_zero]; exact hs
   refine .go 5 rfl ?_
   by_cases c : d ≤ (a >>> 1).toNat
   · refine .br true rfl rfl (ls_t hD hN hd c) ?_
-    exact found hD hN hd (by omega) (by rw [BitVec.toNat_add, hs]; simp only [BitVec.toNat_ofNat]; omega) (h.yes 1 c)
+    exact found (h1 := h1) (h2 := h2) (h3 := h3) (h4 := h4) (h5 := 1#32) (a := a >>> 1) (s := s + 1) hD hN hd (by omega) e1 (h.yes 1 c)
   · refine .br false rfl rfl (ls_f hD hN hd c) ?_
     refine .go 1 rfl ?_
-    exact found hD hN hd (s := s) (by omega) (by rw [BitVec.toNat_add, hs]; simp only [BitVec.toNat_ofNat]; omega) (h.no 1 c)
+    exact found (h1 := h1) (h2 := h2) (h3 := h3) (h4 := h4) (h5 := 0#32) (a := a) (s := s) hD hN hd (by omega) e0 (h.no 1 c)
 
 theorem fourth {h1 h2 h3 a r0 r5 s0 : Word} {f : Flags} {s : Nat} (h32 : s < 29) (hs : (h2 + h1 + h3).toNat = s) (h : At n d s a 4) {k : Word}
     (hk : k = 0x42#32 ∨ k = 0xa4#32) : Gives (n / d) (n % d) (k, ⟨r0, D, N, h3, a, r5, 0#32, s0, h2, h1, f⟩) := by
@@ -738,5 +742,46 @@ theorem WP.udiv32 (hE : E.Ok img G) {t : Word} (hc : HasCode img t udivCode) {j 
   · exact out _ (step 8 _ rfl _ rfl) (step 9 _ rfl _ rfl)
   · exact out _ (step 63 _ rfl _ rfl) (step 64 _ rfl _ rfl)
   · exact out _ (step 161 _ rfl _ rfl) (step 162 _ rfl _ rfl)
+
+/-! ### For the executor -/
+
+/-- The image has `code` from `t` on, as a computation for the kernel. -/
+def checkCode (img : Image) (t : Word) : Nat → List (Option Instr) → Bool
+  | _, [] => true
+  | k, x :: xs => (match x with | none => true | some i => decide (instr img (t + BitVec.ofNat 32 (2 * k)) = some (i, 2))) && checkCode img t (k + 1) xs
+
+theorem hasCode_of {img : Image} {t : Word} {code : List (Option Instr)} (h : checkCode img t 0 code = true) : HasCode img t code := by
+  have key : ∀ (code : List (Option Instr)) (b : Nat), checkCode img t b code = true → ∀ k i, code[k]? = some (some i) →
+      instr img (t + BitVec.ofNat 32 (2 * (b + k))) = some (i, 2) := by
+    intro code
+    induction code with
+    | nil => intro b _ k i hi; simp at hi
+    | cons x xs ih =>
+      intro b hb k i hi
+      simp only [checkCode, Bool.and_eq_true] at hb
+      cases k with
+      | zero => simp only [List.getElem?_cons_zero, Option.some.injEq] at hi; subst hi; simpa using hb.1
+      | succ k =>
+        simp only [List.getElem?_cons_succ] at hi
+        have := ih (b + 1) hb.2 k i hi
+        rwa [show b + 1 + k = b + (k + 1) by omega] at this
+  intro k i hi
+  have := key code 0 h k i hi
+  rwa [Nat.zero_add] at this
+
+/-- The absolute value as compilers write it without a branch. -/
+def absw (x : Word) : Word := (x ^^^ x.sshiftRight 31) - x.sshiftRight 31
+theorem absw_pos {x : Word} (h : x.msb = false) : absw x = x := by rw [absw, asr_pos h, BitVec.xor_zero, BitVec.sub_zero]
+theorem absw_neg {x : Word} (h : x.msb = true) : absw x = -x := by
+  rw [absw, asr_neg h, show (4294967295#32 : Word) = BitVec.allOnes 32 by decide, BitVec.xor_allOnes, BitVec.neg_eq_not_add, BitVec.sub_eq_add_neg]
+  rfl
+
+/-- Quotient and remainder of absolute values, by the signs, in terms of the signed division. -/
+theorem abs_div {x y : Word} {a b : Bool} (hx : x.msb = a) (hy : y.msb = b) :
+    absw x / absw y = (bif a == b then x.sdiv y else -x.sdiv y) ∧ absw x % absw y = (bif a then -x.srem y else x.srem y) := by
+  subst hx hy
+  cases hx : x.msb <;> cases hy : y.msb <;>
+    simp only [absw_pos, absw_neg, hx, hy, BitVec.sdiv, BitVec.srem, BitVec.neg_neg, BitVec.udiv_eq, BitVec.umod_eq, beq_self_eq_true, cond_true, cond_false, and_self] <;>
+    exact ⟨by simp, by simp⟩
 
 end CortexM.Prove
