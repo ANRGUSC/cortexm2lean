@@ -161,6 +161,7 @@ python3 examples/functions/run.py                    # all example functions, al
     in the low bits of a shifted length is then the number it is, and a jump on it needs no case for each length. And after a loop, equations of words that
     hold for every value, such as `n - (n - 1) = 1`, are dropped (`dropIdentities`): they say nothing, and each remainder in them is one more case for the
     linear solver. The run can't prove everything that unrolling proves, which is why it comes second.
+    `tests/fixtures/late/lanes.c` is a case split in front of a loop of at most 40. Its post is `true`: it only asks which run finishes. On ARMv7-M the log reaches path 65 and then says `proved by the late run` (34.1 s, 1622 MB, unconditional, standard axioms). `soup_pot` ends by path 6 and is proved by the ordinary summary run, so it does not exercise this one.
 
 14. `Runs.lean`: a contract that gives a number by sorted runs, a list of pairs (start, value) of which the last one that starts at or before
     the input counts. Read one comparison at a time, 1500 runs at 19 input bits would be 1500 numbers of 64 KB. Here the whole fold is one step
