@@ -2057,7 +2057,8 @@ elab "cm_step" : tactic => do
 loses the message. -/
 elab "cm_strict " t:tactic : tactic => Tactic.withoutRecover (evalTactic t)
 
-elab "cm_run" : tactic => do
+/-- All paths of the goal. With `lateOnly` the late run alone, from the start. -/
+def runPaths (lateOnly : Bool) : TacticM Unit := do
   let g ← getMainGoal
   let some w := wp? (noMData (← instantiateMVars (← g.getType))) | throwError "not a WP goal"
   g.withContext do
@@ -2125,11 +2126,12 @@ elab "cm_run" : tactic => do
     -- summaries from the start, with the rules that only this run has
     let lateStat ← IO.mkRef {}
     let lateDone ← IO.mkRef false
-    let lateTry ← otherRun g (found := found) (spent := spent) (seconds := lateSeconds) do
+    let lateRun : MetaM Unit := do
       let cx := { (← unsafe mkCx imgE true) with stat := lateStat }
       try discard <| ((runAll finish g).run cx).run { summ := true } catch ex => stopThread cx ex; throw ex
       lateDone.set true
-    let st ← try runs false stat (some other) (some lateTry) catch ex => do
+    let lateTry ← otherRun g lateRun found spent lateSeconds
+    let st ← try (if lateOnly then do lateRun; pure ({} : ES) else runs false stat (some other) (some lateTry)) catch ex => do
       let some (h, env, tasks) ← found.get | throw ex
       saved.restore
       setEnv env
@@ -2145,7 +2147,12 @@ elab "cm_run" : tactic => do
       IO.eprintln s!"steps {st.steps} splits {st.paths} omega {st.omegas} ms {t1 - t0}"
     replaceMainGoal []
 
+elab "cm_run" : tactic => runPaths false
+elab "cm_run_late" : tactic => runPaths true
+
 /-- Proof of `MeetsContract image signature contract`, or of `MeetsContractAnyData ..`, without any input of its own. -/
 macro "prove_contract" : tactic => `(tactic| (cm_shape; cm_init; cm_pre; cm_run))
+/-- The late run of `prove_contract` alone (docs/proofs.md, step 14), for tests: `tools/prove` never uses it. -/
+macro "prove_contract_late" : tactic => `(tactic| (cm_shape; cm_init; cm_pre; cm_run_late))
 
 end CortexM.Prove
