@@ -23,6 +23,8 @@ for l in lines:
     if m: k = re.sub(r'\d+', '', m[2]); ev.append((int(m[1]), k)); kinds[k] += 1; continue
     m = re.match(r'(omega|kernel) (\d+) ms', l)
     if m: kinds[m[1] + ' over limit'] += 1; kinds[m[1] + ' ms'] += int(m[2]); continue
+    m = re.match(r'(division at \d+(?: not used: division: [a-z A-Z0-9]+|: \w+| not used)|\d+ \d+ splits in)', l)
+    if m: kinds[m[1]] += 1; continue
     m = re.match(r'(open|tt|fnf|call|plan|with loop|path end)', l)
     if m: kinds[m[1]] += 1
 say('events', dict(kinds)); say('most visited', pcs.most_common(12))

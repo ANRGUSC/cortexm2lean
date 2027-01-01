@@ -8,4 +8,5 @@ for f in "$@"; do
   export CMLOG=$CORTEXM_WORK/log
   python3 scratch/diag.py $p/$f "$ADHOC_OUT/$f.txt"
 done
+lake env lean scratch/ax.lean > "$ADHOC_OUT/axioms.txt" 2>&1
 exit 0
