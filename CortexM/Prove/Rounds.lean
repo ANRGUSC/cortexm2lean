@@ -74,25 +74,73 @@ def visibleFacts : MetaM (Array LocalDecl) := do
     if ← isProp t then out := out.push d
   return out
 
-/-- Whether made-up inputs that satisfy all facts of the context make `c` true and others make it false. Then no tactic can decide `c`, and the
-arithmetic need not be asked: it can take very long on a question without an answer. `false` says nothing. -/
+/-- Whether made-up inputs that satisfy all facts of the context make `c` true and others make it false. Then no tactic can decide `c` from these
+facts, and the arithmetic need not be asked: it can take very long on a question without an answer. `false` says nothing. A name is an unknown, as it
+is for the arithmetic; but one with a bound of its own gets the value that it stands for, or hardly any input would respect the bound.
+
+A test such as `t % 2 ^ 32 < 16` holds for so few inputs that none of them is met by luck. If only one answer was seen, inputs with `t = 0` are
+looked for, one unknown at a time: sums, products, `xor` and shifts to the left pass nothing on to lower bits, so its bits are settled from the lowest
+up. -/
 def openByExample (c : Expr) : MetaM Bool := do
-  let ask : Rounds.Ev Bool := do
-    let val (e : Expr) := Rounds.value e 256 Rounds.mixed
-    let some vs := ← val c | return false
-    let mut ok := Array.replicate 256 1
-    for d in ← visibleFacts do
-      let some fs := ← val (← instantiateMVars d.type) | return false
-      ok := ok.zipWith (· * ·) fs
-    let vs := vs.zip ok
-    return vs.any (fun (v, k) => k == 1 && v == 1) && vs.any (fun (v, k) => k == 1 && v == 0)
-  ask.run' {}
+  let facts ← (← visibleFacts).mapM fun d => instantiateMVars d.type
+  let bounded (x : Expr) : Bool := facts.any fun t => t.isAppOfArity ``LE.le 4 && (t.getArg! 2) == wordNat x && (t.getArg! 3).nat?.isSome
+  let ns := (← names).filter fun (x, _) => bounded x
+  -- the values of `es` on `n` inputs, with these values of `x`
+  let values (n : Nat) (x? : Option (Expr × Array Nat)) (es : Array Expr) : MetaM (Option (Array (Array Nat))) := do
+    let act : Rounds.Ev (Option (Array (Array Nat))) := do
+      if let some (x, vs) := x? then modify (·.insert x (some vs))
+      for (x, v, _) in ns do
+        let r ← Rounds.value v n Rounds.mixed
+        if r.isSome then modify (·.insert x r)
+      let mut out := #[]
+      for e in es do
+        let some vs ← Rounds.value e n Rounds.mixed | return none
+        out := out.push vs
+      return some out
+    act.run' {}
+  -- the answers that were seen: false, true
+  let answers (n : Nat) (x? : Option (Expr × Array Nat)) : MetaM (Option (Bool × Bool)) := do
+    let some vs ← values n x? (#[c] ++ facts) | return none
+    let ok := (List.range n).filter fun k => (vs.extract 1 vs.size).all (·[k]! == 1)
+    return some (ok.any (vs[0]![·]! == 0), ok.any (vs[0]![·]! == 1))
+  let some (no, yes) ← answers 512 none | return false
+  if no && yes then return true
+  unless no || yes do return false
+  let p := if c.isAppOfArity ``Not 1 then c.appArg! else c
+  unless p.isAppOfArity ``LE.le 4 || p.isAppOfArity ``LT.lt 4 do return false
+  let (a, b) := (p.appFn!.appArg!, p.appArg!)
+  let some t := if a.nat?.isSome then some b else if b.nat?.isSome then some a else none | return false
+  let n := 16
+  let zeros (v : Nat) : Nat := if v == 0 then 64 else Id.run do
+    let mut k := 0
+    while v >>> k % 2 == 0 do k := k + 1
+    return k
+  for x in (← smallVars t).toList.take 8 do
+    let some w := Rounds.width? (← instantiateMVars (← inferType x)) | continue
+    if bounded x then continue
+    let mut xs := (Array.range n).map (Rounds.mixed (.num `y (← x.fvarId!.getDecl).index) w)
+    let mut now := #[]
+    for i in [0:w + 1] do
+      let some vs ← values n (some (x, xs)) #[t] | return false
+      if i == 0 then now := vs[0]!; continue
+      let other := xs.map (· ^^^ 2 ^ (i - 1))
+      let some us ← values n (some (x, other)) #[t] | return false
+      let better := (us[0]!.zip now).map fun (u, v) => decide (zeros u > zeros v)
+      xs := (Array.range n).map fun k => if better[k]! then other[k]! else xs[k]!
+      now := (Array.range n).map fun k => if better[k]! then us[0]![k]! else now[k]!
+    unless now.any (· == 0) do continue
+    let some (no', yes') ← answers n (some (x, xs)) | return false
+    if (no || no') && (yes || yes') then
+      cmLog fun _ => return "open by a zero"
+      return true
+  cmLog fun _ => return s!"one answer: {no} {yes} {← ppExpr c}"
+  return false
 
 /-- An upper bound of a word, if its operations keep it below 2^16. The value for unknowns with all bits set is tried first: a high half that is put
 together from partial products is smaller than the bounds of its parts say. -/
 partial def smallBound (v : Expr) : X (Option (Nat × Expr)) := do
   let some k := Rounds.bound? v | return none
-  unless k < 65536 do return none
+  unless k < 1048576 do return none
   -- a word inside that is combined bit by bit is as good as any word
   let bits (t : Expr) : Bool := t.hasFVar && (t.isAppOfArity ``HXor.hXor 6 || t.isAppOfArity ``HAnd.hAnd 6 || t.isAppOfArity ``HOr.hOr 6) && Rounds.width? (t.getArg! 2) == some 32
   if let some t := v.find? fun t => t != v && bits t then
@@ -111,7 +159,7 @@ partial def smallBound (v : Expr) : X (Option (Nat × Expr)) := do
   match easy with
   | some (u, h) => if u < 65536 then return some (u, mkExpectedPropHint h (leE (wordNat v) (mkNatLit u)))
   | none => pure ()
-  prove k
+  if k < 65536 then prove k else return none
 
 /-- Which values of the state get names: whole words of the input, which the contract reads as numbers; computed values as well; or, at the end of a
 path, only those that take more than one operation. -/

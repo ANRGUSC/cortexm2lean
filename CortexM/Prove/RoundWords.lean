@@ -105,8 +105,10 @@ abbrev Ev := StateRefT (Std.HashMap Expr (Option (Array Nat))) MetaM
 def signed (w x : Nat) : Int := if 2 * x < 2 ^ w then (x : Int) else (x : Int) - (2 ^ w : Nat)
 def unsigned (w : Nat) (x : Int) : Nat := (x % (2 ^ w : Nat)).toNat
 
-/-- Made-up numbers of all sizes and of both signs, for tests that a number of `w` random bits passes only by luck. -/
+/-- Made-up numbers of all sizes and of both signs, for tests that a number of `w` random bits passes only by luck. In every fourth input all unknowns
+are equal, so that they cancel. -/
 def mixed (name : Name) (w k : Nat) : Nat :=
+  let name := if k % 4 == 0 then `x else name
   let r := madeUp name 64 (k + samples)
   let x := madeUp name w (k + samples) >>> (r / 2 ^ 32 % (w + 1))
   if r % 2 == 0 then x else (2 ^ w - x) % 2 ^ w
@@ -131,7 +133,9 @@ where
     if let .mdata _ e := e then return ← value e n make
     if e.isFVar then
       let some w := width? (← instantiateMVars (← inferType e)) | return none
-      let x ← e.fvarId!.getUserName
+      let d ← e.fvarId!.getDecl
+      -- the names of computed values are all alike
+      let x := Name.num d.userName.eraseMacroScopes d.index
       return some ((Array.range n).map (make x w))
     let some c := e.getAppFn.constName? | return none
     let a := e.getAppArgs
@@ -215,10 +219,10 @@ where
       -- a number that is read from a list of bytes
       if a.size == 1 && c.getString! == "le" then
         let mut l := a[0]!
-        let mut out := Array.replicate samples 0
+        let mut out := Array.replicate n 0
         let mut p := 1
         while l.isAppOfArity ``List.cons 3 do
-          let some x ← value l.appFn!.appArg! | return none
+          let some x ← value l.appFn!.appArg! n make | return none
           out := out.zipWith (fun o x => o + p * x) x
           p := 256 * p; l := l.appArg!
         if l.isAppOf ``List.nil then return some out
