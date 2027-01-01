@@ -125,6 +125,8 @@ structure ES where
   called : List (Nat × Bool) := []
   /-- where the image has the division routine of `SoftDiv.lean`: the theorem that says so -/
   divs : Std.HashMap Nat Name := {}
+  /-- remainders by a small divisor that are still names -/
+  rests : List FVarId := []
   /-- start of the division routine that this path has come to last -/
   divIn : Option Nat := none
   nat : Std.HashMap FVarId (Expr × Array FVarId) := {}

@@ -809,21 +809,16 @@ def udivAt (a : Nat) : X Bool := do
     k := k + 1
   return true
 
-/-- The term whose sign decides `e`, if `e` is its absolute value without a branch (`Udiv.absw`), with the proof. -/
+/-- The word `z` if `e` is its absolute value without a branch, `(z ^^^ z >>> 31) - z >>> 31` with the sign shifted in (`Udiv.absw`), with the proof. -/
 def absOf? (e : Expr) : MetaM (Option (Expr × Expr)) := do
-  let some s := e.find? fun t => t.isAppOfArity ``BitVec.sshiftRight 3 && natLit? t.appArg! == some 31 | return none
-  let z := s.appFn!.appArg!
+  let (``HSub.hSub, #[_, _, _, _, m, s]) := e.getAppFnArgs | return none
+  let (``HXor.hXor, #[_, _, _, _, z, s']) := m.getAppFnArgs | return none
+  unless s == s' && s.isAppOfArity ``BitVec.sshiftRight 3 && s.appFn!.appArg! == z && natLit? s.appArg! == some 31 do return none
   let a := mkApp (mkConst ``Udiv.absw) z
-  -- equal as sums, or by unfolding
-  let s' := mkApp3 (mkConst ``BitVec.sshiftRight) (mkNatLit 32) z (mkNatLit 31)
-  let plain ← mkAppM ``HSub.hSub #[← mkAppM ``HXor.hXor #[z, s'], s']
-  let h? ← if e == plain then some <$> mkEqRefl e else observing? (do
-    let some h ← linEq? e plain | throwError "no"
-    return h)
-  let some h := h? | return none
-  return some (z, ← mkExpectedTypeHint h (← mkEq e a))
+  unless ← isDefEq e (mkApp6 (mkConst ``HSub.hSub [0, 0, 0]) wordTy wordTy wordTy e.getAppArgs[3]! m s) do return none
+  return some (z, ← mkExpectedTypeHint (← mkEqRefl e) (← mkEq e a))
 
-/-- Up to this divisor each remainder is a path of its own: what a program does with it, such as an exclusive or, is then done with a number. -/
+/-- Up to this divisor a remainder that is used in a bit operation is split into its values (`restSplit`). -/
 def smallDivisor : Nat := 8
 
 /-- The run is at the start of the division routine: go on at its return with quotient and remainder (`Udiv.call`). Absolute values of two words
@@ -933,9 +928,7 @@ def divCall (g : MVarId) (w : WPv) (a : Nat) : X (Option (Array MVarId)) := do
       let (pf, new) ← act.run #[]
       g.assign (← mkExpectedTypeHint pf (← g.getType))
       cmLog fun _ => return s!"division at {a}: {if sg.isSome then "signed" else "unsigned"}"
-      -- a remainder with few values: one path for each
-      if let (some r, #[g]) := (← rest.get, new) then
-        if let some gs ← splitFor g (.vars #[r]) then return some gs
+      if let some r := ← rest.get then modify fun s => { s with rests := r.fvarId! :: s.rests }
       return some new
   catch ex =>
     let wt := (← get).want
@@ -973,6 +966,17 @@ def divSplit (a : Nat) : X Unit := do
   let some act ← cx.other.modifyGet fun a => (a, none) | return
   cmLog fun _ => return s!"{← IO.monoMsNow} {n} splits in the division routine"
   act cx.failed cx.hold
+
+/-- A small remainder has come into a bit operation, such as an exclusive or: linear arithmetic ends there, so each of its values is a path. -/
+def restSplit (g : MVarId) : X (Option (Array MVarId)) := do
+  let rs := (← get).rests
+  if rs.isEmpty then return none
+  let some w := wp? (← instantiateMVars (← g.getType)).consumeMData | return none
+  let some e := w.r.find? fun e => (e.isAppOfArity ``HXor.hXor 6 || e.isAppOfArity ``HAnd.hAnd 6 || e.isAppOfArity ``HOr.hOr 6) && rs.any (e.containsFVar ·) | return none
+  let some r := rs.find? (e.containsFVar ·) | return none
+  modify fun s => { s with rests := s.rests.erase r }
+  let saved ← Meta.saveState
+  try splitFor g (.vars #[mkFVar r]) catch _ => saved.restore; return none
 
 def isolatedIf (b : Bool) (g : MVarId) (act : MVarId → X Unit) : X Unit := if b then isolated g act else act g
 
@@ -1030,6 +1034,9 @@ partial def runAll (finish : MVarId → X Unit) (g : MVarId) : X Unit := do
       | .stop => finish g; pathEnd; return
       | .closed => return
       | .next new => pure new
+    let new ← match new with
+      | #[g] => pure ((← restSplit g).getD new)
+      | _ => pure new
     if let #[g] := new then runAll finish g
     else
       let new ← match wordLit? w.pc with
@@ -1052,8 +1059,9 @@ abbrev Proved := Expr × Environment × Array (Language.SnapshotTask Language.Sn
 def otherSeconds : Nat := 90
 
 /-- `run` in a thread, with the states of Lean as they are here, as another way to prove `g`. If it succeeds, the theorem goes to `found` and
-the path that asked ends with an error. If not, or after `otherSeconds`, nothing is left of it. -/
-def otherRun (g : MVarId) (run : MetaM Unit) (found : IO.Ref (Option Proved)) : MetaM (IO.Ref (Option Exception) → IO.Ref (Option (Task Unit)) → MetaM Unit) := do
+the path that asked ends with an error. If not, or after `otherSeconds`, nothing is left of it. `spent` are the milliseconds that such runs of this
+proof have taken already. -/
+def otherRun (g : MVarId) (run : MetaM Unit) (found : IO.Ref (Option Proved)) (spent : IO.Ref Nat) : MetaM (IO.Ref (Option Exception) → IO.Ref (Option (Task Unit)) → MetaM Unit) := do
   let mc ← readThe Meta.Context; let ms ← getThe Meta.State
   let body (_ : Unit) : CoreM Proved := do
     let h ← (do run; instantiateMVars (mkMVar g) : MetaM Expr).run' mc ms
@@ -1063,15 +1071,18 @@ def otherRun (g : MVarId) (run : MetaM Unit) (found : IO.Ref (Option Proved)) : 
   let f ← Core.wrapAsync body (some stop)
   return fun failed hold => do
     let t0 ← IO.monoMsNow
+    let left := 1000 * otherSeconds - (← spent.get)
     cmLog fun _ => return s!"{t0} the other run starts"
     let t ← EIO.asTask (f ()) .dedicated
     hold.set (some (t.map fun _ => ()))
     -- the clock has a thread of its own: whoever asks must block in `wait`, or it would hold a worker that the run needs for its own thread
     let _ ← IO.asTask (prio := .dedicated) do
       while !(← IO.hasFinished t) do
-        if (← IO.monoMsNow) > t0 + 1000 * otherSeconds || (← failed.get).isSome then stop.set
+        if (← IO.monoMsNow) > t0 + left || (← failed.get).isSome then stop.set
         IO.sleep 20
-    match ← IO.wait t with
+    let r ← IO.wait t
+    spent.set ((← spent.get) + (← IO.monoMsNow) - t0)
+    match r with
     | .ok r =>
       cmLog fun _ => return s!"{← IO.monoMsNow} the other run has a proof"
       found.set (some r)
@@ -2261,9 +2272,10 @@ elab "cm_run" : tactic => do
     let saved ← Meta.saveState
     let stat ← IO.mkRef {}
     let stat' ← IO.mkRef {}
-    let other ← otherRun g (discard <| runs true stat' none) found
+    let spent ← IO.mkRef 0
+    let other ← otherRun g (discard <| runs true stat' none) found spent
     -- the same once more, with a signal of its own, for after a failure
-    let late ← otherRun g (discard <| runs true stat' none) found
+    let late ← otherRun g (discard <| runs true stat' none) found spent
     let asked ← IO.mkRef false
     let st ← try runs false stat (some fun failed hold => do
         other failed hold
