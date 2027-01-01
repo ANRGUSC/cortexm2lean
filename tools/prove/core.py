@@ -251,6 +251,8 @@ end {mod}
 EMPTY = 'proved, but no allowed input is known, so the theorem might be empty'
 
 
+# the end of the message of `prove_contract_early` (CortexM/Prove/Main.lean, `startNote`) when unrolling failed after reading start data
+PUT_OFF = 'the run with loop summaries is left to a later attempt'
 REFUSED = 'the separate check refuses the proof'
 GLOBALS = 'start values of globals'
 OUTSIDE = 'a reached range holds bytes outside the writable sections'
@@ -265,6 +267,9 @@ def decide(out, mod, contract_mod, contract, before, seconds=LIMIT_S, call=None,
     is tried first. Only if `MeetsContract`, which fixes them, is what could be proved, the theorem from the start data of the whole
     image is derived from it (`start_text`), with a witness that an input fits beside that data: `start-data`. Where that fails the
     label is `conditional`, and the row says why (`start`). `any_data` is the cause of the failed first attempt.
+    Order: if the first attempt reads start data and unrolling its loops fails, its run with loop summaries is put off. The claim with the start data
+    comes next, with its small theorems, then the summaries for the stronger claim with the time that is left (`upgrade_seconds`), unless that is less
+    than the same run took for the weaker claim (`upgrade_needs`). Nothing is put off where a loop is too long to unroll (docs/proofs.md).
     Returns the row, the messages and the file of the theorem."""
     row, log, end = {'seconds': 0, 'peak_mb': 0}, [], time.time() + seconds
     f = None
@@ -287,14 +292,22 @@ def decide(out, mod, contract_mod, contract, before, seconds=LIMIT_S, call=None,
         return got
 
     keep = min(15, seconds // 5)  # for the witness or the search for a counterexample
-    open_ = None
+    open_, put_off, plain = None, False, None
     if not given:
         for name, claim in ([('meets_any', 'MeetsContractAnyData')] if data else []) + [('meets', 'MeetsContract')]:
-            t, why, o = attempt(name, theorem(mod, contract_mod, contract, 'meets', claim), end - time.time() - keep)
+            # only an attempt that is followed by another one may put its summaries off
+            was, had = row['seconds'], put_off
+            t, why, o = attempt(name, theorem(mod, contract_mod, contract, 'meets', claim, 'prove_contract_early' if name == 'meets_any' else 'prove_contract'),
+                                end - time.time() - keep)
+            put_off = name == 'meets_any' and not t and PUT_OFF in o
+            # how long the run with summaries took for this claim, if an earlier attempt has put off the same run for the stronger one
+            m = re.search(r'the run with loop summaries started after (\d+) ms', o) if had and t else None
+            need = row['seconds'] - was - int(m.group(1)) / 1000 if m else 0
+            s, w, more = None, None, {}
             if t:
                 # the witness of the older claims comes first: whatever happens to the small theorems after it, the row keeps the label that it had
                 w, _, _ = attempt('callable', callable_text(mod, contract_mod, contract, call), seconds)
-                s, more = None, {}
+                plain = w
                 if w and data and name == 'meets':
                     # Only where `conditional` was the label before the class existed: the claim for any data failed. The small theorems
                     # are compiled before the judge runs, in the seconds kept back, and all are judged once.
@@ -312,6 +325,18 @@ def decide(out, mod, contract_mod, contract, before, seconds=LIMIT_S, call=None,
                             if not w2:  # only a failed search or a false condition says that nothing fits
                                 s, more['start'] = None, (why if why in ('time limit', 'memory limit') else
                                                           NO_ROOM if 'is false' in o or 'no allowed input' in o else NO_WITNESS)
+            if had and (w or not t):
+                # The stronger claim once more, now with summaries. What the weaker one needs for its label is compiled by now, so a run that takes all
+                # the time costs nothing. It is also started if the weaker claim was not proved: with the start data known, that attempt may have
+                # unrolled a loop that this run summarises.
+                was = row['seconds']
+                if end - time.time() - keep >= need:
+                    t2, _, _ = attempt('meets_any', theorem(mod, contract_mod, contract, 'meets', 'MeetsContractAnyData', 'prove_contract_summaries'), end - time.time() - keep)
+                    w2 = plain or attempt('callable', callable_text(mod, contract_mod, contract, call), seconds)[0] if t2 else None
+                    if t2 and (w2 or not t):  # the stronger claim is the one to judge
+                        t, s, w, more = t2, None, w2, {}
+                row.update(upgrade_seconds=round(row['seconds'] - was, 1), upgrade_needs=round(need, 1))
+            if t:
                 row['callable'] = w is not None
                 if not w:
                     return dict(row, label='inconclusive', cause=EMPTY), '\n'.join(log), f
@@ -324,7 +349,8 @@ def decide(out, mod, contract_mod, contract, before, seconds=LIMIT_S, call=None,
                     row.update(cause=GLOBALS, not_start_data=note)
                 return row, '\n'.join(log), f
             # the later attempt is about the weaker claim, so its cause is the one to report, unless there was no time for it
-            open_ = open_ if open_ and why == 'time limit' and not o else why if why in ('time limit', 'memory limit') else cause(o)
+            # (an attempt that put its summaries off has left the time to this one)
+            open_ = open_ if open_ and why == 'time limit' and not o and not had else why if why in ('time limit', 'memory limit') else cause(o)
     t, why, o = attempt('fails', theorem(mod, contract_mod, contract, 'fails', '¬ MeetsContract',
                                          f'refute_contract_with {given}' if given else 'refute_contract'), seconds if given else max(keep, 1))
     if t:

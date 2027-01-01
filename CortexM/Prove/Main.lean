@@ -859,7 +859,9 @@ partial def runAll (finish : MVarId → X Unit) (g : MVarId) : X Unit := do
             modify fun s => { s with atHead := true }
             return ← runAll finish g
     else if let (some _, some a) := ((← get).due, wordLit? w.pc) then
-      if ← summaryDueAny g w a then throwError "a loop with a summary"
+      if ← summaryDueAny g w a then
+        (← read).stat.modify fun s => { s with tooLong := true }
+        throwError "a loop with a summary"
     -- a called routine whose paths meet again at its return
     if let some a := wordLit? w.pc then
       if let some s ← site a then
@@ -936,6 +938,7 @@ elab "cm_shape" : tactic => do
   startEnv.set (some (← getEnv))
   codeCache.set {}
   tableLits.set {}
+  startRead.set false
   let g ← getMainGoal
   let ty ← instantiateMVars (← g.getType)
   let (any, sig) ← match_expr ty with
@@ -2057,8 +2060,24 @@ elab "cm_step" : tactic => do
 loses the message. -/
 elab "cm_strict " t:tactic : tactic => Tactic.withoutRecover (evalTactic t)
 
-/-- All paths of the goal. With `lateOnly` the late run alone, from the start. -/
-def runPaths (lateOnly : Bool) : TacticM Unit := do
+/-- How `runPaths` goes about it. -/
+inductive RunMode where
+  /-- unrolling first, and summaries if that fails -/
+  | all
+  /-- as `all`; but in the claim for any start data, once start data was read and unrolling has failed (not: was stopped at a loop that is too long
+  to unroll), that is the end: see `startNote` -/
+  | early
+  /-- summaries from the start: the run that `early` has put off -/
+  | summaries
+  /-- the late run alone, for tests -/
+  | late
+  deriving BEq
+
+/-- The end of the message of `prove_contract_early` when it has put off the run with summaries. `tools/prove` reads it. -/
+def startNote : String := "start data was read as unknown bytes: the run with loop summaries is left to a later attempt"
+
+/-- All paths of the goal. -/
+def runPaths (mode : RunMode) : TacticM Unit := do
   let g ← getMainGoal
   let some w := wp? (noMData (← instantiateMVars (← g.getType))) | throwError "not a WP goal"
   g.withContext do
@@ -2091,6 +2110,9 @@ def runPaths (lateOnly : Bool) : TacticM Unit := do
           -- the cause is what the old route left open: the other one often has only "no goal about a long table" to say
           throw (if first then ex' else ex)
     let found : IO.Ref (Option Proved) ← IO.mkRef none
+    -- when a run with summaries started, for a caller that wants to know how long the same run would take for another claim
+    let again ← IO.mkRef (none : Option Nat)
+    let anyData := ((← getLCtx).findFromUserName? `fD).isSome
     -- first without loop summaries, then once more with them
     let runs (join : Bool) (stat : IO.Ref LoopStat) (other late : Option (IO.Ref (Option Exception) → IO.Ref (Option (Task Unit)) → MetaM Unit)) : MetaM ES := do
       let run (summ : Bool) (cx : Cx) : MetaM ES := do
@@ -2099,6 +2121,14 @@ def runPaths (lateOnly : Bool) : TacticM Unit := do
       -- the first run nothing follows here, so there the thread is told and not waited for
       let quiet (cx : Cx) (ex : Exception) : MetaM Unit := do
         if join then stopThread cx ex else cx.failed.modify (·.or (some ex))
+      let withSummaries (cellRun : IO.Ref Bool) (left : Option (IO.Ref (Option Exception) → IO.Ref (Option (Task Unit)) → MetaM Unit)) : MetaM ES := do
+        unless join do again.set (some ((← IO.monoMsNow) - t0))
+        let cx' := { (← unsafe mkCx imgE) with join, stat, cellRun }
+        cx'.other.set left
+        try run true cx' catch ex => do
+          if (← found.get).isSome then stopThread cx' ex else quiet cx' ex
+          throw ex
+      if mode == .summaries && !join then return ← withSummaries (← IO.mkRef false) other
       let saved ← Meta.saveState
       let cx := { (← unsafe mkCx imgE) with join, stat }
       cx.other.set other
@@ -2111,13 +2141,12 @@ def runPaths (lateOnly : Bool) : TacticM Unit := do
           throw ex
         stopThread cx ex
         if (← found.get).isSome then throw ex
+        -- The claim for any start data, and the run has read such data. If unrolling has failed, whatever it read is in the way of most paths, with
+        -- summaries or without. The caller tries the claim with the start data of the image first, and this claim with summaries after that.
+        if mode == .early && !join && anyData && (← startRead.get) && !(← stat.get).tooLong then throwError "{ex.toMessageData}\n{startNote}"
         cmLog fun _ => return s!"with loop summaries, since: {← ex.toMessageData.toString}"
         saved.restore
-        let cx' := { (← unsafe mkCx imgE) with join, stat, cellRun := cx.cellRun }
-        cx'.other.set (← cx.other.get)
-        try run true cx' catch ex => do
-          if (← found.get).isSome then stopThread cx' ex else quiet cx' ex
-          throw ex
+        withSummaries cx.cellRun (← cx.other.get)
     let saved ← Meta.saveState
     let stat ← IO.mkRef {}
     let stat' ← IO.mkRef {}
@@ -2127,11 +2156,12 @@ def runPaths (lateOnly : Bool) : TacticM Unit := do
     let lateStat ← IO.mkRef {}
     let lateDone ← IO.mkRef false
     let lateRun : MetaM Unit := do
+      again.set (some ((← IO.monoMsNow) - t0))
       let cx := { (← unsafe mkCx imgE true) with stat := lateStat }
-      try discard <| ((runAll finish g).run cx).run { summ := true } catch ex => stopThread cx ex; throw ex
+      try discard <| ((runAll finish g).run cx).run { summ := true } catch ex => again.set none; stopThread cx ex; throw ex
       lateDone.set true
     let lateTry ← otherRun g lateRun found spent lateSeconds
-    let st ← try (if lateOnly then do lateRun; pure ({} : ES) else runs false stat (some other) (some lateTry)) catch ex => do
+    let st ← try (if mode == .late then do lateRun; pure ({} : ES) else runs false stat (some other) (some lateTry)) catch ex => do
       let some (h, env, tasks) ← found.get | throw ex
       saved.restore
       setEnv env
@@ -2142,16 +2172,25 @@ def runPaths (lateOnly : Bool) : TacticM Unit := do
     let byOther := (← found.get).isSome
     let ls ← (if byLate then lateStat else if byOther then stat' else stat).get
     logInfo m!"loops: {ls.used.length} summaries, {ls.trials} trial runs, at most {ls.opens} open conditions at one branch of a path"
+    if let some ms ← again.get then logInfo m!"the run with loop summaries started after {ms} ms"
     let t1 ← IO.monoMsNow
     if (← IO.getEnv "CMSTAT").isSome then
       IO.eprintln s!"steps {st.steps} splits {st.paths} omega {st.omegas} ms {t1 - t0}"
     replaceMainGoal []
 
-elab "cm_run" : tactic => runPaths false
-elab "cm_run_late" : tactic => runPaths true
+elab "cm_run" : tactic => runPaths .all
+elab "cm_run_early" : tactic => runPaths .early
+elab "cm_run_summaries" : tactic => runPaths .summaries
+elab "cm_run_late" : tactic => runPaths .late
 
 /-- Proof of `MeetsContract image signature contract`, or of `MeetsContractAnyData ..`, without any input of its own. -/
 macro "prove_contract" : tactic => `(tactic| (cm_shape; cm_init; cm_pre; cm_run))
+/-- `prove_contract` for a caller that tries the claim with the start data of the image next: for `MeetsContractAnyData`, when start data was read
+and unrolling has failed, the run with loop summaries does not follow, and the message ends with `startNote`. If a loop is too long to unroll, the
+summaries follow at once. -/
+macro "prove_contract_early" : tactic => `(tactic| (cm_shape; cm_init; cm_pre; cm_run_early))
+/-- `prove_contract` with loop summaries from the start: the run that `prove_contract_early` has put off. -/
+macro "prove_contract_summaries" : tactic => `(tactic| (cm_shape; cm_init; cm_pre; cm_run_summaries))
 /-- The late run of `prove_contract` alone (docs/proofs.md, step 14), for tests: `tools/prove` never uses it. -/
 macro "prove_contract_late" : tactic => `(tactic| (cm_shape; cm_init; cm_pre; cm_run_late))
 
