@@ -823,6 +823,9 @@ def absOf? (e : Expr) : MetaM (Option (Expr × Expr)) := do
   let some h := h? | return none
   return some (z, ← mkExpectedTypeHint h (← mkEq e a))
 
+/-- Up to this divisor each remainder is a path of its own: what a program does with it, such as an exclusive or, is then done with a number. -/
+def smallDivisor : Nat := 8
+
 /-- The run is at the start of the division routine: go on at its return with quotient and remainder (`Udiv.call`). Absolute values of two words
 are divided as the signed division of those words. `none`: the code is run as any other, because the divisor may be 0, or the stack pointer has
 no known place in its segment. -/
@@ -866,6 +869,7 @@ def divCall (g : MVarId) (w : WPv) (a : Nat) : X (Option (Array MVarId)) := do
       let hd ← match sg with
         | none => nonzero d
         | some (_, _, y, hy, _) => mkAppM ``Udiv.absw_ne #[hy, ← nonzero y]
+      let rest : IO.Ref (Option Expr) ← IO.mkRef none
       let act : Y Expr := do
         let hE ← findOk w.E
         let (x, _) ← resolve w (mkApp w.r (toExpr (13 : Reg)))
@@ -909,6 +913,7 @@ def divCall (g : MVarId) (w : WPv) (a : Nat) : X (Option (Array MVarId)) := do
             match sg with
             | none =>
               let hn ← next w b
+              if split && ((wordLit? d).getD 0) ≤ smallDivisor then rest.set (some xs[1]!)
               mkLambdaFVars xs hn
             | some (x, hx, y, hy, bx, b_y, px, py) =>
               -- the results as the signed division has them
@@ -925,17 +930,13 @@ def divCall (g : MVarId) (w : WPv) (a : Nat) : X (Option (Array MVarId)) := do
               mkLambdaFVars xs (mkAppN (mkConst ``Udiv.results) (#[w1.E, w1.G, w1.C, w1.Q, n, d, q, r] ++ rs1.extract 2 16 ++ #[w1.pc, w1.f, h, hn]))
           m.mvarId!.assign body
         instantiateMVars (mkAppN c ms)
-      modify fun s => { s with fresh := #[] }
       let (pf, new) ← act.run #[]
       g.assign (← mkExpectedTypeHint pf (← g.getType))
       cmLog fun _ => return s!"division at {a}: {if sg.isSome then "signed" else "unsigned"}"
-      let fresh := (← get).fresh
-      let mut new' := #[]
-      for g in new do
-        match fresh.find? (·.1 == g) with
-        | none => new' := new'.push g
-        | some (_, h) => if let some g ← absorb g h then new' := new'.push g
-      return some new'
+      -- a remainder with few values: one path for each
+      if let (some r, #[g]) := (← rest.get, new) then
+        if let some gs ← splitFor g (.vars #[r]) then return some gs
+      return some new
   catch ex =>
     let wt := (← get).want
     saved.restore
