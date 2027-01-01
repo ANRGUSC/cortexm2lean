@@ -23,6 +23,10 @@ structure LoopStat where
   /-- heads at which a summary was used -/
   used : List Nat := []
   trials : Nat := 0
+  /-- a loop that has a summary was unrolled -/
+  unrolled : Bool := false
+  /-- the run was stopped at a loop that is too long to unroll (`summaryDue`) -/
+  tooLong : Bool := false
   /-- how often one path left the same branch open, at most -/
   opens : Nat := 0
   deriving Inhabited
@@ -55,6 +59,12 @@ structure Cx where
   /-- another way to prove the whole goal, tried once when there are many paths. It throws if it has the proof, and stops when the run that
   asks for it has failed -/
   other : IO.Ref (Option (IO.Ref (Option Exception) → IO.Ref (Option (Task Unit)) → MetaM Unit))
+  /-- the run with summaries from the start and the rules of `Cx.late`, as one more way to prove the whole goal: tried once, when unrolling has made
+  more paths than one loop can -/
+  lateTry : IO.Ref (Option (IO.Ref (Option Exception) → IO.Ref (Option (Task Unit)) → MetaM Unit))
+  /-- this is that run: words are kept in the normal form of their bits (`Wire.lean`), and equations that say nothing are
+  dropped after a loop (`dropIdentities`) -/
+  late : Bool := false
   /-- that run, once it has started. The paths of this one wait for it: there are two cores -/
   hold : IO.Ref (Option (Task Unit))
 
@@ -179,6 +189,9 @@ partial def chunkByte? (c j : Expr) : Option Nat := do
   let b ← go blocks (j / 1024)
   return (b >>> (8 * (j % 1024))) % 256
 
+/-- Whether a contract goal was left open on a path that depends on unknown start data: the goal or a fact of the path speaks about it.
+Only a hint for the order of work (`runPaths`): nothing that is proved depends on it. -/
+initialize startOpen : IO.Ref Bool ← IO.mkRef false
 /-- Byte `j` of a memory content, for literal `j`. -/
 partial def byteAt (m : Expr) (j : Nat) : MetaM (Option Expr) := do
   match m.getAppFnArgs with

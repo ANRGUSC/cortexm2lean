@@ -65,8 +65,8 @@ initialize cmTrace : Unit ← pure ()
 
 unsafe def evalE (α) (ty : Expr) (e : Expr) : MetaM α := evalExpr α ty e
 
-/-- Context of the executor. -/
-unsafe def mkCx (imgE : Expr) : MetaM Cx := do
+/-- Context of the executor. `late`: see `Cx.late`. -/
+unsafe def mkCx (imgE : Expr) (late : Bool := false) : MetaM Cx := do
   let image ← evalE Image (mkConst ``Image) imgE
   let some ext ← getSimpExtension? `cm_val | throwError "cm_val"
   let sctx ← Simp.mkContext (config := { failIfUnchanged := false, ground := false }) (simpTheorems := #[← ext.getTheorems])
@@ -78,7 +78,8 @@ unsafe def mkCx (imgE : Expr) : MetaM Cx := do
       sctx := sctx.setSimpTheorems (sctx.simpTheorems.push (← ({} : SimpTheorems).add (.fvar d.fvarId) #[] d.toExpr))
   let mut own : Simp.Simprocs := {}
   for n in #[``divLt, ``divLe, ``linAdd, ``linSub, ``linNeg, ``litFirst, ``msbLit, ``extApp, ``setApp, ``shrApp, ``maskLit, ``andMasks, ``orMask] do own ← own.add n true
-  return { image, imgE, sctx, procs := #[procs, own], failed := ← IO.mkRef none, running := ← IO.mkRef none, asked := ← IO.mkRef {}, askedCell := ← IO.mkRef {}, cellRun := ← IO.mkRef false, stat := ← IO.mkRef {}, ends := ← IO.mkRef 0, other := ← IO.mkRef none, hold := ← IO.mkRef none }
+  if late then for n in #[``maskFlip, ``wireOr, ``wireAnd, ``wireApp, ``wireShl, ``wireShr, ``wireRor, ``wireExt, ``wireSet] do own ← own.add n true
+  return { image, imgE, sctx, late, procs := #[procs, own], failed := ← IO.mkRef none, running := ← IO.mkRef none, asked := ← IO.mkRef {}, askedCell := ← IO.mkRef {}, cellRun := ← IO.mkRef false, stat := ← IO.mkRef {}, ends := ← IO.mkRef 0, other := ← IO.mkRef none, lateTry := ← IO.mkRef none, hold := ← IO.mkRef none }
 
 /-- Names of the definitions that a contract is made of. -/
 partial def ownDefs (n : Name) : MetaM (Array Name) := do
@@ -312,6 +313,20 @@ def refuteFacts (full : Bool := true) : Y (Option Expr) := do
     let t ← instantiateMVars (← inferType x)
     if let some h ← truthProve (mkNot t) (hyps.filter (· != x)) (boundOf small) 14 true then return some (mkApp h x)
   if full then omegaProve (mkConst ``False) else return none
+
+/-- Equations of words that hold for every value, such as `n - (n - 1) = 1`, which the end of a loop leaves behind once its index is known. They say
+nothing, and each remainder in them is one more case for linear arithmetic. -/
+def dropIdentities (g : MVarId) : X MVarId := g.withContext do
+  let cx ← read
+  let mut g := g
+  for d in (← getLCtx).decls.toList.reduceOption.reverse do
+    if d.isImplementationDetail then continue
+    let t ← instantiateMVars d.type
+    let some (_, a, _) := t.eq? | continue
+    unless (← widthOf? a).isSome do continue
+    if (← simp t cx.sctx cx.procs).1.expr.isConstOf ``True then
+      if let some g' ← observing? (m := MetaM) (g.clear d.fvarId) then g := g'
+  return g
 
 /-- Split a goal as the failed step asks. Empty array: no split possible. -/
 def splitFor (g : MVarId) (wt : Want) : X (Option (Array MVarId)) := g.withContext do
@@ -801,16 +816,23 @@ def joinCall (cont : MVarId → X Unit) (g : MVarId) (w : WPv) (a len : Nat) (d 
 
 /-- Paths that are proved one by one before `otherRun` is tried. -/
 def pathsFirst : Nat := 16
+/-- The late run is tried after more than so many paths. Unrolling one loop makes at most `unrollLimit` of them, so if there are more, something else
+multiplies the loop. -/
+def lateAfter : Nat := unrollLimit
 
-/-- At the end of a path. In a function that calls a routine whose paths could be joined, the paths multiply; after `pathsFirst` of them the other
-way is tried, once. If it fails, this path goes on as if nothing had happened. Whichever thread gets here asks: the long branch may be in either. -/
+/-- At the end of a path of the run that unrolls. Two other ways to prove the whole goal wait here, each tried once. If it fails, this path goes on as
+if nothing had happened. Whichever thread gets here asks: the long branch may be in either.
+- `other`: in a function that calls a routine whose paths could be joined, the paths multiply. It is tried after `pathsFirst` of them.
+- `lateTry`: unrolling one loop makes at most `unrollLimit` paths. If there are more and a loop with a summary was unrolled, the paths of that loop are multiplied with
+  something else, such as a copy of the same bytes back or a case split before the loop. It is tried then. -/
 def pathEnd : X Unit := do
   let cx ← read
   let n ← cx.ends.modifyGet fun n => (n + 1, n + 1)
   cmLog fun _ => return s!"{← IO.monoMsNow} path {n} ends"
-  if n < pathsFirst || !(← get).called.any (·.2) then return
-  let some act ← cx.other.modifyGet fun a => (a, none) | return
-  act cx.failed cx.hold
+  let try_ (slot : IO.Ref (Option (IO.Ref (Option Exception) → IO.Ref (Option (Task Unit)) → MetaM Unit))) : X Unit := do
+    if let some act ← slot.modifyGet fun a => (a, none) then act cx.failed cx.hold
+  if n ≥ pathsFirst && (← get).called.any (·.2) then try_ cx.other
+  if n > lateAfter && (← cx.stat.get).unrolled then try_ cx.lateTry
 
 /-- Run all paths, and `finish` each goal at the return address. After a split, each path is a theorem of its own. -/
 partial def runAll (finish : MVarId → X Unit) (g : MVarId) : X Unit := do
@@ -832,7 +854,7 @@ partial def runAll (finish : MVarId → X Unit) (g : MVarId) : X Unit := do
             let (g, eq?) ← leaveLoop g w ih
             match eq? with
             | none => return ← runAll finish g
-            | some f => if let some g ← absorb g f then runAll finish g
+            | some f => if let some g ← absorb g f then runAll finish (← if (← read).late then dropIdentities g else pure g)
                         return
         modify fun s => { s with unroll := s.unroll.filter fun (h, e) => isIn h e }
         if let some a := a? then
@@ -840,7 +862,9 @@ partial def runAll (finish : MVarId → X Unit) (g : MVarId) : X Unit := do
             modify fun s => { s with atHead := true }
             return ← runAll finish g
     else if let (some _, some a) := ((← get).due, wordLit? w.pc) then
-      if ← summaryDueAny g w a then throwError "a loop with a summary"
+      if ← summaryDueAny g w a then
+        (← read).stat.modify fun s => { s with tooLong := true }
+        throwError "a loop with a summary"
     -- a called routine whose paths meet again at its return
     if let some a := wordLit? w.pc then
       if let some s ← site a then
@@ -875,10 +899,13 @@ abbrev Proved := Expr × Environment × Array (Language.SnapshotTask Language.Sn
 
 /-- Seconds for `otherRun`. A function that is proved path by path loses about this time at most: the run stops where Lean next looks for the signal. -/
 def otherSeconds : Nat := 90
+/-- Seconds for both extra runs together, `otherRun` with joined calls and the late run: a function that is proved path by path loses about this time at
+most. The second one gets what the first one has left. -/
+def lateSeconds : Nat := 150
 
 /-- `run` in a thread, with the states of Lean as they are here, as another way to prove `g`. If it succeeds, the theorem goes to `found` and
-the path that asked ends with an error. If not, or after `otherSeconds`, nothing is left of it. -/
-def otherRun (g : MVarId) (run : MetaM Unit) (found : IO.Ref (Option Proved)) : MetaM (IO.Ref (Option Exception) → IO.Ref (Option (Task Unit)) → MetaM Unit) := do
+the path that asked ends with an error. `spent` counts the milliseconds of all such runs. If not, or after `seconds` or when `lateSeconds` are spent, nothing is left of it. -/
+def otherRun (g : MVarId) (run : MetaM Unit) (found : IO.Ref (Option Proved)) (spent : IO.Ref Nat) (seconds : Nat := otherSeconds) (name : String := "the run with joined calls") : MetaM (IO.Ref (Option Exception) → IO.Ref (Option (Task Unit)) → MetaM Unit) := do
   let mc ← readThe Meta.Context; let ms ← getThe Meta.State
   let body (_ : Unit) : CoreM Proved := do
     let h ← (do run; instantiateMVars (mkMVar g) : MetaM Expr).run' mc ms
@@ -888,27 +915,33 @@ def otherRun (g : MVarId) (run : MetaM Unit) (found : IO.Ref (Option Proved)) : 
   let f ← Core.wrapAsync body (some stop)
   return fun failed hold => do
     let t0 ← IO.monoMsNow
-    cmLog fun _ => return s!"{t0} the other run starts"
+    let limit := min (1000 * seconds) (1000 * lateSeconds - (← spent.get))
+    if limit == 0 then return
+    cmLog fun _ => return s!"{t0} {name} starts"
     let t ← EIO.asTask (f ()) .dedicated
     hold.set (some (t.map fun _ => ()))
     -- the clock has a thread of its own: whoever asks must block in `wait`, or it would hold a worker that the run needs for its own thread
     let _ ← IO.asTask (prio := .dedicated) do
       while !(← IO.hasFinished t) do
-        if (← IO.monoMsNow) > t0 + 1000 * otherSeconds || (← failed.get).isSome then stop.set
+        if (← IO.monoMsNow) > t0 + limit || (← failed.get).isSome then stop.set
         IO.sleep 20
-    match ← IO.wait t with
+    let r ← IO.wait t
+    let t1 ← IO.monoMsNow
+    spent.modify (· + (t1 - t0))
+    match r with
     | .ok r =>
-      cmLog fun _ => return s!"{← IO.monoMsNow} the other run has a proof"
+      cmLog fun _ => return s!"{← IO.monoMsNow} {name} has a proof"
       found.set (some r)
-      throwError "proved by the other run"
+      throwError "proved by {name}"
     | .error ex =>
-      cmLog fun _ => return s!"{← IO.monoMsNow} the other run fails: {← ex.toMessageData.toString}"
+      cmLog fun _ => return s!"{← IO.monoMsNow} {name} fails: {← ex.toMessageData.toString}"
 
 /-- Case split on the shape of the input, given by the parameters. -/
 elab "cm_shape" : tactic => do
   startEnv.set (some (← getEnv))
   codeCache.set {}
   tableLits.set {}
+  startOpen.set false
   let g ← getMainGoal
   let ty ← instantiateMVars (← g.getType)
   let (any, sig) ← match_expr ty with
@@ -1103,7 +1136,7 @@ def asItStands (g : MVarId) (long : Bool) : MetaM Bool := g.withContext do
   return true
 
 /-- Goal at the return address: result, contract, unchanged regions. With `table` at least one of its goals has to close by `asItStands`. -/
-def postGoal (table : Bool) : TacticM Unit := do
+def postGoal (table : Bool) (late : Bool := false) : TacticM Unit := do
   let g ← getMainGoal
   let some w := wp? (noMData (← instantiateMVars (← g.getType))) | throwError "not a WP goal"
   let qa := w.Q.getAppArgs
@@ -1116,7 +1149,7 @@ def postGoal (table : Bool) : TacticM Unit := do
   -- explicit outputs
   let ((outs, ho), (ret, hr), h0, hs) ← g.withContext do
     let hE ← findOk w.E
-    let cx ← unsafe mkCx (← inferType hE).getAppArgs[1]!
+    let cx ← unsafe mkCx (← inferType hE).getAppArgs[1]! late
     let act : X ((Expr × Expr) × (Expr × Expr) × Expr × Expr) := do
       let vals := valuesOf w.r w.f w.C
       let sig := qa[1]!
@@ -1184,6 +1217,8 @@ def postGoal (table : Bool) : TacticM Unit := do
   evalTactic (← `(tactic| any_goals simp [-BitVec.toInt_setWidth, -BitVec.toInt_srem, -BitVec.toInt_add, -BitVec.toInt_sub, -BitVec.toInt_ushiftRight, hi_append, lo_append, -BitVec.setWidth_and, -BitVec.setWidth_or, -BitVec.setWidth_xor, -BitVec.toNat_setWidth, -BitVec.toNat_append, -BitVec.toNat_and, -BitVec.toNat_or, -BitVec.toNat_xor, -BitVec.toNat_not, -BitVec.toNat_shiftLeft, -BitVec.toNat_ushiftRight, -BitVec.toNat_add, -BitVec.toNat_sub, -BitVec.toNat_neg, -BitVec.toNat_mul, -BitVec.extractLsb'_toNat, linAdd, linSub, litFirst, msbLit, extApp, setApp, shrApp, -List.getD_eq_getElem?_getD, -List.headD_eq_head?_getD, List.getD_cons_zero, List.getD_cons_succ, $[$ids:ident],*, cm_val, cm_post, slice, le]))
 
 elab "cm_post" : tactic => postGoal false
+/-- `cm_post` in the run with the rules of `Cx.late`. -/
+elab "cm_post_late" : tactic => postGoal false true
 /-- `cm_post` for a path that reads a long table of the image, or for one that `cm_post` and `cm_solve` leave open. -/
 elab "cm_post_table" : tactic => postGoal true
 
@@ -1598,6 +1633,20 @@ partial def solveValue (g : MVarId) (depth : Nat := 0) : X Unit := do
     if depth > 0 || (← getLCtx).any fun d => !d.isImplementationDetail && (d.type.find? fun e => e.isAppOfArity ``Or 2).isSome then
       let m ← mkFreshExprSyntheticOpaqueMVar (mkConst ``False)
       if ← refuteCases m.mvarId! then g.assign (← mkFalseElim (← g.getType) m); return
+    -- the last resort. A fact without variables may be false: then the path is impossible
+    if (← dropClosed g).isNone then return
+    -- a list that is empty by a fact has length 0, which linear arithmetic does not see
+    if ← emptyLists g then return
+    -- an element of a list that the contract gives by a formula over its indices
+    if depth < 9 && (ty.find? fun t => t.isAppOfArity ``List.getD 4 && (t.getAppArgs[1]!.find? (·.isAppOfArity ``List.range 1)).isSome).isSome then
+      let gs ← script g (← `(tactic| simp -failIfUnchanged only [getD_append, getD_map_range, getD_map_range', List.length_map, List.length_range]))
+      for g' in gs do
+        if (← instantiateMVars (← g'.getType)) == ty then throwError "not solved: {← ppGoal g}"
+        byCondition g' (depth + 1)
+      return
+    if let some d := (← getLCtx).findFromUserName? `fD then
+      let speaks (e : Expr) : Bool := e.containsFVar d.fvarId
+      if speaks ty || (← (← getLCtx).decls.toList.reduceOption.anyM fun h => do return !h.isImplementationDetail && (← isProp h.type) && speaks (← instantiateMVars h.type)) then startOpen.set true
     throwError "not solved: {← ppGoal g}"
 where
   /-- For the goal `False`: the conditions inside of facts (under `∧`, `∨`, `¬`, `if`, `decide`) that the other facts decide are evaluated, others are tried
@@ -1800,6 +1849,21 @@ where
     match gs with
     | [g] => rwTake g
     | _ => return g
+  /-- Whether the facts that a list is empty contradict the others once they are read as facts about its length. -/
+  emptyLists (g : MVarId) : X Bool := g.withContext do
+    let mut g' := g
+    for d in ← getLCtx do
+      if d.isImplementationDetail then continue
+      let some (α, a, b) := (← instantiateMVars d.type).eq? | continue
+      unless α.isAppOfArity ``List 1 && a.isFVar && b.isAppOfArity ``List.nil 1 do continue
+      let h ← mkAppM ``Iff.mpr #[← mkAppOptM ``List.length_eq_zero_iff #[none, some a], d.toExpr]
+      let (_, g1) ← (← g'.assert `hlen (← inferType h) h).intro1P
+      g' := g1
+    if g' == g then return false
+    g'.withContext do
+      let some h := (← refuteFacts.run #[]).1 | return false
+      g'.assign (← mkFalseElim (← g'.getType) h)
+      return true
   solveMout (g : MVarId) (depth : Nat) : X Unit := do
     let some (_, a, _) := (← instantiateMVars (← g.getType)).eq? | throwError "region"
     let m := a.appArg!
@@ -1995,7 +2059,8 @@ where
         h ← mkCongr h h'
     return some h
 
-elab "cm_solve" : tactic => do
+/-- Close all goals about values and lists. `late`: see `Cx.late`. -/
+def solveGoals (late : Bool) : TacticM Unit := do
   let gs ← getUnsolvedGoals
   for g in gs do
     g.withContext do
@@ -2003,9 +2068,12 @@ elab "cm_solve" : tactic => do
       for d in ← getLCtx do
         if d.type.isAppOf ``Env.Ok then ok := some d.type.getAppArgs[1]!
       let some img := ok | throwError "no image"
-      let cx ← unsafe mkCx img
+      let cx ← unsafe mkCx img late
       ((solveValue g).run cx).run' {}
   setGoals []
+
+elab "cm_solve" : tactic => solveGoals false
+elab "cm_solve_late" : tactic => solveGoals true
 
 /-- One step, for debugging. -/
 elab "cm_step" : tactic => do
@@ -2024,7 +2092,24 @@ elab "cm_step" : tactic => do
 loses the message. -/
 elab "cm_strict " t:tactic : tactic => Tactic.withoutRecover (evalTactic t)
 
-elab "cm_run" : tactic => do
+/-- How `runPaths` goes about it. -/
+inductive RunMode where
+  /-- unrolling first, and summaries if that fails -/
+  | all
+  /-- as `all`; but in the claim for any start data, once unrolling has left a contract goal open on a path that depends on that data, that is the
+  end: see `startNote` -/
+  | early
+  /-- summaries from the start: the run that `early` has put off -/
+  | summaries
+  /-- the late run alone, for tests -/
+  | late
+  deriving BEq
+
+/-- The end of the message of `prove_contract_early` when it has put off the run with summaries. `tools/prove` reads it. -/
+def startNote : String := "start data was read as unknown bytes: the run with loop summaries is left to a later attempt"
+
+/-- All paths of the goal. -/
+def runPaths (mode : RunMode) : TacticM Unit := do
   let g ← getMainGoal
   let some w := wp? (noMData (← instantiateMVars (← g.getType))) | throwError "not a WP goal"
   g.withContext do
@@ -2040,7 +2125,8 @@ elab "cm_run" : tactic => do
        return (← splitFor g (.vars xs)).getD #[g] : X (Array MVarId))
      for g in gs do
       let run (table : Bool) : X Unit := do
-        let (gs, _) ← Elab.runTactic g (← if table then `(tactic| cm_strict (cm_post_table <;> cm_solve)) else `(tactic| cm_strict (cm_post <;> cm_solve)))
+        let late := (← read).late
+        let (gs, _) ← Elab.runTactic g (← if late && !table then `(tactic| cm_strict (cm_post_late <;> cm_solve_late)) else if table then `(tactic| cm_strict (cm_post_table <;> cm_solve)) else `(tactic| cm_strict (cm_post <;> cm_solve)))
         unless gs.isEmpty do throwError "open goals"
       -- the rules for long tables come first on a path that was already open without them, at its load, and for a contract with a long list;
       -- elsewhere they come last
@@ -2056,17 +2142,29 @@ elab "cm_run" : tactic => do
           -- the cause is what the old route left open: the other one often has only "no goal about a long table" to say
           throw (if first then ex' else ex)
     let found : IO.Ref (Option Proved) ← IO.mkRef none
+    -- when a run with summaries started, for a caller that wants to know how long the same run would take for another claim
+    let again ← IO.mkRef (none : Option Nat)
+    let anyData := ((← getLCtx).findFromUserName? `fD).isSome
     -- first without loop summaries, then once more with them
-    let runs (join : Bool) (stat : IO.Ref LoopStat) (other : Option (IO.Ref (Option Exception) → IO.Ref (Option (Task Unit)) → MetaM Unit)) : MetaM ES := do
+    let runs (join : Bool) (stat : IO.Ref LoopStat) (other late : Option (IO.Ref (Option Exception) → IO.Ref (Option (Task Unit)) → MetaM Unit)) : MetaM ES := do
       let run (summ : Bool) (cx : Cx) : MetaM ES := do
         return (← ((if join then isolated g (runAll finish) else runAll finish g).run cx).run { summ }).2
       -- the end of a run that has failed. Its thread must not go on: after `otherRun` it would take a core from the paths that are resumed. After
       -- the first run nothing follows here, so there the thread is told and not waited for
       let quiet (cx : Cx) (ex : Exception) : MetaM Unit := do
         if join then stopThread cx ex else cx.failed.modify (·.or (some ex))
+      let withSummaries (cellRun : IO.Ref Bool) (left : Option (IO.Ref (Option Exception) → IO.Ref (Option (Task Unit)) → MetaM Unit)) : MetaM ES := do
+        unless join do again.set (some ((← IO.monoMsNow) - t0))
+        let cx' := { (← unsafe mkCx imgE) with join, stat, cellRun }
+        cx'.other.set left
+        try run true cx' catch ex => do
+          if (← found.get).isSome then stopThread cx' ex else quiet cx' ex
+          throw ex
+      if mode == .summaries && !join then return ← withSummaries (← IO.mkRef false) other
       let saved ← Meta.saveState
       let cx := { (← unsafe mkCx imgE) with join, stat }
       cx.other.set other
+      cx.lateTry.set late
       try run false cx catch ex => do
         if (← found.get).isSome then stopThread cx ex; throw ex
         -- an unknown number of iterations, or one that this path could not count
@@ -2075,32 +2173,58 @@ elab "cm_run" : tactic => do
           throw ex
         stopThread cx ex
         if (← found.get).isSome then throw ex
+        -- The claim for any start data, and the run has read such data. If a contract goal stayed open on a path that depends on that data, the claim most likely is
+        -- false or needs the data, with summaries or without. The caller tries the claim with the start data of the image first, and this claim with summaries after that.
+        if mode == .early && !join && anyData && (← startOpen.get) && !(← stat.get).tooLong then throwError "{ex.toMessageData}\n{startNote}"
         cmLog fun _ => return s!"with loop summaries, since: {← ex.toMessageData.toString}"
         saved.restore
-        let cx' := { (← unsafe mkCx imgE) with join, stat, cellRun := cx.cellRun }
-        cx'.other.set (← cx.other.get)
-        try run true cx' catch ex => do
-          if (← found.get).isSome then stopThread cx' ex else quiet cx' ex
-          throw ex
+        withSummaries cx.cellRun (← cx.other.get)
     let saved ← Meta.saveState
     let stat ← IO.mkRef {}
     let stat' ← IO.mkRef {}
-    let other ← otherRun g (discard <| runs true stat' none) found
-    let st ← try runs false stat (some other) catch ex => do
+    let spent ← IO.mkRef 0
+    let other ← otherRun g (discard <| runs true stat' none none) found spent
+    -- summaries from the start, with the rules that only this run has
+    let lateStat ← IO.mkRef {}
+    let lateDone ← IO.mkRef false
+    let lateRun : MetaM Unit := do
+      again.set (some ((← IO.monoMsNow) - t0))
+      let cx := { (← unsafe mkCx imgE true) with stat := lateStat }
+      try discard <| ((runAll finish g).run cx).run { summ := true } catch ex => again.set none; stopThread cx ex; throw ex
+      lateDone.set true
+    let lateTry ← otherRun g lateRun found spent lateSeconds "the late run"
+    let st ← try (if mode == .late then do lateRun; pure ({} : ES) else runs false stat (some other) (some lateTry)) catch ex => do
       let some (h, env, tasks) ← found.get | throw ex
       saved.restore
       setEnv env
       modifyThe Core.State fun s => { s with snapshotTasks := s.snapshotTasks ++ tasks }
       g.assign h
       pure {}
-    let ls ← (if (← found.get).isSome then stat' else stat).get
+    let byLate ← lateDone.get
+    let byOther := (← found.get).isSome
+    let ls ← (if byLate then lateStat else if byOther then stat' else stat).get
+    if byLate then logInfo "proved by the late run" else if byOther then logInfo "proved by the run with joined calls"
     logInfo m!"loops: {ls.used.length} summaries, {ls.trials} trial runs, at most {ls.opens} open conditions at one branch of a path"
+    if let some ms ← again.get then logInfo m!"the run with loop summaries started after {ms} ms"
     let t1 ← IO.monoMsNow
     if (← IO.getEnv "CMSTAT").isSome then
       IO.eprintln s!"steps {st.steps} splits {st.paths} omega {st.omegas} ms {t1 - t0}"
     replaceMainGoal []
 
+elab "cm_run" : tactic => runPaths .all
+elab "cm_run_early" : tactic => runPaths .early
+elab "cm_run_summaries" : tactic => runPaths .summaries
+elab "cm_run_late" : tactic => runPaths .late
+
 /-- Proof of `MeetsContract image signature contract`, or of `MeetsContractAnyData ..`, without any input of its own. -/
 macro "prove_contract" : tactic => `(tactic| (cm_shape; cm_init; cm_pre; cm_run))
+/-- `prove_contract` for a caller that tries the claim with the start data of the image next: for `MeetsContractAnyData`, when unrolling
+has left a contract goal open on a path that depends on start data, the run with loop summaries does not follow, and the message ends with `startNote`. If a loop is too long to unroll, the
+summaries follow at once. -/
+macro "prove_contract_early" : tactic => `(tactic| (cm_shape; cm_init; cm_pre; cm_run_early))
+/-- `prove_contract` with loop summaries from the start: the run that `prove_contract_early` has put off. -/
+macro "prove_contract_summaries" : tactic => `(tactic| (cm_shape; cm_init; cm_pre; cm_run_summaries))
+/-- The late run of `prove_contract` alone (docs/proofs.md, step 14), for tests: `tools/prove` never uses it. -/
+macro "prove_contract_late" : tactic => `(tactic| (cm_shape; cm_init; cm_pre; cm_run_late))
 
 end CortexM.Prove
