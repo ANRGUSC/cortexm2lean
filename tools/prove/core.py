@@ -20,7 +20,9 @@ def signature(sig, stack=8192):
     return f"\ndef signature : Signature where\n  params := [{', '.join(ps)}]\n  result := {res}\n  stack := {stack}\n"
 
 
-def theorem(mod, contract_mod, contract, name='meets', claim='MeetsContract', tactic='prove_contract'):
+def theorem(mod, contract_mod, contract, name='meets', claim='MeetsContract', tactic='prove_contract', limit=0):
+    """`limit`: seconds for a function that the run by rounds may help (`cm.limit`); any other has none."""
+    limited = f'set_option cm.limit {limit} in\n' if limit else ''
     return f"""import CortexM.Prove
 import {mod}
 import {contract_mod}
@@ -30,7 +32,7 @@ open CortexM.Machine
 
 set_option maxHeartbeats 0 in
 set_option maxRecDepth 100000 in
-theorem {name} : {claim} image signature {contract} := by {tactic}
+{limited}theorem {name} : {claim} image signature {contract} := by {tactic}
 
 end {mod}
 #print axioms {mod}.{name}
@@ -251,6 +253,10 @@ end {mod}
 EMPTY = 'proved, but no allowed input is known, so the theorem might be empty'
 
 
+# A proof without rounds of a function with a recursive precondition and a loop, and only of such a one, ends after FIRST_S seconds or at 3000 MB. Its
+# messages then hold this (`roundsNote` in CortexM/Prove/Rounds.lean), and the run by rounds follows in a process of its own, for ROUNDS_S seconds.
+ROUNDS_NEXT, FIRST_S, ROUNDS_S = 'the run by rounds is next', 40, 110
+
 REFUSED = 'the separate check refuses the proof'
 GLOBALS = 'start values of globals'
 OUTSIDE = 'a reached range holds bytes outside the writable sections'
@@ -286,11 +292,28 @@ def decide(out, mod, contract_mod, contract, before, seconds=LIMIT_S, call=None,
         log.append(o)
         return got
 
+    def proof(name, claim):
+        """One claim. For a function that the run by rounds may help: `prove_contract` with a limit, then rounds, then, if the first try was ended at
+        its limit, `prove_contract` again with the time that is left. For every other function: `prove_contract`."""
+        left = lambda: end - time.time() - keep
+        text = lambda *a: theorem(mod, contract_mod, contract, 'meets', claim, *a)
+        first = attempt(name, text('prove_contract', FIRST_S), left())
+        if first[0] or ROUNDS_NEXT not in first[2]:
+            return first
+        was = row['seconds']
+        second = attempt(name, text('prove_contract_rounds'), min(ROUNDS_S, left()))
+        row['rounds_seconds'] = round(row.get('rounds_seconds', 0) + row['seconds'] - was, 1)
+        if second[0]:
+            return second
+        if 'has failed' in first[2].split(ROUNDS_NEXT)[1]:
+            return first
+        return attempt(name, text('prove_contract'), left())
+
     keep = min(15, seconds // 5)  # for the witness or the search for a counterexample
     open_ = None
     if not given:
         for name, claim in ([('meets_any', 'MeetsContractAnyData')] if data else []) + [('meets', 'MeetsContract')]:
-            t, why, o = attempt(name, theorem(mod, contract_mod, contract, 'meets', claim), end - time.time() - keep)
+            t, why, o = proof(name, claim)
             if t:
                 # the witness of the older claims comes first: whatever happens to the small theorems after it, the row keeps the label that it had
                 w, _, _ = attempt('callable', callable_text(mod, contract_mod, contract, call), seconds)

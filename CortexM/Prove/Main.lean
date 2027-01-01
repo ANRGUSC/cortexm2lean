@@ -2230,10 +2230,26 @@ def roundsRun : TacticM Unit := do
 elab "cm_run" : tactic => cmRun
 elab "cm_run_rounds" : tactic => roundsRun
 
-/-- Proof of `MeetsContract image signature contract`, or of `MeetsContractAnyData ..`, without any input of its own. -/
-macro "prove_contract" : tactic => `(tactic| (cm_shape; cm_init; cm_pre; cm_run))
+/-- The proof after `cm_init`. For a function that the run by rounds may help, a caller can set a limit (`cm.limit`): at the limit, or when the proof
+fails, the process ends, and `tools/prove` starts the run by rounds in a new one. The messages then hold `roundsNote`. For every other function the option
+does nothing. -/
+elab "cm_go" : tactic => do
+  let old : TacticM Unit := do
+    evalTactic (← `(tactic| cm_pre))
+    cmRun
+  let secs := cm.limit.get (← getOptions)
+  unless secs > 0 && (← roundsMayHelp) do return ← old
+  let over ← endAfter secs
+  try old catch ex =>
+    over.set true
+    -- the process ends here as well: threads of this proof may be at work for minutes
+    endNow s!"error: {← ex.toMessageData.toString}\n{roundsNote}: this proof has failed"
+  over.set true
 
-/-- `prove_contract` by rounds from the start, for tests: it shows whether the run by rounds proves a function, whatever the other ways do. -/
+/-- Proof of `MeetsContract image signature contract`, or of `MeetsContractAnyData ..`, without any input of its own. -/
+macro "prove_contract" : tactic => `(tactic| (cm_shape; cm_init; cm_go))
+
+/-- `prove_contract` by rounds (`Rounds.lean`) and nothing else. `tools/prove` tries it where `cm_go` says that it is next. -/
 macro "prove_contract_rounds" : tactic => `(tactic| (cm_shape; cm_init; cm_run_rounds))
 
 end CortexM.Prove

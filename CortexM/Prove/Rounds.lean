@@ -14,6 +14,38 @@ The evaluation from the outside in is that of `Rounds.lean` in ARM2Lean; here th
 namespace CortexM.Prove
 open Lean Meta Elab Tactic CortexM.Machine
 
+/-- Seconds for a proof without rounds of a function that the run by rounds may help; 0: no limit. Every other function has none, whatever this says. -/
+register_option cm.limit : Nat := { defValue := 0, descr := "seconds after which a proof that rounds may help ends its process" }
+/-- What the messages of a proof say that has ended and that rounds may help. `tools/prove` reads it. -/
+def roundsNote : String := "the run by rounds is next"
+
+/-- Resident memory of this process in MB, 0 where the system does not say. -/
+def residentMB : IO Nat := do
+  try
+    let s ← IO.FS.readFile "/proc/self/statm"
+    return (((s.splitOn " ")[1]?.bind (·.toNat?)).getD 0) * 4 / 1024
+  catch _ => return 0
+
+/-- Write this and end the process. In a thread of its own, because output of the thread that runs a tactic is kept for its messages, which an ended
+process never writes. -/
+def endNow (s : String) : IO Unit := do
+  let t ← IO.asTask (prio := .dedicated) do
+    IO.eprintln s
+    (← IO.getStderr).flush
+    (IO.Process.exit 1 : IO Unit)
+  discard <| IO.wait t
+
+/-- End the process after so many seconds, or when it holds more than 3000 MB, about half of what a proof may use, unless the result is set before. An
+interrupt would not do: the linear arithmetic of Lean never looks at one, and what a stopped run held would stay with the next one. -/
+def endAfter (secs : Nat) (mb : Nat := 3000) : IO (IO.Ref Bool) := do
+  let over ← IO.mkRef false
+  discard <| IO.asTask (prio := .dedicated) do
+    for _ in [0:secs * 5] do
+      if (← over.get) || mb < (← residentMB) then break
+      IO.sleep 200
+    unless ← over.get do endNow s!"{roundsNote}: this proof has reached its limit"
+  return over
+
 /-- The premise as the contract states it, before it is out of sight: a definition of its own, so that no tactic takes it for a fact. -/
 def Held (p : Prop) : Prop := p
 theorem Held.mk {p : Prop} (h : p) : Held p := h
