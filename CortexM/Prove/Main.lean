@@ -318,6 +318,20 @@ def refuteFacts (full : Bool := true) : Y (Option Expr) := do
     if let some h ← truthProve (mkNot t) (hyps.filter (· != x)) (boundOf small) 14 true then return some (mkApp h x)
   if full then omegaProve (mkConst ``False) else return none
 
+/-- Equations of words that hold for every value, such as `n - (n - 1) = 1`, which the end of a loop leaves behind once its index is known: they say
+nothing, and each remainder in them is one more case for linear arithmetic. -/
+def dropIdentities (g : MVarId) : X MVarId := g.withContext do
+  let cx ← read
+  let mut g := g
+  for d in (← getLCtx).decls.toList.reduceOption.reverse do
+    if d.isImplementationDetail then continue
+    let t ← instantiateMVars d.type
+    let some (_, a, _) := t.eq? | continue
+    unless (← widthOf? a).isSome do continue
+    if (← simp t cx.sctx cx.procs).1.expr.isConstOf ``True then
+      if let some g' ← observing? (m := MetaM) (g.clear d.fvarId) then g := g'
+  return g
+
 /-- Facts in which two literals are compared, as after an input was replaced by one of its values: `0 ≠ 0 ∨ n ≤ 31` becomes `n ≤ 31`. -/
 def settleLiterals (g : MVarId) : X MVarId := g.withContext do
   let cx ← read
@@ -858,7 +872,7 @@ partial def runAll (finish : MVarId → X Unit) (g : MVarId) : X Unit := do
             let (g, eq?) ← leaveLoop g w ih
             match eq? with
             | none => return ← runAll finish g
-            | some f => if let some g ← absorb g f then runAll finish g
+            | some f => if let some g ← absorb g f then runAll finish (← if (← IO.getEnv "CMWIRE").isSome then dropIdentities g else pure g)
                         return
         modify fun s => { s with unroll := s.unroll.filter fun (h, e) => isIn h e }
         if let some a := a? then
