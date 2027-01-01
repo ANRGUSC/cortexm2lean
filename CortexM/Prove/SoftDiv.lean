@@ -805,4 +805,30 @@ theorem abs_div {x y : Word} {a b : Bool} (hx : x.msb = a) (hy : y.msb = b) :
     simp only [absw_pos, absw_neg, hx, hy, BitVec.sdiv, BitVec.srem, BitVec.neg_neg, BitVec.udiv_eq, BitVec.umod_eq, beq_self_eq_true, Bool.cond_true, Bool.cond_false] <;>
     exact ⟨by simp, by simp⟩
 
+section
+variable {n d x y : Word} (hn : n = absw x) (hd : d = absw y)
+include hn hd
+theorem abs_pp (hx : x.msb = false) (hy : y.msb = false) : n / d = x.sdiv y ∧ n % d = x.srem y := by subst hn hd; exact abs_div hx hy
+theorem abs_pn (hx : x.msb = false) (hy : y.msb = true) : n / d = -x.sdiv y ∧ n % d = x.srem y := by subst hn hd; exact abs_div hx hy
+theorem abs_np (hx : x.msb = true) (hy : y.msb = false) : n / d = -x.sdiv y ∧ n % d = -x.srem y := by subst hn hd; exact abs_div hx hy
+theorem abs_nn (hx : x.msb = true) (hy : y.msb = true) : n / d = x.sdiv y ∧ n % d = -x.srem y := by subst hn hd; exact abs_div hx hy
+end
+
+/-- The state at the return with the results written in another way. -/
+theorem results {E : Env} {G : List Seg} {C : List Mm} {Q : (Reg → Word) → List Mm → Prop} {n d q r a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 pc : Word} {f : Flags}
+    (h : n / d = q ∧ n % d = r) (hw : WP E G (regs q r a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15) pc f 0 C Q) :
+    WP E G (regs (n / d) (n % d) a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15) pc f 0 C Q := by
+  rw [h.1, h.2]; exact hw
+
+/-- What the linear solver needs to know about a quotient and a remainder by an unknown divisor: if there is a remainder, the divisor is at least 2. -/
+theorem quot_facts {x y : Nat} (h : 0 < y) : x % y < y ∧ x % y ≤ x ∧ x / y ≤ x ∧ (x % y = 0 ∨ 2 * (x / y) + 1 ≤ x) := by
+  refine ⟨Nat.mod_lt x h, Nat.mod_le x y, Nat.div_le_self x y, ?_⟩
+  rcases Nat.eq_zero_or_pos (x % y) with e | e
+  · exact .inl e
+  · right
+    have h2 : 2 ≤ y := by have := Nat.mod_lt x h; omega
+    have e1 := Nat.div_add_mod x y
+    have e3 : 2 * (x / y) ≤ y * (x / y) := Nat.mul_le_mul_right _ h2
+    omega
+
 end CortexM.Prove.Udiv

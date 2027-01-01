@@ -854,7 +854,9 @@ def divCall (g : MVarId) (w : WPv) (a : Nat) : X (Option (Array MVarId)) := do
         let (bx, px) ← sign x
         let (b_y, py) ← sign y
         return some (x, hx, y, hy, bx, b_y, px, py)
+      cmLog fun _ => return s!"division at {a}: {← ppExpr n} by {← ppExpr d}"
       let sg ← signs
+      cmLog fun _ => return s!"division at {a}: signs {sg.map fun (_, _, _, _, a, b, _) => (a, b)}"
       let nonzero (e : Expr) : X Expr := do
         let .no h := (← (decideP (← mkEq e (wordLit 0))).run #[]).1 | throwError "division: the divisor may be 0"
         mkAppM ``of_eq_false #[h]
@@ -897,21 +899,17 @@ def divCall (g : MVarId) (w : WPv) (a : Nat) : X (Option (Array MVarId)) := do
             | none => mkLambdaFVars xs (← next w b)
             | some (x, hx, y, hy, bx, b_y, px, py) =>
               -- the results as the signed division has them
-              let h2 := mkAppN (mkConst ``Udiv.abs_div) #[x, y, toExpr bx, toExpr b_y, px, py]
               let sd := mkApp3 (mkConst ``BitVec.sdiv) (mkNatLit 32) x y
               let sr := mkApp3 (mkConst ``BitVec.srem) (mkNatLit 32) x y
               let neg (e : Expr) : MetaM Expr := mkAppM ``Neg.neg #[e]
               let q ← if bx == b_y then pure sd else neg sd
               let r ← if bx then neg sr else pure sr
+              let nm := match bx, b_y with | false, false => ``Udiv.abs_pp | false, true => ``Udiv.abs_pn | true, false => ``Udiv.abs_np | true, true => ``Udiv.abs_nn
+              let h := mkAppN (mkConst nm) #[n, d, x, y, hx, hy, px, py]
               let rs1 := w1.r.getAppArgs
-              let cong (op : Name) (v h : Expr) : MetaM Expr := do
-                mkEqTrans (← mkAppM ``congr #[← mkCongrArg (← mkAppOptM op #[some wordTy, some wordTy, some wordTy, none]) hx, hy]) (← mkExpectedTypeHint h (← mkEq (← mkAppM op #[mkApp (mkConst ``Udiv.absw) x, mkApp (mkConst ``Udiv.absw) y]) v))
-              let e0 ← cong ``HDiv.hDiv q (← mkAppM ``And.left #[h2])
-              let e1 ← cong ``HMod.hMod r (← mkAppM ``And.right #[h2])
               let w2 := { w1 with r := mkAppN (mkConst ``regs) (#[q, r] ++ rs1.extract 2 16) }
-              let hr ← mkAppM ``regs_congr (#[e0, e1] ++ (← (rs1.extract 2 16).mapM fun e => mkEqRefl e))
               let hn ← next w2 w2.expr
-              mkLambdaFVars xs (← mkAppM ``WP.cast #[hr, ← mkEqRefl w1.f, ← mkEqRefl w1.C, hn])
+              mkLambdaFVars xs (mkAppN (mkConst ``Udiv.results) (#[w1.E, w1.G, w1.C, w1.Q, n, d, q, r] ++ rs1.extract 2 16 ++ #[w1.pc, w1.f, h, hn]))
           m.mvarId!.assign body
         instantiateMVars (mkAppN c ms)
       let (pf, new) ← act.run #[]
