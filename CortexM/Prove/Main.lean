@@ -884,8 +884,7 @@ def divCall (g : MVarId) (w : WPv) (a : Nat) : X (Option (Array MVarId)) := do
           (`n, n), (`d, d), (`a2, rs[2]!), (`a3, rs[3]!), (`a4, rs[4]!), (`a5, rs[5]!), (`a6, rs[6]!), (`a7, rs[7]!), (`a8, rs[8]!), (`a9, rs[9]!), (`a10, rs[10]!), (`a11, rs[11]!),
           (`a12, rs[12]!), (`sp, rs[13]!), (`lr, rs[14]!), (`a15, rs[15]!), (`ret, ret), (`f, w.f), (`hd, hd), (`hG, hG), (`hC, hC), (`hsp, hsp), (`room, room), (`align, align),
           (`hlr, boolRfl), (`hret, hret), (`E, w.E), (`img, (← read).imgE), (`G, w.G), (`C, w.C), (`Q, w.Q)]
-        -- the facts about quotient and remainder that the linear solver can't find itself; it knows those for a literal divisor
-        let c := mkConst (if sg.isNone && (wordLit? d).isNone then ``Udiv.call_facts else ``Udiv.call)
+        let c := mkConst (if sg.isNone then ``Udiv.call_named else ``Udiv.call)
         let (ms, _, _) ← forallMetaTelescope (noMData (← inferType c))
         for m in ms do
           let nm' := (← m.mvarId!.getDecl).userName
