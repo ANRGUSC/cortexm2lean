@@ -431,11 +431,21 @@ run_cmd Lean.logInfo s!"CLOCK 42 {← IO.monoMsNow}"
 theorem half3 {one' D y a3 S' m' one x : Word} {f : Flags} : srun udivCode 2 (0xd8#32, ⟨one', D, y, a3, m', one, x, S', a3, one', f⟩) =
     some (0xdc#32, ⟨one' &&& ~~~a3, D, y, a3, m', one, x, S', a3, one', subFlags y 0#32 (y - 0#32)⟩) := rfl
 
+run_cmd Lean.logInfo s!"CLOCK 43 {← IO.monoMsNow}"
+theorem cmp2 {R0 D N S m one x s0 s1 s2 : Word} {f : Flags} : srun udivCode 1 (0x74#32, ⟨R0, D, N, S, m, one, x, s0, s1, s2, f⟩) =
+    some (0x76#32, ⟨R0, D, N, S, m, one, x, s0, s1, s2, subFlags x D (x - D)⟩) := rfl
+run_cmd Lean.logInfo s!"CLOCK 44 {← IO.monoMsNow}"
+theorem cmp3 {R0 D N S m one x s0 s1 s2 : Word} {f : Flags} : srun udivCode 1 (0xb4#32, ⟨R0, D, N, S, m, one, x, s0, s1, s2, f⟩) =
+    some (0xb6#32, ⟨R0, D, N, S, m, one, x, s0, s1, s2, subFlags m 0#32 (m - 0#32)⟩) := rfl
+run_cmd Lean.logInfo s!"CLOCK 45 {← IO.monoMsNow}"
+theorem moves {R0 D N S m one x s0 s1 s2 : Word} {f : Flags} : srun udivCode 3 (0xb8#32, ⟨R0, D, N, S, m, one, x, s0, s1, s2, f⟩) =
+    some (0xbe#32, ⟨one, one, x, S, m, one, x, s0, s1, s2, f⟩) := rfl
+
 section
 variable {d n s : Nat} {D N : Word} (hD : D.toNat = d) (hd : 0 < d)
 include hD hd
 
-run_cmd Lean.logInfo s!"CLOCK 43 {← IO.monoMsNow}"
+run_cmd Lean.logInfo s!"CLOCK 46 {← IO.monoMsNow}"
 set_option maxHeartbeats 1000000 in
 /-- The shifted divisor was above 2^31: one step has been done with half of it. `Z` is the quotient bit of that step. -/
 theorem half {S' one' m' one y Z a3 r6 s1 : Word} {f : Flags} {b : Nat} (hs : 1 ≤ s) (h32 : s < 32) (hS : S'.toNat = s - 1)

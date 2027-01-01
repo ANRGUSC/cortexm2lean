@@ -39,20 +39,25 @@ run_cmd Lean.logInfo s!"CLOCK 6 {← IO.monoMsNow}"
 theorem sum2 {r0 S D N r4 r6 s0 s1 s2 : Word} {f : Flags} : ∃ f', srun udivCode 4 (0x6c#32, ⟨r0, D, N, S, r4, 1#32, r6, s0, s1, s2, f⟩) =
     some (0x74#32, ⟨r0, D, N, S, D <<< (S.toNat % 256), 1#32 <<< (S.toNat % 256), N - D <<< (S.toNat % 256), s0, s1, s2, f'⟩) := ⟨_, rfl⟩
 
+run_cmd Lean.logInfo s!"CLOCK 7 {← IO.monoMsNow}"
+/-- The last comparison of the search, by 1. -/
+theorem cmp1 {h1 h2 h3 h4 a D N r5 s0 : Word} {f : Flags} : srun udivCode 5 (0x50#32, ⟨h4, D, N, h3, a, r5, 0#32, s0, h2, h1, f⟩) =
+    some (0x5a#32, ⟨h4, D, N, h3, 1#32, 1#32, 0#32, h3, h2, h1, subFlags D (a >>> 1) (D - a >>> 1)⟩) := rfl
+
 section
 variable {d n : Nat} {D N : Word} (hD : D.toNat = d) (hN : N.toNat = n) (hd : 0 < d)
 include hD hN hd
 
-run_cmd Lean.logInfo s!"CLOCK 7 {← IO.monoMsNow}"
-theorem ls_t {a : Word} (h : d ≤ a.toNat) : Cond.ls.holds (subFlags D a (D - a)) = true := ls_iff.trans (decide_eq_true (hD ▸ h))
 run_cmd Lean.logInfo s!"CLOCK 8 {← IO.monoMsNow}"
-theorem ls_f {a : Word} (h : ¬ d ≤ a.toNat) : Cond.ls.holds (subFlags D a (D - a)) = false := ls_iff.trans (decide_eq_false (hD ▸ h))
+theorem ls_t {a : Word} (h : d ≤ a.toNat) : Cond.ls.holds (subFlags D a (D - a)) = true := ls_iff.trans (decide_eq_true (hD ▸ h))
 run_cmd Lean.logInfo s!"CLOCK 9 {← IO.monoMsNow}"
-theorem hi_f {a : Word} (h : d ≤ a.toNat) : Cond.hi.holds (subFlags D a (D - a)) = false := hi_iff.trans (congrArg (!·) (decide_eq_true (hD ▸ h)))
+theorem ls_f {a : Word} (h : ¬ d ≤ a.toNat) : Cond.ls.holds (subFlags D a (D - a)) = false := ls_iff.trans (decide_eq_false (hD ▸ h))
 run_cmd Lean.logInfo s!"CLOCK 10 {← IO.monoMsNow}"
+theorem hi_f {a : Word} (h : d ≤ a.toNat) : Cond.hi.holds (subFlags D a (D - a)) = false := hi_iff.trans (congrArg (!·) (decide_eq_true (hD ▸ h)))
+run_cmd Lean.logInfo s!"CLOCK 11 {← IO.monoMsNow}"
 theorem hi_t {a : Word} (h : ¬ d ≤ a.toNat) : Cond.hi.holds (subFlags D a (D - a)) = true := hi_iff.trans (congrArg (!·) (decide_eq_false (hD ▸ h)))
 
-run_cmd Lean.logInfo s!"CLOCK 11 {← IO.monoMsNow}"
+run_cmd Lean.logInfo s!"CLOCK 12 {← IO.monoMsNow}"
 theorem found {h1 h2 h3 h4 h5 r6 a : Word} {f : Flags} {s : Nat} (h32 : s < 32) (hs : (h2 + h1 + h3 + h4 + h5).toNat = s) (h : At n d s a 1) :
     Gives (n / d) (n % d) (0x5e#32, ⟨h4, D, N, h3, h5, 1#32, r6, h3, h2, h1, f⟩) := by
   obtain ⟨ha, hlo, hup⟩ := h
@@ -77,12 +82,12 @@ theorem found {h1 h2 h3 h4 h5 r6 a : Word} {f : Flags} {s : Nat} (h32 : s < 32) 
   exact after (S := h2 + h1 + h3 + h4 + h5) (m := D <<< ((h2 + h1 + h3 + h4 + h5).toNat % 256)) (one := 1#32 <<< ((h2 + h1 + h3 + h4 + h5).toNat % 256))
     (x := N - D <<< ((h2 + h1 + h3 + h4 + h5).toNat % 256)) hD hd h32 hs hone hm e1 e2
 
-run_cmd Lean.logInfo s!"CLOCK 12 {← IO.monoMsNow}"
+run_cmd Lean.logInfo s!"CLOCK 13 {← IO.monoMsNow}"
 theorem fifth {h1 h2 h3 h4 a r5 s0 : Word} {f : Flags} {s : Nat} (h32 : s < 31) (hs : (h2 + h1 + h3 + h4).toNat = s) (h : At n d s a 2) :
     Gives (n / d) (n % d) (0x50#32, ⟨h4, D, N, h3, a, r5, 0#32, s0, h2, h1, f⟩) := by
   have e1 : (h2 + h1 + h3 + h4 + 1#32).toNat = s + 1 := by rw [BitVec.toNat_add, hs]; simp only [BitVec.toNat_ofNat]; omega
   have e0 : (h2 + h1 + h3 + h4 + 0#32).toNat = s := by rw [BitVec.add_zero]; exact hs
-  refine .go 5 rfl ?_
+  refine .go 5 cmp1 ?_
   by_cases c : d ≤ (a >>> 1).toNat
   · refine .br true rfl rfl (ls_t hD hN hd c) ?_
     exact found (h1 := h1) (h2 := h2) (h3 := h3) (h4 := h4) (h5 := 1#32) (a := a >>> 1) (s := s + 1) hD hN hd (by omega) e1 (h.yes 1 c)
@@ -90,7 +95,7 @@ theorem fifth {h1 h2 h3 h4 a r5 s0 : Word} {f : Flags} {s : Nat} (h32 : s < 31) 
     refine .go 1 rfl ?_
     exact found (h1 := h1) (h2 := h2) (h3 := h3) (h4 := h4) (h5 := 0#32) (a := a) (s := s) hD hN hd (by omega) e0 (h.no 1 c)
 
-run_cmd Lean.logInfo s!"CLOCK 13 {← IO.monoMsNow}"
+run_cmd Lean.logInfo s!"CLOCK 14 {← IO.monoMsNow}"
 theorem fourth {h1 h2 h3 a r0 r5 s0 : Word} {f : Flags} {s : Nat} (h32 : s < 29) (hs : (h2 + h1 + h3).toNat = s) (h : At n d s a 4) {k : Word}
     (hk : k = 0x42#32 ∨ k = 0xa4#32) : Gives (n / d) (n % d) (k, ⟨r0, D, N, h3, a, r5, 0#32, s0, h2, h1, f⟩) := by
   have yes := fun (c : d ≤ (a >>> 2).toNat) r5 s0 f => fifth hD hN hd (h1 := h1) (h2 := h2) (h3 := h3) (h4 := 2#32) (r5 := r5) (s0 := s0) (f := f)
@@ -121,7 +126,7 @@ theorem fourth {h1 h2 h3 a r0 r5 s0 : Word} {f : Flags} {s : Nat} (h32 : s < 29)
       refine .br true rfl rfl (hi_t hD hN hd c) ?_
       exact no c _ _ _
 
-run_cmd Lean.logInfo s!"CLOCK 14 {← IO.monoMsNow}"
+run_cmd Lean.logInfo s!"CLOCK 15 {← IO.monoMsNow}"
 theorem third {h1 h2 a r0 r5 s0 s1 : Word} {f : Flags} {s : Nat} (h32 : s < 25) (hs : (h2 + h1).toNat = s) (h : At n d s a 8) :
     Gives (n / d) (n % d) (0x34#32, ⟨r0, D, N, h2, a, r5, 0#32, s0, s1, h1, f⟩) := by
   refine .go 4 rfl ?_
@@ -136,7 +141,7 @@ theorem third {h1 h2 a r0 r5 s0 s1 : Word} {f : Flags} {s : Nat} (h32 : s < 25) 
     refine .br false rfl rfl (ls_f hD hN hd c) ?_
     exact fourth hD hN hd (h1 := h1) (h2 := h2) (h3 := 0#32) (s := s) (by omega) (by rw [BitVec.toNat_add, hs]; simp only [BitVec.toNat_ofNat]; omega) (h.no 4 c) (.inl rfl)
 
-run_cmd Lean.logInfo s!"CLOCK 15 {← IO.monoMsNow}"
+run_cmd Lean.logInfo s!"CLOCK 16 {← IO.monoMsNow}"
 theorem second {h1 a r0 r3 r5 s0 s1 : Word} {f : Flags} {s : Nat} (h32 : s < 17) (hs : h1.toNat = s) (h : At n d s a 16) {k : Word}
     (hk : k = 0x26#32 ∨ k = 0x8c#32) : Gives (n / d) (n % d) (k, ⟨r0, D, N, r3, a, r5, 0#32, s0, s1, h1, f⟩) := by
   have yes := fun (c : d ≤ (a >>> 8).toNat) r0 r5 s0 s1 f => third hD hN hd (h1 := h1) (h2 := 8#32) (r0 := r0) (r5 := r5) (s0 := s0) (s1 := s1) (f := f)
@@ -167,7 +172,7 @@ theorem second {h1 a r0 r3 r5 s0 s1 : Word} {f : Flags} {s : Nat} (h32 : s < 17)
       refine .br true rfl rfl (hi_t hD hN hd c) ?_
       exact no c _ _ _ _ _
 
-run_cmd Lean.logInfo s!"CLOCK 16 {← IO.monoMsNow}"
+run_cmd Lean.logInfo s!"CLOCK 17 {← IO.monoMsNow}"
 /-- The routine, after its prologue. -/
 theorem divides {r2 r3 r4 r5 r6 s0 s1 s2 : Word} {f : Flags} :
     Gives (n / d) (n % d) (0x6#32, ⟨N, D, r2, r3, r4, r5, r6, s0, s1, s2, f⟩) := by

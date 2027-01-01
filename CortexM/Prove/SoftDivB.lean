@@ -14,13 +14,13 @@ theorem after {R0 S m one x s0 s1 s2 : Word} {f : Flags} (h32 : s < 32) (hS : S.
   have xm : x.toNat < m.toNat := by rw [hm]; exact up
   have o1 : one.toNat = 2 ^ s * 1 := by rw [hone, Nat.mul_one]
   have n1 : n = d * one.toNat + x.toNat := by rw [hone]; exact hn
-  refine .go 1 rfl ?_
+  refine .go 1 cmp2 ?_
   by_cases c : d ≤ x.toNat
   · refine .br true rfl rfl (cs_iff.trans (decide_eq_true (by rw [hD]; exact c))) ?_
-    refine .go 1 rfl ?_
+    refine .go 1 cmp3 ?_
     by_cases big : m.toNat < 2 ^ 31
     · refine .br false rfl rfl (mi_zero.trans (msb_small big)) ?_
-      refine .go 3 rfl ?_
+      refine .go 3 moves ?_
       refine .br true rfl rfl rfl ?_
       exact steps (A := 1) (R := one) (one := one) (x := x) (S := S) (m := m) hd hS h32 hone hm big xm o1 n1
     · refine .br true rfl rfl (mi_zero.trans (msb_large (Nat.le_of_not_lt big))) ?_
