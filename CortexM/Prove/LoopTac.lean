@@ -479,6 +479,7 @@ def summaryDue (g : MVarId) (w : WPv) (h : Nat) : X Bool := g.withContext do
       k := k / 2
     if before * k > unrollLimit then return true
     modify fun s => { s with passed := (b, k) :: s.passed.filter (·.1 != b) }
+    (← read).stat.modify fun s => { s with unrolled := true }
     return false
   return true
 

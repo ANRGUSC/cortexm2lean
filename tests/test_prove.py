@@ -500,6 +500,53 @@ end rs
         rc, row = self.example('seat_zone', contract=(old[0], parts + 'def zones : List (Nat × Nat) := front ++ middle ++ back\n'))
         self.assertEqual((rc, row['label']), (0, 'unconditional'), row)
 
+    def by_rounds(self, name, profile='armv7m', change=None, at=EX, contract=None, seconds=120):
+        """The run by rounds alone: why there is no proof, or None, and the output."""
+        where = (lambda kind, f: at / kind / f) if at == EX else (lambda kind, f: at / f)
+        text = where('contracts', f'{contract or name}.lean').read_text()
+        if change:
+            self.assertEqual(text.count(change[0]), 1)
+            text = text.replace(*change)
+        with tempfile.TemporaryDirectory() as t:
+            t = pathlib.Path(t)
+            (t / 'c.lean').write_text(text)
+            core.prepare(t, where('elf', f'{name}-{profile}.elf'), profile, json.loads(where('contracts', f'{name}.json').read_text()), t / 'c.lean',
+                         'Proof.Image', 'Proof.Contract')
+            thm = core.theorem('Proof.Image', 'Proof.Contract', f'{contract or name}.contract', tactic='prove_contract_rounds')
+            o, _, _, why = core.compile_module(t, 'Proof.Image_meets', thm, seconds)
+            return why, o
+
+    def test_rounds(self):
+        """Loops whose bound only the precondition knows, round by round. A contract with one round too many in its premise, one round too few in its
+        result, or the other half of the state has no proof, and not for lack of time. (The proofs of the unchanged examples are in
+        examples/functions/run.py; here the first one shows that the run by rounds is what proves it.)"""
+        self.assertIsNone(self.by_rounds('ball_drop')[0])
+        cases = {
+            'one more round in the premise': ('tile_square', ('stops 10', 'stops 11')),
+            'one round less in the result': ('ball_drop', ('(final 7 ', '(final 6 ')),
+            'the height and not the speed': ('ball_drop', ('(final 7 (h.toNat, v.toNat)).2', '(final 7 (h.toNat, v.toNat)).1')),
+            'the count starts at one': ('echo_count', ('o.ret.toNat ==', 'o.ret.toNat + 1 =='))}
+        for what, (name, change) in cases.items():
+            with self.subTest(what):
+                why, o = self.by_rounds(name, change=change)
+                self.assertEqual(why, 'error', o[:400])
+
+    def test_rounds_are_a_fallback(self):
+        """Only a function with a recursive precondition and a loop that the older ways don't prove gets to the run by rounds."""
+        for name, rounds in (('ctl_coins', False), ('clamp_u32', False), ('ball_drop', True)):
+            with self.subTest(name):
+                rc, row = self.example(name)
+                self.assertEqual((rc, row['label'], 'rounds_seconds' in row), (0, 'unconditional', rounds), row)
+
+    def test_rounds_that_stay_open(self):
+        """What the run by rounds does not do (docs/proofs.md, limits). If one of the first two proves one day, the limit is gone: move it to the
+        examples. The third contract is wrong, a round too late, and must never prove."""
+        ponds = ROOT / 'tests/fixtures/rounds'
+        for name, profile, more in (('tile_square', 'armv6m', {}), ('pond_days', 'armv7m', dict(at=ponds)),
+                                    ('pond_days', 'armv7m', dict(at=ponds, contract='wrong_pond_late'))):
+            with self.subTest(name, **more):
+                self.assertIsNotNone(self.by_rounds(name, profile, seconds=60, **more)[0])
+
     def test_failed_compile_leaves_nothing(self):
         with tempfile.TemporaryDirectory() as t:
             self.assertIsNone(core.compile_module(pathlib.Path(t), 'M', 'def x := 1\n', 60)[3])
