@@ -74,6 +74,20 @@ def visibleFacts : MetaM (Array LocalDecl) := do
     if ← isProp t then out := out.push d
   return out
 
+/-- Whether made-up inputs that satisfy all facts of the context make `c` true and others make it false. Then no tactic can decide `c`, and the
+arithmetic need not be asked: it can take very long on a question without an answer. `false` says nothing. -/
+def openByExample (c : Expr) : MetaM Bool := do
+  let ask : Rounds.Ev Bool := do
+    let val (e : Expr) := Rounds.value e 256 Rounds.mixed
+    let some vs := ← val c | return false
+    let mut ok := Array.replicate 256 1
+    for d in ← visibleFacts do
+      let some fs := ← val (← instantiateMVars d.type) | return false
+      ok := ok.zipWith (· * ·) fs
+    let vs := vs.zip ok
+    return vs.any (fun (v, k) => k == 1 && v == 1) && vs.any (fun (v, k) => k == 1 && v == 0)
+  ask.run' {}
+
 /-- An upper bound of a word, if its operations keep it below 2^16. The value for unknowns with all bits set is tried first: a high half that is put
 together from partial products is smaller than the bounds of its parts say. -/
 partial def smallBound (v : Expr) : X (Option (Nat × Expr)) := do
@@ -417,7 +431,9 @@ def evaluate (prove : Expr → Y (Option Expr)) (T : Expr) (ctx : Simp.Context) 
     -- Only the facts about the words of `c` first. Each round leaves a fact, and the arithmetic looks at the cases of all of them together.
     let far := facts.filter fun d => !(collectFVars {} d.type).fvarIds.all fun x => vs.contains x || wide.contains x
     let close := far.foldl (fun (l : LocalContext) d => l.erase d.fvarId) all
-    let run (c : Expr) : MetaM Decision := return (← (((decideP c).run #[]).run cx).run' {}).1
+    let run (c : Expr) : MetaM Decision := do
+      if ← openByExample c then return .open_
+      return (← (((decideP c).run #[]).run cx).run' {}).1
     let plain (c : Expr) : MetaM Decision := do
       -- hypotheses that were added since `all` stay
       let now := (← getLCtx).foldl (fun (l : LocalContext) d => if all.contains d.fvarId then l else l.addDecl d) close

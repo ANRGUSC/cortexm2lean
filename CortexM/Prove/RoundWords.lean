@@ -105,28 +105,34 @@ abbrev Ev := StateRefT (Std.HashMap Expr (Option (Array Nat))) MetaM
 def signed (w x : Nat) : Int := if 2 * x < 2 ^ w then (x : Int) else (x : Int) - (2 ^ w : Nat)
 def unsigned (w : Nat) (x : Int) : Nat := (x % (2 ^ w : Nat)).toNat
 
+/-- Made-up numbers of all sizes and of both signs, for tests that a number of `w` random bits passes only by luck. -/
+def mixed (name : Name) (w k : Nat) : Nat :=
+  let r := madeUp name 64 (k + samples)
+  let x := madeUp name w (k + samples) >>> (r / 2 ^ 32 % (w + 1))
+  if r % 2 == 0 then x else (2 ^ w - x) % 2 ^ w
+
 /-- The values of a term on the made-up inputs, if every part of it is understood: of a number, of a word as a number, and of a truth value or
 a proposition as 0 or 1. What has values already is in the state. -/
-partial def value (e : Expr) : Ev (Option (Array Nat)) := do
-  if let some n := e.nat? <|> e.rawNatLit? then return some (.replicate samples n)
+partial def value (e : Expr) (n : Nat := samples) (make : Name → Nat → Nat → Nat := madeUp) : Ev (Option (Array Nat)) := do
+  if let some k := e.nat? <|> e.rawNatLit? then return some (.replicate n k)
   if let some r := (← get)[e]? then return r
   if e.hasLooseBVars then return none
   let r ← go e
   modify (·.insert e r)
   return r
 where
-  one (e : Expr) (f : Nat → Nat) : Ev (Option (Array Nat)) := do return (← value e).map (·.map f)
+  one (e : Expr) (f : Nat → Nat) : Ev (Option (Array Nat)) := do return (← value e n make).map (·.map f)
   two (a b : Expr) (f : Nat → Nat → Nat) : Ev (Option (Array Nat)) := do
-    let some x ← value a | return none
-    let some y ← value b | return none
+    let some x ← value a n make | return none
+    let some y ← value b n make | return none
     return some (x.zipWith f y)
   bit (b : Bool) : Nat := if b then 1 else 0
   go (e : Expr) : Ev (Option (Array Nat)) := do
-    if let .mdata _ e := e then return ← value e
+    if let .mdata _ e := e then return ← value e n make
     if e.isFVar then
       let some w := width? (← instantiateMVars (← inferType e)) | return none
-      let n ← e.fvarId!.getUserName
-      return some ((Array.range samples).map (madeUp n w))
+      let x ← e.fvarId!.getUserName
+      return some ((Array.range n).map (make x w))
     let some c := e.getAppFn.constName? | return none
     let a := e.getAppArgs
     -- the operations that numbers and words share: the width of a word, or none for numbers
@@ -142,8 +148,8 @@ where
       unless known && a.size == 4 do return none
       two a[2]! a[3]! fun x y => bit (f x y)
     match c, a.size with
-    | ``True, 0 | ``Bool.true, 0 => return some (.replicate samples 1)
-    | ``False, 0 | ``Bool.false, 0 => return some (.replicate samples 0)
+    | ``True, 0 | ``Bool.true, 0 => return some (.replicate n 1)
+    | ``False, 0 | ``Bool.false, 0 => return some (.replicate n 0)
     | ``HAdd.hAdd, _ => arith (· + ·)
     | ``HMul.hMul, _ => arith (· * ·)
     | ``HSub.hSub, _ => match w? with
@@ -166,7 +172,7 @@ where
                                     one a[2]! fun x => 2 ^ w - 1 - x
     | ``BitVec.ofNat, 2 => let some w := width?.num a[0]! | return none
                            one a[1]! (· % 2 ^ w)
-    | ``BitVec.toNat, 2 => value a[1]!
+    | ``BitVec.toNat, 2 => value a[1]! n make
     | ``BitVec.setWidth, 3 => let some w := width?.num a[1]! | return none
                               one a[2]! (· % 2 ^ w)
     | ``BitVec.signExtend, 3 =>
@@ -179,8 +185,8 @@ where
                                  two a[1]! a[2]! fun x k => unsigned w (signed w x >>> (min k 128))
     | ``BitVec.rotateRight, 3 => let some w := width?.num a[0]! | return none
                                  two a[1]! a[2]! fun x k => let k := k % w; (x >>> k) ||| (x * 2 ^ (w - k)) % 2 ^ w
-    | ``BitVec.ofBool, 1 | ``Bool.toNat, 1 => value a[0]!
-    | ``Decidable.decide, 2 => value a[0]!
+    | ``BitVec.ofBool, 1 | ``Bool.toNat, 1 => value a[0]! n make
+    | ``Decidable.decide, 2 => value a[0]! n make
     | ``BitVec.getLsbD, 3 => two a[1]! a[2]! fun x i => x >>> (min i 4096) % 2
     | ``BitVec.msb, 2 => let some w := width?.num a[0]! | return none
                          one a[1]! fun x => bit (2 ^ w ≤ 2 * x)
@@ -201,10 +207,10 @@ where
     | ``GT.gt, _ => comp (· > ·)
     | ``GE.ge, _ => comp (· ≥ ·)
     | ``ite, 5 =>
-      let some b ← value a[1]! | return none
-      let some x ← value a[3]! | return none
-      let some y ← value a[4]! | return none
-      return some ((Array.range samples).map fun k => if b[k]! == 1 then x[k]! else y[k]!)
+      let some b ← value a[1]! n make | return none
+      let some x ← value a[3]! n make | return none
+      let some y ← value a[4]! n make | return none
+      return some ((Array.range n).map fun k => if b[k]! == 1 then x[k]! else y[k]!)
     | c, _ =>
       -- a number that is read from a list of bytes
       if a.size == 1 && c.getString! == "le" then
