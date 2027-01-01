@@ -720,7 +720,7 @@ theorem WP.udiv32 (hE : E.Ok img G) {t : Word} (hc : HasCode img t udivCode) {j 
       ((s'.mem o c').load .w (o + 24))) 13 (g.at (o + 12) + 20#32)) _ _ _ _ _
     rw [l4, l5, l6, l7, upd4, upd5, upd6, upd7, upd13, hq', hr', hw, show g.at (o + 12) + 20#32 = sp by
       rw [hsp]; simp only [Seg.at, BitVec.ofNat_add, BitVec.add_assoc]; rfl]
-    exact h ..
+    exact h _ _ _ _ _ _
   rcases hp with rfl | rfl | rfl
   · exact out _ (step 8 _ rfl _ rfl) (step 9 _ rfl _ rfl)
   · exact out _ (step 63 _ rfl _ rfl) (step 64 _ rfl _ rfl)
