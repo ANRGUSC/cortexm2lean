@@ -765,23 +765,19 @@ theorem quot_facts {x y : Nat} (h : 0 < y) : x % y < y ∧ x / y ≤ x ∧ (x % 
     have e3 : 2 * (x / y) ≤ y * (x / y) := Nat.mul_le_mul_right _ h2
     omega
 
-theorem prod_toNat (n d : Word) : (n / d * d).toNat = n.toNat - (n % d).toNat := by
-  rw [udiv_mul_eq, BitVec.toNat_sub, BitVec.toNat_umod]
-  have := Nat.mod_le n.toNat d.toNat; have := n.isLt; omega
-
 /-- `call` with names for the results and the facts about them: words that the rest of the run need not look into. -/
 theorem call_named (hE : E.Ok img G) {t : Word} (hc : HasCode img t udivCode) {j o : Nat} {g : Seg} {c : Mm} {n d a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 sp lr a15 ret : Word}
     {f : Flags} (hd : d ≠ 0#32) (hG : G[j]? = some g) (hC : C[j]? = some c) (hsp : sp = g.at (o + 32)) (room : o + 32 ≤ g.2)
     (align : (g.1.toNat + o) % 4 = 0) (hlr : lr.getLsbD 0 = true) (hret : lr &&& 0xFFFFFFFE#32 = ret)
     (h : ∀ (q r r2 r3 w0 w1 w2 : Word) (f : Flags),
-      q.toNat = n.toNat / d.toNat → r.toNat = n.toNat % d.toNat → (q * d).toNat = n.toNat - r.toNat →
+      q.toNat = n.toNat / d.toNat → r.toNat = n.toNat % d.toNat → (n - q * d).toNat = r.toNat →
       n.toNat % d.toNat < d.toNat ∧ n.toNat / d.toNat ≤ n.toNat ∧ (n.toNat % d.toNat = 0 ∨ 2 * (n.toNat / d.toNat) + 1 ≤ n.toNat) →
       WP E G (regs q r r2 r3 a4 a5 a6 a7 a8 a9 a10 a11 a12 sp lr a15) ret f 0
       (C.set j (.wr (o + 8) .w w2 (.wr (o + 4) .w w1 (.wr o .w w0
         (.wr (o + 28) .w lr (.wr (o + 24) .w a7 (.wr (o + 20) .w a6 (.wr (o + 16) .w a5 (.wr (o + 12) .w a4 c))))))))) Q) :
     WP E G (regs n d a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 sp lr a15) t f 0 C Q :=
   call hE hc hd hG hC hsp room align hlr hret fun r2 r3 w0 w1 w2 f =>
-    h (n / d) (n % d) r2 r3 w0 w1 w2 f (BitVec.toNat_udiv ..) (BitVec.toNat_umod ..) (prod_toNat n d) (quot_facts (Nat.pos_of_ne_zero fun e => hd (BitVec.eq_of_toNat_eq e)))
+    h (n / d) (n % d) r2 r3 w0 w1 w2 f (BitVec.toNat_udiv ..) (BitVec.toNat_umod ..) (congrArg BitVec.toNat (sub_udiv_mul n d)) (quot_facts (Nat.pos_of_ne_zero fun e => hd (BitVec.eq_of_toNat_eq e)))
 
 /-! ### For the executor -/
 
