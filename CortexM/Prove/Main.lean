@@ -843,8 +843,11 @@ def divCall (g : MVarId) (w : WPv) (a : Nat) : X (Option (Array MVarId)) := do
     let n := rs[0]!; let d := rs[1]!
     g.withContext do
       let signs : X (Option (Expr × Expr × Expr × Expr × Bool × Bool × Expr × Expr)) := do
-        let some (x, hx) ← absOf? n | return none
         let some (y, hy) ← absOf? d | return none
+        -- a literal below 2^31, or 2^31 itself, is its own absolute value
+        let some (x, hx) ← (do
+          if (wordLit? n).isSome then return some (n, ← decideChecked (← mkEq n (mkApp (mkConst ``Udiv.absw) n)))
+          absOf? n : MetaM (Option (Expr × Expr))) | return none
         let sign (z : Expr) : X (Bool × Expr) := do
           let p ← mkEq (mkApp2 (mkConst ``BitVec.msb) (mkNatLit 32) z) (mkConst ``true)
           match (← (decideP p).run #[]).1 with
