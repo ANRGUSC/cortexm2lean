@@ -12,3 +12,6 @@ uint32_t usage(uint32_t ml, uint32_t hm) { return hm == 0 ? 0 : ml / hm; }
 uint32_t dozens(uint8_t eggs) { return eggs / 12u; }
 uint32_t clock24(uint16_t min) { return (min / 60u) << 8 | min % 60u; }
 uint32_t rows9(uint16_t seats) { return seats / 9u * 2u + (seats % 9u != 0); }
+/* Few quotients by an unknown divisor: shelves for books, and the same for two rooms. */
+uint32_t shelves(uint8_t books, uint8_t per) { return (uint32_t)books / per; }
+uint32_t rooms(uint8_t a, uint8_t b, uint8_t per) { return (uint32_t)a / per + (uint32_t)b / per; }
