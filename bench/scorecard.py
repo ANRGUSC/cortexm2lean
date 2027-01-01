@@ -172,7 +172,7 @@ def page(d):
               'The input can be given by hand (`evidence/proofs-dev.json` says which). '
               'Unconditional proofs hold for any values of writable globals. '
               'Start-data means that the theorem has exactly one premise, the same for every function: every writable section of the ELF, whole, holds its start values at the call. It says nothing about other states, '
-              'and nothing checks that a caller is in such a state. The judge gives this label to that one statement only. A proof with any other premise is conditional and is not counted.', '',
+              'and nothing checks that a caller is in such a state. The judge gives this label to that one statement only. The same claim with another list, or behind hypotheses, is conditional and is not counted. A theorem of any other form is refused.', '',
               'The 5 minutes cover proof, witness and search for a counterexample. After that, a separate process checks each finished theorem once more. '
               + ' '.join(f"On {p['name']} this took at most {p['check_seconds']} seconds." for p in ps), '',
               'Causes of the unsupported and inconclusive rows:', '']

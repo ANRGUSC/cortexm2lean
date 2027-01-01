@@ -22,8 +22,9 @@ why the label is not a stronger one, and the axioms. No field is ever empty. Exi
 
 `start-data` (scorecard v1.1) is the label of exactly one statement: `MeetsContractStartData image startData signature contract`,
 where `startData` is the list that the importer wrote into IMAGE_MODULE (every writable section of the ELF, whole; a second
-reader compares it with the ELF before any proof). That is the claim for any data with one more premise. A proof with any
-other premise is judged too, is `conditional`, and its line says why it is not in the class.
+reader compares it with the ELF before any proof). That is the claim for any data with one more premise. The same claim with
+another list, or one of the claims behind hypotheses, is judged too, is `conditional`, and its line says why it is not in the class. A type of any
+other shape is refused, also one that has its premise inside the unfolded statement.
 -/
 open Lean
 
