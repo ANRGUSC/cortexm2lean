@@ -304,7 +304,10 @@ theorem single3 (h : ∀ (r2 x s0 s1 s2 : Word) (f : Flags), x.toNat = sub1 m.to
 end
 
 run_cmd Lean.logInfo s!"CLOCK 30 {← IO.monoMsNow}"
-set_option maxHeartbeats 2000000 in
+theorem rest4 {s : Nat} (a : s % 4 ≠ 0) (b : s % 4 ≠ 1) (c : s % 4 ≠ 2) : s % 4 = 3 := by omega
+
+run_cmd Lean.logInfo s!"CLOCK 31 {← IO.monoMsNow}"
+set_option maxHeartbeats 800000 in
 /-- `s` steps from the value `x`, which is below the shifted divisor `m`. -/
 theorem steps {d n s A : Nat} {R one x S m r5 r6 s0 s1 s2 : Word} {f : Flags} (hd : 0 < d) (hs : S.toNat = s) (h32 : s < 32)
     (h1 : one.toNat = 2 ^ s) (hm : m.toNat = d * 2 ^ s) (h31 : m.toNat < 2 ^ 31) (hx : x.toNat < m.toNat) (hR : R.toNat = 2 ^ s * A)
@@ -330,8 +333,8 @@ theorem steps {d n s A : Nat} {R one x S m r5 r6 s0 s1 s2 : Word} {f : Flags} (h
       rw [hy, Nat.mod_eq_of_lt (by omega)]
   have h3 : (3#32 &&& S).toNat = s % 4 := by
     rw [BitVec.toNat_and, hs, Nat.and_comm]; exact Nat.and_two_pow_sub_one_eq_mod s 2
-  have sub : ∀ k, k ≤ s → s < 2 ^ 32 → (S - BitVec.ofNat 32 k).toNat = s - k := by
-    intro k hk h; rw [BitVec.toNat_sub, hs]; simp only [BitVec.toNat_ofNat]; omega
+  have sub : ∀ k, k ≤ s → (S - BitVec.ofNat 32 k).toNat = s - k := by
+    intro k hk; rw [BitVec.toNat_sub, hs]; simp only [BitVec.toNat_ofNat]; omega
   have is3 : ∀ k, k < 4 → s % 4 = k → 3#32 &&& S = BitVec.ofNat 32 k := fun k hk e =>
     BitVec.eq_of_toNat_eq (h3.trans (by rw [BitVec.toNat_ofNat]; omega))
   have not3 : ∀ k, k < 4 → s % 4 ≠ k → 3#32 &&& S ≠ BitVec.ofNat 32 k := fun k hk e e' =>
@@ -345,54 +348,54 @@ theorem steps {d n s A : Nat} {R one x S m r5 r6 s0 s1 s2 : Word} {f : Flags} (h
   refine .br false rfl rfl (eq_iff.trans (decide_eq_false fun e : S = 0#32 => h0 (by rw [← hs, e]; rfl))) ?_
   refine .go 2 rfl ?_
   by_cases c0 : s % 4 = 0
-  · refine .br true rfl rfl (beq_iff_eq.2 (is3 0 (by omega) c0)) ?_
+  · refine .br true rfl rfl (beq_iff_eq.2 (is3 0 (by decide) c0)) ?_
     refine .go 3 rfl ?_
     exact mid _ _ _ _ _ _ _ (hs.trans (by rw [c0]; rfl)) (by rw [c0]; rfl)
-  refine .br false rfl rfl (beq_eq_false_iff_ne.2 (not3 0 (by omega) c0)) ?_
+  refine .br false rfl rfl (beq_eq_false_iff_ne.2 (not3 0 (by decide) c0)) ?_
   refine single1 h31 ?_ _ _ _ _ _ _ rfl hx
   intro r2 y s0 s1 s2 f hy
   have hyl : sub1 m.toNat x.toNat < m.toNat := sub1_lt hx
   refine .go 1 rfl ?_
   by_cases c1 : s % 4 = 1
-  · refine .br false rfl rfl (ne_iff.trans (congrArg (!·) (decide_eq_true (is3 1 (by omega) c1)))) ?_
+  · refine .br false rfl rfl (ne_iff.trans (congrArg (!·) (decide_eq_true (is3 1 (by decide) c1)))) ?_
     refine .go 2 rfl ?_
-    exact mid _ _ _ _ _ _ _ ((sub 1 (by omega) (by omega)).trans (by rw [c1])) (by rw [c1]; exact hy)
-  refine .br true rfl rfl (ne_iff.trans (congrArg (!·) (decide_eq_false (not3 1 (by omega) c1)))) ?_
+    exact mid _ _ _ _ _ _ _ ((sub 1 (c1 ▸ Nat.mod_le s 4)).trans (by rw [c1])) (by rw [c1]; exact hy)
+  refine .br true rfl rfl (ne_iff.trans (congrArg (!·) (decide_eq_false (not3 1 (by decide) c1)))) ?_
   refine single2 h31 ?_ _ _ _ _ _ _ hy hyl
   intro r2 y s0 s1 s2 f hy
   have hyl' := sub1_lt hyl
   refine .go 1 rfl ?_
   by_cases c2 : s % 4 = 2
-  · refine .br false rfl rfl (ne_iff.trans (congrArg (!·) (decide_eq_true (is3 2 (by omega) c2)))) ?_
+  · refine .br false rfl rfl (ne_iff.trans (congrArg (!·) (decide_eq_true (is3 2 (by decide) c2)))) ?_
     refine .go 2 rfl ?_
-    exact mid _ _ _ _ _ _ _ ((sub 2 (by omega) (by omega)).trans (by rw [c2])) (by rw [c2]; exact hy)
-  refine .br true rfl rfl (ne_iff.trans (congrArg (!·) (decide_eq_false (not3 2 (by omega) c2)))) ?_
+    exact mid _ _ _ _ _ _ _ ((sub 2 (c2 ▸ Nat.mod_le s 4)).trans (by rw [c2])) (by rw [c2]; exact hy)
+  refine .br true rfl rfl (ne_iff.trans (congrArg (!·) (decide_eq_false (not3 2 (by decide) c2)))) ?_
   refine single3 h31 ?_ _ _ _ _ _ _ hy hyl'
   intro r2 y s0 s1 s2 f hy
-  have c3 : s % 4 = 3 := by omega
+  have c3 : s % 4 = 3 := rest4 c0 c1 c2
   refine .go 1 rfl ?_
-  exact mid _ _ _ _ _ _ _ ((sub 3 (by omega) (by omega)).trans (by rw [c3])) (by rw [c3]; exact hy)
+  exact mid _ _ _ _ _ _ _ ((sub 3 (c3 ▸ Nat.mod_le s 4)).trans (by rw [c3])) (by rw [c3]; exact hy)
 
 end
 
 
-run_cmd Lean.logInfo s!"CLOCK 31 {← IO.monoMsNow}"
+run_cmd Lean.logInfo s!"CLOCK 32 {← IO.monoMsNow}"
 theorem ge_zero {a : Word} : Cond.ge.holds (subFlags a 0#32 (a - 0#32)) = !a.msb := by
   simp only [Cond.holds, subFlags, BitVec.sub_zero]; cases a.msb <;> simp
 
-run_cmd Lean.logInfo s!"CLOCK 32 {← IO.monoMsNow}"
+run_cmd Lean.logInfo s!"CLOCK 33 {← IO.monoMsNow}"
 theorem one_shl {k : Nat} (hk : k < 32) : (1#32 <<< k).toNat = 2 ^ k := by
   have := Nat.pow_lt_pow_right (a := 2) (by omega) hk
   rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq]; simp only [BitVec.toNat_ofNat]
   rw [Nat.mod_eq_of_lt (a := 1) (by omega), Nat.one_mul, Nat.mod_eq_of_lt this]
-run_cmd Lean.logInfo s!"CLOCK 33 {← IO.monoMsNow}"
+run_cmd Lean.logInfo s!"CLOCK 34 {← IO.monoMsNow}"
 theorem asr_pos {x : Word} (h : x.msb = false) : x.sshiftRight 31 = 0#32 := by
   apply BitVec.eq_of_toInt_eq
   rw [BitVec.toInt_sshiftRight, BitVec.toInt_eq_msb_cond, h]
   have : x.toNat < 2 ^ 31 := by
     rw [BitVec.msb_eq_decide] at h; have := of_decide_eq_false h; simp only [Nat.reduceSub] at this; omega
   simp only [Bool.false_eq_true, ↓reduceIte, Int.shiftRight_eq_div_pow, BitVec.toInt_zero]; omega
-run_cmd Lean.logInfo s!"CLOCK 34 {← IO.monoMsNow}"
+run_cmd Lean.logInfo s!"CLOCK 35 {← IO.monoMsNow}"
 theorem asr_neg {x : Word} (h : x.msb = true) : x.sshiftRight 31 = 4294967295#32 := by
   apply BitVec.eq_of_toInt_eq
   rw [BitVec.toInt_sshiftRight, BitVec.toInt_eq_msb_cond, h]
@@ -402,29 +405,29 @@ theorem asr_neg {x : Word} (h : x.msb = true) : x.sshiftRight 31 = 4294967295#32
   simp only [↓reduceIte, Int.shiftRight_eq_div_pow]
   rw [show (4294967295#32).toInt = -1 by decide]; omega
 
-run_cmd Lean.logInfo s!"CLOCK 35 {← IO.monoMsNow}"
-theorem shr1 {m : Word} : (m >>> 1).toNat = m.toNat / 2 := by rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
 run_cmd Lean.logInfo s!"CLOCK 36 {← IO.monoMsNow}"
+theorem shr1 {m : Word} : (m >>> 1).toNat = m.toNat / 2 := by rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
+run_cmd Lean.logInfo s!"CLOCK 37 {← IO.monoMsNow}"
 theorem sub_fits {x m h : Word} (hm : m.toNat = 2 * h.toNat) (hx : x.toNat < m.toNat) (g : h.toNat ≤ x.toNat) :
     (x - h).toNat = x.toNat - h.toNat ∧ (x - h).toNat < h.toNat := by
   have := x.isLt; have := h.isLt
   have e : (x - h).toNat = x.toNat - h.toNat := by rw [BitVec.toNat_sub]; omega
   exact ⟨e, by omega⟩
-run_cmd Lean.logInfo s!"CLOCK 37 {← IO.monoMsNow}"
+run_cmd Lean.logInfo s!"CLOCK 38 {← IO.monoMsNow}"
 theorem sub_wraps {x h : Word} (g : x.toNat < h.toNat) (h31 : h.toNat < 2 ^ 31) : 2 ^ 31 ≤ (x - h).toNat := by
   rw [BitVec.toNat_sub]; omega
-run_cmd Lean.logInfo s!"CLOCK 38 {← IO.monoMsNow}"
+run_cmd Lean.logInfo s!"CLOCK 39 {← IO.monoMsNow}"
 theorem mi_zero {a : Word} : Cond.mi.holds (subFlags a 0#32 (a - 0#32)) = a.msb := by
   simp only [Cond.holds, subFlags, BitVec.sub_zero]
 
-run_cmd Lean.logInfo s!"CLOCK 39 {← IO.monoMsNow}"
+run_cmd Lean.logInfo s!"CLOCK 40 {← IO.monoMsNow}"
 /-- The half step with a shifted divisor above 2^31, in three pieces. -/
 theorem half1 {R0 D N S m one x s0 s1 s2 : Word} {f : Flags} : ∃ f', srun udivCode 7 (0xc0#32, ⟨R0, D, N, S, m, one, x, s0, s1, s2, f⟩) =
     some (0xce#32, ⟨1#32 <<< ((31#32 &&& (S - 1#32)).toNat % 256), D, 31#32 &&& (S - 1#32), S - 1#32, m >>> 1, one, x, S - 1#32, s1, s2, f'⟩) := ⟨_, rfl⟩
-run_cmd Lean.logInfo s!"CLOCK 40 {← IO.monoMsNow}"
+run_cmd Lean.logInfo s!"CLOCK 41 {← IO.monoMsNow}"
 theorem half2 {one' D y S' m' one x s1 s2 : Word} {f : Flags} : ∃ f', srun udivCode 5 (0xce#32, ⟨one', D, y, S', m', one, x, S', s1, s2, f⟩) =
     some (0xd8#32, ⟨one', D, x - m', (x - m').sshiftRight 31, m', one, x, S', (x - m').sshiftRight 31, one', f'⟩) := ⟨_, rfl⟩
-run_cmd Lean.logInfo s!"CLOCK 41 {← IO.monoMsNow}"
+run_cmd Lean.logInfo s!"CLOCK 42 {← IO.monoMsNow}"
 theorem half3 {one' D y a3 S' m' one x : Word} {f : Flags} : srun udivCode 2 (0xd8#32, ⟨one', D, y, a3, m', one, x, S', a3, one', f⟩) =
     some (0xdc#32, ⟨one' &&& ~~~a3, D, y, a3, m', one, x, S', a3, one', subFlags y 0#32 (y - 0#32)⟩) := rfl
 
@@ -432,7 +435,7 @@ section
 variable {d n s : Nat} {D N : Word} (hD : D.toNat = d) (hd : 0 < d)
 include hD hd
 
-run_cmd Lean.logInfo s!"CLOCK 42 {← IO.monoMsNow}"
+run_cmd Lean.logInfo s!"CLOCK 43 {← IO.monoMsNow}"
 set_option maxHeartbeats 1000000 in
 /-- The shifted divisor was above 2^31: one step has been done with half of it. `Z` is the quotient bit of that step. -/
 theorem half {S' one' m' one y Z a3 r6 s1 : Word} {f : Flags} {b : Nat} (hs : 1 ≤ s) (h32 : s < 32) (hS : S'.toNat = s - 1)

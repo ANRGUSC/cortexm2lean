@@ -22,7 +22,7 @@ theorem after {R0 S m one x s0 s1 s2 : Word} {f : Flags} (h32 : s < 32) (hS : S.
     · refine .br false rfl rfl (mi_zero.trans (msb_small big)) ?_
       refine .go 3 rfl ?_
       refine .br true rfl rfl rfl ?_
-      exact steps (A := 1) hd hS h32 hone hm big xm o1 n1
+      exact steps (A := 1) (R := one) (one := one) (x := x) (S := S) (m := m) hd hS h32 hone hm big xm o1 n1
     · refine .br true rfl rfl (mi_zero.trans (msb_large (Nat.le_of_not_lt big))) ?_
       have hNl := m.isLt; have hxl := x.isLt
       have hs : 1 ≤ s := by

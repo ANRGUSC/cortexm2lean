@@ -74,7 +74,8 @@ theorem found {h1 h2 h3 h4 h5 r6 a : Word} {f : Flags} {s : Nat} (h32 : s < 32) 
   refine .go 7 b1 ?_
   obtain ⟨_, b2⟩ := sum2 (r0 := h2 + h1 + h3 + h4) (S := h2 + h1 + h3 + h4 + h5) (D := D) (N := N) (r4 := h5) (r6 := h2 + h1) (s0 := h3) (s1 := h2) (s2 := h1)
   refine .go 4 b2 ?_
-  exact after hD hd h32 hs hone hm e1 e2
+  exact after (S := h2 + h1 + h3 + h4 + h5) (m := D <<< ((h2 + h1 + h3 + h4 + h5).toNat % 256)) (one := 1#32 <<< ((h2 + h1 + h3 + h4 + h5).toNat % 256))
+    (x := N - D <<< ((h2 + h1 + h3 + h4 + h5).toNat % 256)) hD hd h32 hs hone hm e1 e2
 
 run_cmd Lean.logInfo s!"CLOCK 12 {← IO.monoMsNow}"
 theorem fifth {h1 h2 h3 h4 a r5 s0 : Word} {f : Flags} {s : Nat} (h32 : s < 31) (hs : (h2 + h1 + h3 + h4).toNat = s) (h : At n d s a 2) :
