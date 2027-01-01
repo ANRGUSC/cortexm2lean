@@ -115,6 +115,16 @@ l = steps(300, 6000); arr('w_ram_t', 'uint8_t', [last(l, i, 2) for i in range(60
 C.append('void w_ram_set(uint32_t i, uint8_t v) { if (i < 6000) w_ram_t[i] = v; }')
 C.append('uint32_t w_ram(uint32_t x) { return x < 6000 ? w_ram_t[x] : 0; }'); lean('w_ram', lst('hives', l) + F, 'if m < 6000 then at_ hives 2 m else 0')
 
+# as w_wrap, with sorted runs as the contract, so that the true partner is one the rule is for
+l = steps(300, 3000, 9); base = [last(l, i, 4) for i in range(3000)]; e = [9 * (i % 5) + v for i, v in enumerate(base)]
+q = next(i for i in range(300, 3000) if base[i] != 0 and base[i] != 4)
+def wrap(name, e):
+    arr(name + '_a', 'uint32_t', e); C.append(f'uint32_t {name}(uint32_t x) {{ return x < 3000 ? wrap_b[{name}_a[x]].pick : 0; }}')
+    lean(name, lst('bins', l) + F, 'if m < 3000 then at_ bins 4 m else 0')
+C.append(f'static const w_wrap_r wrap_b[45] = {{{",".join(f"{{{i % 9},70000,{80000 + i},90000,5,6}}" for i in range(45))}}};')
+wrap('g_wrap', e); e2 = list(e); e2[q] = 0x0AAAAAAB; wrap('w_wrap2', e2)
+e3 = list(e); e3[q] = e[q] + 1 if e[q] < 44 else 0; wrap('w_step', e3)
+
 (D / 'own.c').write_text('\n'.join(C) + '\n')
 for p, t in (('armv6m', 'thumbv6m-none-eabi'), ('armv7m', 'thumbv7m-none-eabi')):
     sp.run(['clang', '-Os', '-ffreestanding', '-fno-builtin', '-ffunction-sections', '-fdata-sections', f'--target={t}', '-c', D / 'own.c', '-o', f'/tmp/rcm30-{p}.o'], check=True)

@@ -29,3 +29,6 @@ w_wrap
 g_stride
 w_stride
 w_ram
+g_wrap
+w_wrap2
+w_step
