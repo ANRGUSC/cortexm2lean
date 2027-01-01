@@ -1630,6 +1630,17 @@ partial def solveValue (g : MVarId) (depth : Nat := 0) : X Unit := do
     if depth > 0 || (← getLCtx).any fun d => !d.isImplementationDetail && (d.type.find? fun e => e.isAppOfArity ``Or 2).isSome then
       let m ← mkFreshExprSyntheticOpaqueMVar (mkConst ``False)
       if ← refuteCases m.mvarId! then g.assign (← mkFalseElim (← g.getType) m); return
+    -- the last resort. A fact without variables may be false: then the path is impossible
+    if (← dropClosed g).isNone then return
+    -- a list that is empty by a fact has length 0, which linear arithmetic does not see
+    if ← emptyLists g then return
+    -- a list that the contract gives by a formula over a literal number of indices, written out
+    if depth < 9 && (ty.find? fun t => t.isAppOfArity ``List.range 1 && (natLit? t.appArg!).isSome).isSome then
+      let gs ← script g (← `(tactic| simp -failIfUnchanged only [List.range, List.range.loop, List.map_cons, List.map_nil, List.getD_cons_zero, List.getD_cons_succ, List.getD_nil]))
+      for g' in gs do
+        if (← instantiateMVars (← g'.getType)) == ty then throwError "not solved: {← ppGoal g}"
+        solveValue g' (depth + 1)
+      return
     throwError "not solved: {← ppGoal g}"
 where
   /-- For the goal `False`: the conditions inside of facts (under `∧`, `∨`, `¬`, `if`, `decide`) that the other facts decide are evaluated, others are tried
@@ -1832,6 +1843,21 @@ where
     match gs with
     | [g] => rwTake g
     | _ => return g
+  /-- Whether the facts that a list is empty contradict the others once they are read as facts about its length. -/
+  emptyLists (g : MVarId) : X Bool := g.withContext do
+    let mut g' := g
+    for d in ← getLCtx do
+      if d.isImplementationDetail then continue
+      let some (α, a, b) := (← instantiateMVars d.type).eq? | continue
+      unless α.isAppOfArity ``List 1 && a.isFVar && b.isAppOfArity ``List.nil 1 do continue
+      let h ← mkAppM ``Iff.mpr #[← mkAppOptM ``List.length_eq_zero_iff #[none, some a], d.toExpr]
+      let (_, g1) ← (← g'.assert `hlen (← inferType h) h).intro1P
+      g' := g1
+    if g' == g then return false
+    g'.withContext do
+      let some h := (← refuteFacts.run #[]).1 | return false
+      g'.assign (← mkFalseElim (← g'.getType) h)
+      return true
   solveMout (g : MVarId) (depth : Nat) : X Unit := do
     let some (_, a, _) := (← instantiateMVars (← g.getType)).eq? | throwError "region"
     let m := a.appArg!
