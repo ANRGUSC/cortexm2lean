@@ -10,7 +10,8 @@ contract allows, both with standard axioms only. The input is searched at the ed
 Such an input is searched at the edges of the types too. --counterexample (same form as --witness) gives one instead: then no proof is tried,
 and the run on this input, which may be long, is checked in pieces.
 Before the proof, a separate reader compares the bytes of the image with the ELF. If the image has writable data and the proof needs the
-start values in the ELF, the label is `conditional`. The label comes from CheckMain.lean, which reads the compiled theorem without the contract's
+start values in the ELF, the label is `start-data`: the theorem then has one premise, that every writable section of the ELF holds its start values
+at the call. It is `conditional` where that theorem can't be derived, and the row says why. The exit code is 0 for `unconditional` only. The label comes from CheckMain.lean, which reads the compiled theorem without the contract's
 syntax."""
 import argparse, hashlib, json, pathlib, sys
 from .core import LIMIT_MB, LIMIT_S, Unprepared, decide, prepare, versions

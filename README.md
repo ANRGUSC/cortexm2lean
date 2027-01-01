@@ -37,6 +37,7 @@ right result, and changes no other memory. More in [install and use](docs/instal
 | Functions imported from their ELF | 50/50 (100.0%) | 50/50 (100.0%) |
 | Functions that agree with an emulator on 200 inputs each | 50/50 (100.0%) | 50/50 (100.0%) |
 | Functions proved automatically | 23/50 (46.0%) | 28/50 (56.0%) |
+| Functions proved from the start data of their image, a separate class | 0/50 (0.0%) | 0/50 (0.0%) |
 | Programs proved from reset, with an agent-written proof | 2/5 (40.0%) | 3/5 (60.0%) |
 <!-- end of results -->
 
