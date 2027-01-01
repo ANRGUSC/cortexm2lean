@@ -388,6 +388,13 @@ theorem half2 {one' D y S' m' one x s1 s2 : Word} {f : Flags} : ∃ f', srun udi
 theorem half3 {one' D y a3 S' m' one x : Word} {f : Flags} : srun udivCode 2 (0xd8#32, ⟨one', D, y, a3, m', one, x, S', a3, one', f⟩) =
     some (0xdc#32, ⟨one' &&& ~~~a3, D, y, a3, m', one, x, S', a3, one', subFlags y 0#32 (y - 0#32)⟩) := rfl
 
+theorem cmp2 {R0 D N S m one x s0 s1 s2 : Word} {f : Flags} : srun udivCode 1 (0x74#32, ⟨R0, D, N, S, m, one, x, s0, s1, s2, f⟩) =
+    some (0x76#32, ⟨R0, D, N, S, m, one, x, s0, s1, s2, subFlags x D (x - D)⟩) := rfl
+theorem cmp3 {R0 D N S m one x s0 s1 s2 : Word} {f : Flags} : srun udivCode 1 (0xb4#32, ⟨R0, D, N, S, m, one, x, s0, s1, s2, f⟩) =
+    some (0xb6#32, ⟨R0, D, N, S, m, one, x, s0, s1, s2, subFlags m 0#32 (m - 0#32)⟩) := rfl
+theorem moves {R0 D N S m one x s0 s1 s2 : Word} {f : Flags} : srun udivCode 3 (0xb8#32, ⟨R0, D, N, S, m, one, x, s0, s1, s2, f⟩) =
+    some (0xbe#32, ⟨one, one, x, S, m, one, x, s0, s1, s2, f⟩) := rfl
+
 section
 variable {d n s : Nat} {D N : Word} (hD : D.toNat = d) (hd : 0 < d)
 include hD hd
@@ -425,13 +432,13 @@ theorem after {R0 S m one x s0 s1 s2 : Word} {f : Flags} (h32 : s < 32) (hS : S.
   have xm : x.toNat < m.toNat := by rw [hm]; exact up
   have o1 : one.toNat = 2 ^ s * 1 := by rw [hone, Nat.mul_one]
   have n1 : n = d * one.toNat + x.toNat := by rw [hone]; exact hn
-  refine .go 1 rfl ?_
+  refine .go 1 cmp2 ?_
   by_cases c : d ≤ x.toNat
   · refine .br true rfl rfl (cs_iff.trans (decide_eq_true (by rw [hD]; exact c))) ?_
-    refine .go 1 rfl ?_
+    refine .go 1 cmp3 ?_
     by_cases big : m.toNat < 2 ^ 31
     · refine .br false rfl rfl (mi_zero.trans (msb_small big)) ?_
-      refine .go 3 rfl ?_
+      refine .go 3 moves ?_
       refine .br true rfl rfl rfl ?_
       exact steps (A := 1) (R := one) (one := one) (x := x) (S := S) (m := m) hd hS h32 hone hm big xm o1 n1
     · refine .br true rfl rfl (mi_zero.trans (msb_large (Nat.le_of_not_lt big))) ?_
@@ -505,6 +512,10 @@ theorem sum1 {h1 h2 h3 h4 h5 D N r5 r6 : Word} {f : Flags} : ∃ f', srun udivCo
 theorem sum2 {r0 S D N r4 r6 s0 s1 s2 : Word} {f : Flags} : ∃ f', srun udivCode 4 (0x6c#32, ⟨r0, D, N, S, r4, 1#32, r6, s0, s1, s2, f⟩) =
     some (0x74#32, ⟨r0, D, N, S, D <<< (S.toNat % 256), 1#32 <<< (S.toNat % 256), N - D <<< (S.toNat % 256), s0, s1, s2, f'⟩) := ⟨_, rfl⟩
 
+/-- The last comparison of the search, by 1. -/
+theorem cmp1 {h1 h2 h3 h4 a D N r5 s0 : Word} {f : Flags} : srun udivCode 5 (0x50#32, ⟨h4, D, N, h3, a, r5, 0#32, s0, h2, h1, f⟩) =
+    some (0x5a#32, ⟨h4, D, N, h3, 1#32, 1#32, 0#32, h3, h2, h1, subFlags D (a >>> 1) (D - a >>> 1)⟩) := rfl
+
 section
 variable {d n : Nat} {D N : Word} (hD : D.toNat = d) (hN : N.toNat = n) (hd : 0 < d)
 include hD hN hd
@@ -542,7 +553,7 @@ theorem fifth {h1 h2 h3 h4 a r5 s0 : Word} {f : Flags} {s : Nat} (h32 : s < 31) 
     Gives (n / d) (n % d) (0x50#32, ⟨h4, D, N, h3, a, r5, 0#32, s0, h2, h1, f⟩) := by
   have e1 : (h2 + h1 + h3 + h4 + 1#32).toNat = s + 1 := by rw [BitVec.toNat_add, hs]; simp only [BitVec.toNat_ofNat]; omega
   have e0 : (h2 + h1 + h3 + h4 + 0#32).toNat = s := by rw [BitVec.add_zero]; exact hs
-  refine .go 5 rfl ?_
+  refine .go 5 cmp1 ?_
   by_cases c : d ≤ (a >>> 1).toNat
   · refine .br true rfl rfl (ls_t hD hN hd c) ?_
     exact found (h1 := h1) (h2 := h2) (h3 := h3) (h4 := h4) (h5 := 1#32) (a := a >>> 1) (s := s + 1) hD hN hd (by omega) e1 (h.yes 1 c)
