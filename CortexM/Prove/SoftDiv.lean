@@ -7,13 +7,13 @@ Division of unsigned 32-bit numbers on a core without a divide instruction.
 Compilers call a routine of their runtime library for it. `udivWords` is that routine as the Rust runtime (compiler_builtins) has it for
 Thumb-1; programs in C that are linked with it use the same one. It finds the largest shift `s` with `d * 2 ^ s ≤ n`, subtracts once and does
 `s` steps of `ShiftSub.lean`, up to four of them in one round of a loop. Its paths are as many as the quotients, so a function that calls it
-can't be proved path by path. `WP.udiv32` says what it returns: `n / d` in r0 and `n % d` in r1.
+can't be proved path by path. `Udiv.call` says what it returns: `n / d` in r0 and `n % d` in r1.
 
 The theorem is about the list of instructions, at any address, for any program and any arguments with `d ≠ 0`. Another library, or another
 version of it, is another list and needs a theorem of its own; a routine that is not in the list is run as before.
 -/
-namespace CortexM.Prove
-open CortexM.Machine
+namespace CortexM.Prove.Udiv
+open CortexM.Prove CortexM.Machine
 
 /-- The routine, one number for every two bytes. -/
 def udivWords : List Nat := [
@@ -392,7 +392,7 @@ theorem cmp2 {R0 D N S m one x s0 s1 s2 : Word} {f : Flags} : srun udivCode 1 (0
     some (0x76#32, ⟨R0, D, N, S, m, one, x, s0, s1, s2, subFlags x D (x - D)⟩) := rfl
 theorem cmp3 {R0 D N S m one x s0 s1 s2 : Word} {f : Flags} : srun udivCode 1 (0xb4#32, ⟨R0, D, N, S, m, one, x, s0, s1, s2, f⟩) =
     some (0xb6#32, ⟨R0, D, N, S, m, one, x, s0, s1, s2, subFlags m 0#32 (m - 0#32)⟩) := rfl
-theorem moves {R0 D N S m one x s0 s1 s2 : Word} {f : Flags} : srun udivCode 3 (0xb8#32, ⟨R0, D, N, S, m, one, x, s0, s1, s2, f⟩) =
+theorem move3 {R0 D N S m one x s0 s1 s2 : Word} {f : Flags} : srun udivCode 3 (0xb8#32, ⟨R0, D, N, S, m, one, x, s0, s1, s2, f⟩) =
     some (0xbe#32, ⟨one, one, x, S, m, one, x, s0, s1, s2, f⟩) := rfl
 
 section
@@ -438,7 +438,7 @@ theorem after {R0 S m one x s0 s1 s2 : Word} {f : Flags} (h32 : s < 32) (hS : S.
     refine .go 1 cmp3 ?_
     by_cases big : m.toNat < 2 ^ 31
     · refine .br false rfl rfl (mi_zero.trans (msb_small big)) ?_
-      refine .go 3 moves ?_
+      refine .go 3 move3 ?_
       refine .br true rfl rfl rfl ?_
       exact steps (A := 1) (R := one) (one := one) (x := x) (S := S) (m := m) hd hS h32 hone hm big xm o1 n1
     · refine .br true rfl rfl (mi_zero.trans (msb_large (Nat.le_of_not_lt big))) ?_
@@ -668,7 +668,7 @@ variable {E : Env} {img : Image} {G : List Seg} {C : List Mm} {Q : (Reg → Word
 set_option maxHeartbeats 1000000 in
 /-- A call of the routine at `t` with a divisor that isn't 0. `o` is the offset of the stack pointer in its segment `j`, less the 32 bytes that
 the routine uses. The rest of the run may use only what the routine promises: quotient, remainder and the saved registers. -/
-theorem WP.udiv32 (hE : E.Ok img G) {t : Word} (hc : HasCode img t udivCode) {j o : Nat} {g : Seg} {c : Mm} {n d a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 sp lr a15 ret : Word}
+theorem call (hE : E.Ok img G) {t : Word} (hc : HasCode img t udivCode) {j o : Nat} {g : Seg} {c : Mm} {n d a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 sp lr a15 ret : Word}
     {f : Flags} (hd : d ≠ 0#32) (hG : G[j]? = some g) (hC : C[j]? = some c) (hsp : sp = g.at (o + 32)) (room : o + 32 ≤ g.2)
     (align : (g.1.toNat + o) % 4 = 0) (hlr : lr.getLsbD 0 = true) (hret : lr &&& 0xFFFFFFFE#32 = ret)
     (h : ∀ (r2 r3 w0 w1 w2 : Word) (f : Flags), WP E G (regs (n / d) (n % d) r2 r3 a4 a5 a6 a7 a8 a9 a10 a11 a12 sp lr a15) ret f 0
@@ -795,4 +795,4 @@ theorem abs_div {x y : Word} {a b : Bool} (hx : x.msb = a) (hy : y.msb = b) :
     simp only [absw_pos, absw_neg, hx, hy, BitVec.sdiv, BitVec.srem, BitVec.neg_neg, BitVec.udiv_eq, BitVec.umod_eq, beq_self_eq_true, cond_true, cond_false, and_self] <;>
     exact ⟨by simp, by simp⟩
 
-end CortexM.Prove
+end CortexM.Prove.Udiv
