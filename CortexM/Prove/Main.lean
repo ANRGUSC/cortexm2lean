@@ -1255,6 +1255,11 @@ def postGoal (table : Bool) (rounds : Bool := false) : TacticM Unit := do
       if r.expr.isConstOf ``True then g.assign (← g.withContext do mkOfEqTrue (← r.getProof))
       else
         let g ← g.replaceTargetEq r.expr (← g.withContext r.getProof)
+        -- the tests of the path have done their work: what is left is about the last round
+        let vs := (collectFVars {} r.expr).fvarSet
+        let old ← g.withContext do
+          return (← visibleFacts).filter fun d => !(collectFVars {} d.type).fvarIds.all vs.contains
+        let g ← old.foldlM (fun g d => g.tryClear d.fvarId) g
         cmLog fun _ => return s!"goal by rounds: {← ppGoal g}"
         open_ := g :: open_
     setGoals open_.reverse

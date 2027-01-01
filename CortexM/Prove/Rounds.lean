@@ -412,7 +412,18 @@ def evaluate (prove : Expr → Y (Option Expr)) (T : Expr) (ctx : Simp.Context) 
         pc := mkExpectedPropHint pc (← mkEq c c')
         break
     unless c' != c || !more.isEmpty || facts.any fun d => d.type.hasAnyFVar vs.contains do return none
-    let plain (c : Expr) : MetaM Decision := return (← (((decideP c).run #[]).run cx).run' {}).1
+    let all ← getLCtx
+    let wide := (collectFVars {} c').fvarSet
+    -- Only the facts about the words of `c` first. Each round leaves a fact, and the arithmetic looks at the cases of all of them together.
+    let far := facts.filter fun d => !(collectFVars {} d.type).fvarIds.all fun x => vs.contains x || wide.contains x
+    let close := far.foldl (fun (l : LocalContext) d => l.erase d.fvarId) all
+    let run (c : Expr) : MetaM Decision := return (← (((decideP c).run #[]).run cx).run' {}).1
+    let plain (c : Expr) : MetaM Decision := do
+      -- hypotheses that were added since `all` stay
+      let now := (← getLCtx).foldl (fun (l : LocalContext) d => if all.contains d.fvarId then l else l.addDecl d) close
+      let r ← withLCtx now (← getLocalInstances) (run c)
+      if !(r matches .open_) || far.isEmpty || facts.size > 6 then return r
+      run c
     let _ : Inhabited Decision := ⟨.open_⟩
     let first ← if more.isEmpty then
         if facts.any fun d => d.type.hasAnyFVar vs.contains then plain c else pure .open_
