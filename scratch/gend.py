@@ -19,6 +19,8 @@ C = {
  'shelf5_ok': ('shelves', 'n, k', '', 'n.toNat < 256 && k.toNat = 5', 'o.ret.toNat == n.toNat / 5', u('u8','u8'), 'u32', '[7, 5], []'),
  'locker_ok': ('locker', 'n', '', 'n.toNat < 2^32', 'o.ret.toNat == n.toNat / 5 * 2 + (if n.toNat % 5 = 0 then 0 else if n.toNat % 5 = 1 then 7 else if n.toNat % 5 = 2 then 4 else if n.toNat % 5 = 3 then 5 else 2)', u('u32'), 'u32', '[7], []'),
  'octets_ok': ('octets', 'n', '', 'n.toNat < 2^32', 'o.ret.toNat == if n.toNat / 7 < 2^29 then n.toNat / 7 * 8 + 1 else 0', u('u32'), 'u32', '[7], []'),
+ 'storey_ok': ('storey', 'h, p', '', 'h.toNat < 2^32 && 0 < p.toNat && p.toNat < 256', '(o.ret'+W+'.toInt == (h'+W+'.toInt / (p.toNat : Int)', u('i32','u8'), 'i32', '[7, 3], []'),
+ 'quota_ok': ('quota', 'c, n', '', 'c.toNat < 2^32 && n.toNat < 2^32 && decide (0 < (n'+W+'.toInt)', '(o.ret'+W+'.toInt == (c'+W+'.toInt.tdiv (n'+W+'.toInt', u('i32','i32'), 'i32', '[7, 3], []'),
  'dozens_ok': ('dozens', 'n', '', 'n.toNat < 256', 'o.ret.toNat == n.toNat / 12', u('u8'), 'u32', '[7], []'),
  'clock24_ok': ('clock24', 'n', '', 'n.toNat < 1440', 'o.ret.toNat == 256 * (n.toNat / 60) + n.toNat % 60', u('u16'), 'u32', '[7], []'),
  'rows9_ok': ('rows9', 'n', '', 'n.toNat < 600', 'o.ret.toNat == 2 * (n.toNat / 9) + if n.toNat % 9 = 0 then 0 else 1', u('u16'), 'u32', '[7], []'),

@@ -18,3 +18,7 @@ uint32_t rooms(uint8_t a, uint8_t b, uint8_t per) { return (uint32_t)a / per + (
 /* A constant divisor: lockers in blocks of five, with the place in the block mirrored by an exclusive or; and a scaled quotient that may be too large. */
 uint32_t locker(uint32_t n) { uint32_t r = n % 5u; return n / 5u * 2u + (r ? r ^ 6u : 0); }
 uint32_t octets(uint32_t n) { uint32_t q = n / 7u; return q >> 29 ? 0 : q * 8u + 1u; }
+/* The storey of a height in centimetres; below the ground it is negative: 1 cm below is storey -1. */
+int32_t storey(int32_t cm, uint8_t per) { int32_t s = cm / per; if (cm < 0 && s * per != cm) s--; return s; }
+/* A debt shared out, towards zero. */
+int32_t quota(int32_t cents, int32_t people) { return cents / people; }
