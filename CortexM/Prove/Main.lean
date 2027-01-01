@@ -2242,6 +2242,8 @@ elab "cm_run" : tactic => do
     let stat ← IO.mkRef {}
     let stat' ← IO.mkRef {}
     let other ← otherRun g (discard <| runs true stat' none) found
+    -- the same once more, with a signal of its own, for after a failure
+    let late ← otherRun g (discard <| runs true stat' none) found
     let asked ← IO.mkRef false
     let st ← try runs false stat (some fun failed hold => do
         other failed hold
@@ -2250,7 +2252,7 @@ elab "cm_run" : tactic => do
       -- a goal stayed open and a path came to the division routine: once more with its summary, if that has not been tried to the end. The cause
       -- that is reported stays that of the first run
       if (← found.get).isNone && !(← asked.get) && (← divSeen.get) then
-        try other (← IO.mkRef none) (← IO.mkRef none) catch _ => pure ()
+        try late (← IO.mkRef none) (← IO.mkRef none) catch _ => pure ()
       let some (h, env, tasks) ← found.get | throw ex
       saved.restore
       setEnv env
