@@ -47,7 +47,7 @@ lake build CortexM.Prove checkproof
 python3 -m tools.prove --elf examples/functions/elf/clamp_u32-armv7m.elf --profile armv7m \
   --signature examples/functions/contracts/clamp_u32.json --contract examples/functions/contracts/clamp_u32.lean \
   --name clamp_u32.contract --out build/clamp        # exit code 0: proved
-python3 examples/functions/run.py                    # all example functions, all but three of them on both profiles
+python3 examples/functions/run.py                    # all example functions, all but four of them on both profiles
 ```
 
 ## How it works
@@ -178,6 +178,25 @@ python3 examples/functions/run.py                    # all example functions, al
     For a contract with 256 list elements or more these rules come before steps 4 to 7, which would unfold the lists into one term; elsewhere they
     come after them. Examples: `tier_small`, `tier_staged`, `tide_mark`, and `crane_reach` for the stride. `ctl_small`, `ctl_mask` and `seat_zone`
     need none of this and proved before.
+15. `RoundWords.lean`, `Rounds.lean`: contracts that walk through rounds. Such a contract says by a recursive definition what a loop does (a state, a
+    step, a test whether to go on), and often only its precondition bounds the number of rounds. Unrolled, a round holds the terms of all rounds before
+    it, and the contract holds them again in its own words. The run by rounds keeps them apart. At the head of a loop and before each branch every
+    computed value gets a name, so a round is written with the names of the round before; a word of the input gets one when it is loaded, also where
+    the code puts it together from bytes. A number of the contract is replaced by the word of the code, or the pair of words, that has the same value
+    on eight made-up inputs. That is a guess: it is proved as a closed theorem about one round, which later rounds and other paths use again.
+    The contract is not unfolded as a whole but evaluated from the outside in, as far as the tests of the path decide it, and the precondition a
+    round further at each head. After the last round that it allows it is `False`, which closes the path.
+    A test that the facts don't decide is the expensive case, because linear arithmetic can search for very long before it gives up. So inputs are
+    made up first: if some that satisfy all facts make the test true and others make it false, it is open and nothing is asked (`openByExample`). Inputs for a rare
+    answer, such as `t % 2 ^ 32 < 16`, are built bit by bit from the lowest up. No proof rests on any of these inputs.
+    This run is a fallback, for a function whose precondition uses a recursive definition and whose image has a loop (`roundsMayHelp`). `tools/prove`
+    first tries such a function like every other, but that process ends after 40 s, at 3000 MB, or when the proof fails (`cm.limit`). Then the
+    run by rounds follows in a process of its own, for 110 s (`prove_contract_rounds`), and if it finds nothing and the first try was ended by its limit, the
+    function is tried like every other again in the time that is left. They are separate processes because Lean's linear arithmetic never looks at an interrupt, and a
+    stopped run would keep its memory. `rounds_seconds` in a row is the time of the run by rounds. Other functions have no such limit. The tactic
+    `prove_contract` alone, without `tools/prove`, has none either and doesn't try rounds.
+    The way of working is that of ARM2Lean; the pairs of words are new here. Examples: `scarf_rows`, `ball_drop`, `echo_count`, and on ARMv7-M
+    `tile_square` (all by rounds); `ctl_peel` and `ctl_coins` are of the same kind and prove without.
 
 Nothing in the rules or tactics names a function. If a step has no rule or a goal stays open, there is no theorem, and
 the tool reports the cause.
@@ -238,6 +257,13 @@ is not in this repository. For a function in that file no proof is tried: the ru
   number of 262 KB. A few hundred fit.
 - A wrong contract with more than a thousand runs is refused, but often only at the time limit: when the rules of step 14 find no proof, the older
   steps unfold every run.
+- Contracts that walk through rounds (step 15): the numbers that they compute must be values of words that the code holds, up to 64 bits. At most 64 rounds.
+  - A branch inside a round that is not the test of the loop doubles the paths with every round. ARMv7-M code often has an IT block there,
+    which is no path. `tile_square` is proved on ARMv7-M and not on ARMv6-M.
+  - A quotient of a pair of words that the code puts together from two shifted words (`x / 8` with 64-bit `x`) is not recognized under a sum with
+    borrows, so `pond_days` (`tests/fixtures/rounds`) stays open on both profiles. On ARMv6-M it also loads a word through a pointer, for which the call contract promises no alignment.
+  - What the order costs: if rounds don't prove a function of this kind and it needs more than 40 s without them, up to 150 s are gone before that proof starts
+    again, and about 135 s are left for it. A function of this kind that needs longer than that the old way is lost.
 - Linked data in a region (trees, reference counts) is only followed as far as the facts give literal offsets.
 - `LDREX`, `STREX` and `CLREX` (with the byte and halfword forms) have rules outside IT blocks. The state of the local exclusive monitor
   is part of the proof state (`Env.mon`): a `STREX` needs the open `LDREX` of the same address and size on its path, as the machine model

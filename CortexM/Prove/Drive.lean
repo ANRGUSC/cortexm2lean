@@ -165,13 +165,18 @@ simproc_decl xorMod ((_ % _ : Nat)) := fun e => do
   let new := mkApp2 (mkConst ``BitVec.toNat) (mkNatLit m) n
   return .visit { expr := new, proof? := some (mkExpectedPropHint (← mkAppM ``xor_low #[h, ← leDec m j]) (← mkEq e new)) }
 
+/-- Signed comparisons as comparisons of integers. Lemmas with a proof, not unfolding: the kernel would find the step by itself, but it may first
+evaluate the comparison, and then it counts up to the numbers in it. -/
+theorem slt_int {w : Nat} (x y : BitVec w) : x.slt y = decide (x.toInt < y.toInt) := Bool.eq_iff_iff.2 (by simp [BitVec.slt])
+theorem sle_int {w : Nat} (x y : BitVec w) : x.sle y = decide (x.toInt ≤ y.toInt) := Bool.eq_iff_iff.2 (by simp [BitVec.sle])
+
 def natSimp : MetaM (Simp.Context × Simp.SimprocsArray) := do
   let some ext ← getSimpExtension? `bitvec_to_nat | throwError "bitvec_to_nat"
   let mut t ← ext.getTheorems
   t ← t.addConst ``BitVec.msb_eq_decide
   -- quotients of signed words stay whole, see `quotFacts`
   for n in #[``BitVec.toNat_sdiv, ``BitVec.toNat_srem] do t := t.eraseCore (.decl n)
-  for n in #[``BitVec.slt, ``BitVec.sle] do t ← t.addDeclToUnfold n
+  for n in #[``slt_int, ``sle_int] do t ← t.addConst n
   for n in #[``Nat.one_shiftLeft, ``List.length_map, ``List.length_range, ``List.length_reverse, ``List.length_take, ``List.length_drop, ``bytes_length', ``flat_len, ``pair_or, ``List.length_append, ``List.length_replicate, ``List.length_cons, ``List.length_nil, ``toNat_add_flip, ``toNat_ofBool_decide, ``toNat_decide', ``List.getD_cons_zero, ``List.getD_cons_succ, ``true_or, ``or_true, ``true_and, ``and_true, ``false_or, ``or_false, ``not_true_eq_false, ``not_false_eq_true, ``decide_eq_true_eq, ``decide_eq_false_iff_not, ``toNat_ite, ``toNat_app, ``toNat_ror, ``toNat_pair', ``toNat_up', ``BitVec.extractLsb'_toNat, ``BitVec.toInt_eq_toNat_cond, ``Int.bmod_def] do t ← t.addConst n (prio := 2000)
   for n in #[``Size.bytes, ``Nat.mod_eq_of_lt] do
     if n == ``Size.bytes then t ← t.addDeclToUnfold n
@@ -1957,7 +1962,8 @@ where
     let (``HAdd.hAdd, #[_, _, _, _, i, kE]) := A.getAppFnArgs | want (.vars vs) m!"load from {A}"
     let some k := wordLit? kE | want (.vars vs) m!"load from {A}"
     unless codeHas img (BitVec.ofNat 32 k) sz.bytes do want (.vars vs) m!"load from {A}"
-    for v in vs do
+    -- one path for each entry of a short table, but not in the run by rounds, where every path has all the rounds to show
+    unless (← getThe ES).rounds do for v in vs do
       if (← omegaProve (← mkAppM ``LT.lt #[← mkAppM ``BitVec.toNat #[v], mkNatLit 40])).isSome then want (.vars #[v]) m!"table {A}"
     let bytesE := mkApp (mkConst ``Size.bytes) (toExpr sz)
     let iN ← mkAppM ``BitVec.toNat #[i]
