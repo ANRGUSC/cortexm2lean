@@ -78,7 +78,8 @@ unsafe def mkCx (imgE : Expr) (late : Bool := false) : MetaM Cx := do
       sctx := sctx.setSimpTheorems (sctx.simpTheorems.push (← ({} : SimpTheorems).add (.fvar d.fvarId) #[] d.toExpr))
   let mut own : Simp.Simprocs := {}
   for n in #[``divLt, ``divLe, ``linAdd, ``linSub, ``linNeg, ``litFirst, ``msbLit, ``extApp, ``setApp, ``shrApp, ``maskLit, ``andMasks, ``orMask] do own ← own.add n true
-  if late && (← ruleOn "wire") then for n in #[``maskFlip, ``wireOr, ``wireAnd, ``wireApp, ``wireShl, ``wireShr, ``wireRor, ``wireExt, ``wireSet] do own ← own.add n true
+  if late && (← ruleOn "wire") then for n in #[``maskFlip, ``wireOr, ``wireAnd, ``wireApp, ``wireShl, ``wireShr, ``wireRor, ``wireExt, ``wireSet] do
+      if ((← IO.getEnv "CMWIRES").map fun l => (l.splitOn ",").contains n.getString!).getD true then own ← own.add n true
   return { image, imgE, sctx, late, procs := #[procs, own], failed := ← IO.mkRef none, running := ← IO.mkRef none, asked := ← IO.mkRef {}, askedCell := ← IO.mkRef {}, cellRun := ← IO.mkRef false, stat := ← IO.mkRef {}, ends := ← IO.mkRef 0, other := ← IO.mkRef none, lateTry := ← IO.mkRef none, hold := ← IO.mkRef none }
 
 /-- Names of the definitions that a contract is made of. -/
