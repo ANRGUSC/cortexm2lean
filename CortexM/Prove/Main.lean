@@ -804,9 +804,8 @@ def joinCall (cont : MVarId → X Unit) (g : MVarId) (w : WPv) (a len : Nat) (d 
 def udivAt (a : Nat) : X Bool := do
   let mut k := 0
   for x in Udiv.udivCode do
-    if let some i := x then
-      let some (i', len) ← peek (a + 2 * k) | return false
-      unless i' == i && len == 2 do return false
+    let (some i, some (i', len)) := (x, ← peek (a + 2 * k)) | return false
+    unless i' == i && len == 2 do return false
     k := k + 1
   return true
 
@@ -828,7 +827,8 @@ def absOf? (e : Expr) : MetaM (Option (Expr × Expr)) := do
 are divided as the signed division of those words. `none`: the code is run as any other, because the divisor may be 0, or the stack pointer has
 no known place in its segment. -/
 def divCall (g : MVarId) (w : WPv) (a : Nat) : X (Option (Array MVarId)) := do
-  unless w.r.isAppOfArity ``regs 16 && w.it == toExpr (0 : BitVec 8) do return none
+  let some it ← getBitVecValue? w.it | return none
+  unless w.r.isAppOfArity ``regs 16 && it.2.toNat == 0 do return none
   let st ← get
   let saved ← Meta.saveState
   try

@@ -759,7 +759,7 @@ theorem call (hE : E.Ok img G) {t : Word} (hc : HasCode img t udivCode) {j o : N
 /-- The image has `code` from `t` on, as a computation for the kernel. -/
 def checkCode (img : Image) (t : Word) : Nat → List (Option Instr) → Bool
   | _, [] => true
-  | k, x :: xs => (match x with | none => true | some i => decide (instr img (t + BitVec.ofNat 32 (2 * k)) = some (i, 2))) && checkCode img t (k + 1) xs
+  | k, x :: xs => (match x with | none => false | some i => decide (instr img (t + BitVec.ofNat 32 (2 * k)) = some (i, 2))) && checkCode img t (k + 1) xs
 
 theorem hasCode_of {img : Image} {t : Word} {code : List (Option Instr)} (h : checkCode img t 0 code = true) : HasCode img t code := by
   have key : ∀ (code : List (Option Instr)) (b : Nat), checkCode img t b code = true → ∀ k i, code[k]? = some (some i) →
