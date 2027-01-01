@@ -92,6 +92,9 @@ theorem getD_map_range (n j : Nat) (f : Nat → Byte) : ((List.range n).map f).g
   simp only [List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_range]
   by_cases h : j < n <;> simp [h]
 
+/-- The same with the default as the final goals have it. -/
+theorem getD_map_range' (n j : Nat) (f : Nat → BitVec 8) : ((List.range n).map f).getD j 0#8 = if j < n then f j else 0#8 := getD_map_range n j f
+
 theorem getD_map (l : List Byte) (f : Byte → Byte) (j : Nat) : (l.map f).getD j 0 = if j < l.length then f (l.getD j 0) else 0 := by
   simp only [List.getD_eq_getElem?_getD, List.getElem?_map]
   by_cases h : j < l.length

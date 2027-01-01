@@ -1634,12 +1634,12 @@ partial def solveValue (g : MVarId) (depth : Nat := 0) : X Unit := do
     if (← dropClosed g).isNone then return
     -- a list that is empty by a fact has length 0, which linear arithmetic does not see
     if ← emptyLists g then return
-    -- a list that the contract gives by a formula over a literal number of indices, written out
-    if depth < 9 && (ty.find? fun t => t.isAppOfArity ``List.range 1 && (natLit? t.appArg!).isSome).isSome then
-      let gs ← script g (← `(tactic| simp -failIfUnchanged only [List.range, List.range.loop, List.map_cons, List.map_nil, List.getD_cons_zero, List.getD_cons_succ, List.getD_nil]))
+    -- an element of a list that the contract gives by a formula over its indices
+    if depth < 9 && (ty.find? fun t => t.isAppOfArity ``List.getD 4 && (t.getAppArgs[1]!.find? (·.isAppOfArity ``List.range 1)).isSome).isSome then
+      let gs ← script g (← `(tactic| simp -failIfUnchanged only [getD_append, getD_map_range, getD_map_range', List.length_map, List.length_range]))
       for g' in gs do
         if (← instantiateMVars (← g'.getType)) == ty then throwError "not solved: {← ppGoal g}"
-        solveValue g' (depth + 1)
+        byCondition g' (depth + 1)
       return
     throwError "not solved: {← ppGoal g}"
 where
