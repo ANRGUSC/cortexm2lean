@@ -59,6 +59,8 @@ structure Cx where
   hold : IO.Ref (Option (Task Unit))
   /-- case splits inside the division routine -/
   divSplits : IO.Ref Nat
+  /-- some path has come to the division routine -/
+  divSeen : IO.Ref Bool
 
 structure Site where
   i : Instr

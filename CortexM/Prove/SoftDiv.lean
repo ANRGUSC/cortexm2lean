@@ -787,6 +787,16 @@ theorem absw_neg {x : Word} (h : x.msb = true) : absw x = -x := by
   rw [absw, asr_neg h, show (4294967295#32 : Word) = BitVec.allOnes 32 by decide, BitVec.xor_allOnes, BitVec.neg_eq_not_add, BitVec.sub_eq_add_neg]
   rfl
 
+theorem absw_ne {d y : Word} (h : d = absw y) (hy : y ≠ 0#32) : d ≠ 0#32 := by
+  subst h
+  cases hs : y.msb
+  · rw [absw_pos hs]; exact hy
+  · rw [absw_neg hs]; intro e
+    have := congrArg BitVec.toNat e
+    have h0 : y.toNat ≠ 0 := fun h => hy (BitVec.eq_of_toNat_eq h)
+    have := y.isLt
+    rw [BitVec.toNat_neg] at *; simp only [BitVec.toNat_ofNat] at *; omega
+
 /-- Quotient and remainder of absolute values, by the signs, in terms of the signed division. -/
 theorem abs_div {x y : Word} {a b : Bool} (hx : x.msb = a) (hy : y.msb = b) :
     absw x / absw y = (bif a == b then x.sdiv y else -x.sdiv y) ∧ absw x % absw y = (bif a then -x.srem y else x.srem y) := by
