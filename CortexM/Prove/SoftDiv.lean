@@ -754,6 +754,29 @@ theorem call (hE : E.Ok img G) {t : Word} (hc : HasCode img t udivCode) {j o : N
   · exact out _ (step 63 _ rfl _ rfl) (step 64 _ rfl _ rfl)
   · exact out _ (step 161 _ rfl _ rfl) (step 162 _ rfl _ rfl)
 
+/-- What the linear solver needs to know about a quotient and a remainder by an unknown divisor: if there is a remainder, the divisor is at least 2. -/
+theorem quot_facts {x y : Nat} (h : 0 < y) : x % y < y ∧ x / y ≤ x ∧ (x % y = 0 ∨ 2 * (x / y) + 1 ≤ x) := by
+  refine ⟨Nat.mod_lt x h, Nat.div_le_self x y, ?_⟩
+  rcases Nat.eq_zero_or_pos (x % y) with e | e
+  · exact .inl e
+  · right
+    have h2 : 2 ≤ y := by have := Nat.mod_lt x h; omega
+    have e1 := Nat.div_add_mod x y
+    have e3 : 2 * (x / y) ≤ y * (x / y) := Nat.mul_le_mul_right _ h2
+    omega
+
+/-- `call` with the facts about the results, for a divisor that is not known. -/
+theorem call_facts (hE : E.Ok img G) {t : Word} (hc : HasCode img t udivCode) {j o : Nat} {g : Seg} {c : Mm} {n d a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 sp lr a15 ret : Word}
+    {f : Flags} (hd : d ≠ 0#32) (hG : G[j]? = some g) (hC : C[j]? = some c) (hsp : sp = g.at (o + 32)) (room : o + 32 ≤ g.2)
+    (align : (g.1.toNat + o) % 4 = 0) (hlr : lr.getLsbD 0 = true) (hret : lr &&& 0xFFFFFFFE#32 = ret)
+    (h : ∀ (r2 r3 w0 w1 w2 : Word) (f : Flags),
+      n.toNat % d.toNat < d.toNat ∧ n.toNat / d.toNat ≤ n.toNat ∧ (n.toNat % d.toNat = 0 ∨ 2 * (n.toNat / d.toNat) + 1 ≤ n.toNat) → WP E G (regs (n / d) (n % d) r2 r3 a4 a5 a6 a7 a8 a9 a10 a11 a12 sp lr a15) ret f 0
+      (C.set j (.wr (o + 8) .w w2 (.wr (o + 4) .w w1 (.wr o .w w0
+        (.wr (o + 28) .w lr (.wr (o + 24) .w a7 (.wr (o + 20) .w a6 (.wr (o + 16) .w a5 (.wr (o + 12) .w a4 c))))))))) Q) :
+    WP E G (regs n d a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 sp lr a15) t f 0 C Q :=
+  call hE hc hd hG hC hsp room align hlr hret fun r2 r3 w0 w1 w2 f =>
+    h r2 r3 w0 w1 w2 f (quot_facts (Nat.pos_of_ne_zero fun e => hd (BitVec.eq_of_toNat_eq e)))
+
 /-! ### For the executor -/
 
 /-- The image has `code` from `t` on, as a computation for the kernel. -/
@@ -819,16 +842,5 @@ theorem results {E : Env} {G : List Seg} {C : List Mm} {Q : (Reg → Word) → L
     (h : n / d = q ∧ n % d = r) (hw : WP E G (regs q r a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15) pc f 0 C Q) :
     WP E G (regs (n / d) (n % d) a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15) pc f 0 C Q := by
   rw [h.1, h.2]; exact hw
-
-/-- What the linear solver needs to know about a quotient and a remainder by an unknown divisor: if there is a remainder, the divisor is at least 2. -/
-theorem quot_facts {x y : Nat} (h : 0 < y) : x % y < y ∧ x % y ≤ x ∧ x / y ≤ x ∧ (x % y = 0 ∨ 2 * (x / y) + 1 ≤ x) := by
-  refine ⟨Nat.mod_lt x h, Nat.mod_le x y, Nat.div_le_self x y, ?_⟩
-  rcases Nat.eq_zero_or_pos (x % y) with e | e
-  · exact .inl e
-  · right
-    have h2 : 2 ≤ y := by have := Nat.mod_lt x h; omega
-    have e1 := Nat.div_add_mod x y
-    have e3 : 2 * (x / y) ≤ y * (x / y) := Nat.mul_le_mul_right _ h2
-    omega
 
 end CortexM.Prove.Udiv
