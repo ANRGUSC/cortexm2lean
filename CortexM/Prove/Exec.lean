@@ -57,6 +57,8 @@ structure Cx where
   other : IO.Ref (Option (IO.Ref (Option Exception) → IO.Ref (Option (Task Unit)) → MetaM Unit))
   /-- that run, once it has started. The paths of this one wait for it: there are two cores -/
   hold : IO.Ref (Option (Task Unit))
+  /-- case splits inside the division routine -/
+  divSplits : IO.Ref Nat
 
 structure Site where
   i : Instr
@@ -119,6 +121,10 @@ structure ES where
   noJoin : List Nat := []
   /-- called routines, and whether their paths could be joined as far as the code shows -/
   called : List (Nat × Bool) := []
+  /-- where the image has the division routine of `SoftDiv.lean`: the theorem that says so -/
+  divs : Std.HashMap Nat Name := {}
+  /-- start of the division routine that this path has come to last -/
+  divIn : Option Nat := none
   nat : Std.HashMap FVarId (Expr × Array FVarId) := {}
 
 abbrev X := ReaderT Cx (StateRefT ES MetaM)

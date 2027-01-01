@@ -1,6 +1,7 @@
 import CortexM.Prove.LoopCell
 import CortexM.Prove.Lists
 import CortexM.Prove.TruthTac
+import CortexM.Prove.SoftDiv
 /-! The tactic `prove_contract` for goals `MeetsContract image signature contract`. -/
 namespace CortexM.Prove
 open CortexM.Machine CC2Lean
@@ -78,7 +79,7 @@ unsafe def mkCx (imgE : Expr) : MetaM Cx := do
       sctx := sctx.setSimpTheorems (sctx.simpTheorems.push (← ({} : SimpTheorems).add (.fvar d.fvarId) #[] d.toExpr))
   let mut own : Simp.Simprocs := {}
   for n in #[``divLt, ``divLe, ``linAdd, ``linSub, ``linNeg, ``litFirst, ``msbLit, ``extApp, ``setApp, ``shrApp, ``maskLit, ``andMasks, ``orMask] do own ← own.add n true
-  return { image, imgE, sctx, procs := #[procs, own], failed := ← IO.mkRef none, running := ← IO.mkRef none, asked := ← IO.mkRef {}, askedCell := ← IO.mkRef {}, cellRun := ← IO.mkRef false, stat := ← IO.mkRef {}, ends := ← IO.mkRef 0, other := ← IO.mkRef none, hold := ← IO.mkRef none }
+  return { image, imgE, sctx, procs := #[procs, own], failed := ← IO.mkRef none, running := ← IO.mkRef none, asked := ← IO.mkRef {}, askedCell := ← IO.mkRef {}, cellRun := ← IO.mkRef false, stat := ← IO.mkRef {}, ends := ← IO.mkRef 0, other := ← IO.mkRef none, hold := ← IO.mkRef none, divSplits := ← IO.mkRef 0 }
 
 /-- Names of the definitions that a contract is made of. -/
 partial def ownDefs (n : Name) : MetaM (Array Name) := do
@@ -799,6 +800,132 @@ def joinCall (cont : MVarId → X Unit) (g : MVarId) (w : WPv) (a len : Nat) (d 
     cont m
   return true
 
+/-- Whether the image has the division routine of `SoftDiv.lean` at `a`: compared here, and checked by the kernel where it is used. -/
+def udivAt (a : Nat) : X Bool := do
+  let mut k := 0
+  for x in Udiv.udivCode do
+    if let some i := x then
+      let some (i', len) ← peek (a + 2 * k) | return false
+      unless i' == i && len == 2 do return false
+    k := k + 1
+  return true
+
+/-- The term whose sign decides `e`, if `e` is its absolute value without a branch (`Udiv.absw`), with the proof. -/
+def absOf? (e : Expr) : MetaM (Option (Expr × Expr)) := do
+  let some s := e.find? fun t => t.isAppOfArity ``BitVec.sshiftRight 3 && natLit? t.appArg! == some 31 | return none
+  let z := s.appFn!.appArg!
+  let a := mkApp (mkConst ``Udiv.absw) z
+  -- equal as sums, or by unfolding
+  let s' := mkApp3 (mkConst ``BitVec.sshiftRight) (mkNatLit 32) z (mkNatLit 31)
+  let plain ← mkAppM ``HSub.hSub #[← mkAppM ``HXor.hXor #[z, s'], s']
+  let h? ← if e == plain then some <$> mkEqRefl e else observing? (do
+    let some h ← linEq? e plain | throwError "no"
+    return h)
+  let some h := h? | return none
+  return some (z, ← mkExpectedTypeHint h (← mkEq e a))
+
+/-- The run is at the start of the division routine: go on at its return with quotient and remainder (`Udiv.call`). Absolute values of two words
+are divided as the signed division of those words. `none`: the code is run as any other, because the divisor may be 0, or the stack pointer has
+no known place in its segment. -/
+def divCall (g : MVarId) (w : WPv) (a : Nat) : X (Option (Array MVarId)) := do
+  unless w.r.isAppOfArity ``regs 16 && w.it == toExpr (0 : BitVec 8) do return none
+  let st ← get
+  let saved ← Meta.saveState
+  try
+    let hc ← match (← get).divs[a]? with
+      | some n => pure (mkConst n)
+      | none => do
+        let p ← mkEq (mkAppN (mkConst ``Udiv.checkCode) #[← return (← read).imgE, wordLit a, mkNatLit 0, mkConst ``Udiv.udivCode]) (mkConst ``true)
+        let n ← mkAuxLemma [] p boolRfl
+        modify fun s => { s with divs := s.divs.insert a n }
+        pure (mkConst n)
+    let rs := w.r.getAppArgs
+    let n := rs[0]!; let d := rs[1]!
+    g.withContext do
+      let signs : X (Option (Expr × Expr × Expr × Expr × Bool × Bool × Expr × Expr)) := do
+        let some (x, hx) ← absOf? n | return none
+        let some (y, hy) ← absOf? d | return none
+        let sign (z : Expr) : X (Bool × Expr) := do
+          let p ← mkEq (mkApp2 (mkConst ``BitVec.msb) (mkNatLit 32) z) (mkConst ``true)
+          match (← (decideP p).run #[]).1 with
+          | .yes h => return (true, ← mkOfEqTrue h)
+          | .no h => return (false, ← mkAppM ``Bool.eq_false_iff.mpr #[← mkAppM ``of_eq_false #[h]])
+          | .open_ => want (.cond p) m!"sign of an argument"
+        let (bx, px) ← sign x
+        let (b_y, py) ← sign y
+        return some (x, hx, y, hy, bx, b_y, px, py)
+      let sg ← signs
+      let .no hd := (← (decideP (← mkEq d (wordLit 0))).run #[]).1 | throwError "division: the divisor may be 0"
+      let hd ← mkAppM ``of_eq_false #[hd]
+      let act : Y Expr := do
+        let hE ← findOk w.E
+        let (x, _) ← resolve w (mkApp w.r (toExpr (13 : Reg)))
+        let .inr s := x | throwError "division: stack pointer outside the segments"
+        let some N := s.offN | throwError "division: stack pointer"
+        unless 32 ≤ N do throwError "division: stack"
+        let o := mkNatLit (N - 32)
+        let args ← memArgs w { s with off := o } 32
+        let some hG := args.lookup `hG | throwError "division"
+        let some hC := args.lookup `hC | throwError "division"
+        let some room := args.lookup `hn | throwError "division"
+        let align ← modProof { s with off := o } 4
+        let some lr := wordLit? rs[14]! | throwError "division: return address"
+        let ret := wordLit (lr / 2 * 2)
+        let hsp ← mkExpectedTypeHint s.hea (← mkEq rs[13]! (mkApp2 (mkConst ``Seg.at) s.g (mkApp6 (mkConst ``HAdd.hAdd [0, 0, 0]) (mkConst ``Nat) (mkConst ``Nat) (mkConst ``Nat)
+          (← synthInstance (← mkAppM ``HAdd #[mkConst ``Nat, mkConst ``Nat, mkConst ``Nat])) o (mkNatLit 32))))
+        let hret ← mkExpectedTypeHint (← mkEqRefl ret) (← mkEq (← mkAppM ``HAnd.hAnd #[rs[14]!, wordLit 0xFFFFFFFE]) ret)
+        let nm : List (Name × Expr) := [(`hE, hE), (`t, wordLit a), (`hc, ← mkAppM ``Udiv.hasCode_of #[hc]), (`j, mkNatLit s.k), (`o, o), (`g, s.g), (`c, s.c),
+          (`n, n), (`d, d), (`a2, rs[2]!), (`a3, rs[3]!), (`a4, rs[4]!), (`a5, rs[5]!), (`a6, rs[6]!), (`a7, rs[7]!), (`a8, rs[8]!), (`a9, rs[9]!), (`a10, rs[10]!), (`a11, rs[11]!),
+          (`a12, rs[12]!), (`sp, rs[13]!), (`lr, rs[14]!), (`a15, rs[15]!), (`ret, ret), (`f, w.f), (`hd, hd), (`hG, hG), (`hC, hC), (`hsp, hsp), (`room, room), (`align, align),
+          (`hlr, boolRfl), (`hret, hret), (`E, w.E), (`img, (← read).imgE), (`G, w.G), (`C, w.C), (`Q, w.Q)]
+        let c := mkConst ``Udiv.call
+        let (ms, _, _) ← forallMetaTelescope (noMData (← inferType c))
+        for m in ms do
+          let nm' := (← m.mvarId!.getDecl).userName
+          if let some v := nm.lookup nm' then m.mvarId!.assign v
+        for m in ms do
+          if ← m.mvarId!.isAssigned then continue
+          let ty ← instantiateMVars (← m.mvarId!.getType)
+          unless ty.isForall do throwError "division: argument {(← m.mvarId!.getDecl).userName}"
+          let body ← forallTelescope ty fun xs b => do
+            let some w1 := wp? b | throwError "division: no state"
+            match sg with
+            | none => mkLambdaFVars xs (← next w b)
+            | some (x, hx, y, hy, bx, b_y, px, py) =>
+              -- the results as the signed division has them
+              let h2 := mkAppN (mkConst ``Udiv.abs_div) #[x, y, toExpr bx, toExpr b_y, px, py]
+              let sd := mkApp3 (mkConst ``BitVec.sdiv) (mkNatLit 32) x y
+              let sr := mkApp3 (mkConst ``BitVec.srem) (mkNatLit 32) x y
+              let neg (e : Expr) : MetaM Expr := mkAppM ``Neg.neg #[e]
+              let q ← if bx == b_y then pure sd else neg sd
+              let r ← if bx then neg sr else pure sr
+              let rs1 := w1.r.getAppArgs
+              let cong (op : Name) (v h : Expr) : MetaM Expr := do
+                mkEqTrans (← mkAppM ``congr #[← mkCongrArg (← mkAppOptM op #[some wordTy, some wordTy, some wordTy, none]) hx, hy]) (← mkExpectedTypeHint h (← mkEq (← mkAppM op #[mkApp (mkConst ``Udiv.absw) x, mkApp (mkConst ``Udiv.absw) y]) v))
+              let e0 ← cong ``HDiv.hDiv q (← mkAppM ``And.left #[h2])
+              let e1 ← cong ``HMod.hMod r (← mkAppM ``And.right #[h2])
+              let w2 := { w1 with r := mkAppN (mkConst ``regs) (#[q, r] ++ rs1.extract 2 16) }
+              let hr ← mkAppM ``regs_congr (#[e0, e1] ++ (← (rs1.extract 2 16).mapM fun e => mkEqRefl e))
+              let hn ← next w2 w2.expr
+              mkLambdaFVars xs (← mkAppM ``WP.cast #[hr, ← mkEqRefl w1.f, ← mkEqRefl w1.C, hn])
+          m.mvarId!.assign body
+        instantiateMVars (mkAppN c ms)
+      let (pf, new) ← act.run #[]
+      g.assign (← mkExpectedTypeHint pf (← g.getType))
+      cmLog fun _ => return s!"division at {a}: {if sg.isSome then "signed" else "unsigned"}"
+      return some new
+  catch ex =>
+    let wt := (← get).want
+    saved.restore
+    set { st with want := none }
+    cmLog fun _ => return s!"division at {a} not used: {← ex.toMessageData.toString}"
+    match wt with
+    | some (.cond p) => splitFor g (.cond p)
+    | _ => return none
+
+/-- Case splits inside the division routine before `otherRun` is tried. Its paths are as many as the quotients. -/
+def divSplitsFirst : Nat := 8
+
 /-- Paths that are proved one by one before `otherRun` is tried. -/
 def pathsFirst : Nat := 16
 
@@ -811,6 +938,20 @@ def pathEnd : X Unit := do
   if n < pathsFirst || !(← get).called.any (·.2) then return
   let some act ← cx.other.modifyGet fun a => (a, none) | return
   act cx.failed cx.hold
+
+/-- After a split at `a`. In the division routine the splits multiply without an end in sight, so the other way is tried after a few of them, once, and
+before any path has come to its end. -/
+def divSplit (a : Nat) : X Unit := do
+  let some t := (← get).divIn | return
+  unless t ≤ a && a < t + 2 * Udiv.udivCode.length do return
+  let cx ← read
+  let n ← cx.divSplits.modifyGet fun n => (n + 1, n + 1)
+  if n < divSplitsFirst then return
+  let some act ← cx.other.modifyGet fun a => (a, none) | return
+  cmLog fun _ => return s!"{← IO.monoMsNow} {n} splits in the division routine"
+  act cx.failed cx.hold
+
+def isolatedIf (b : Bool) (g : MVarId) (act : MVarId → X Unit) : X Unit := if b then isolated g act else act g
 
 /-- Run all paths, and `finish` each goal at the return address. After a split, each path is a theorem of its own. -/
 partial def runAll (finish : MVarId → X Unit) (g : MVarId) : X Unit := do
@@ -841,6 +982,14 @@ partial def runAll (finish : MVarId → X Unit) (g : MVarId) : X Unit := do
             return ← runAll finish g
     else if let (some _, some a) := ((← get).due, wordLit? w.pc) then
       if ← summaryDueAny g w a then throwError "a loop with a summary"
+    -- the division routine, in the run that joins paths
+    if let some a := wordLit? w.pc then
+      if (← get).divIn != some a then
+        if ← udivAt a then modify fun s => { s with divIn := some a }
+      if (← read).join && (← get).divIn == some a then
+        if let some new ← divCall g w a then
+          for g in new do isolatedIf (new.size > 1) g (runAll finish)
+          return
     -- a called routine whose paths meet again at its return
     if let some a := wordLit? w.pc then
       if let some s ← site a then
@@ -865,6 +1014,7 @@ partial def runAll (finish : MVarId → X Unit) (g : MVarId) : X Unit := do
         let n := (← get).opens.getD a 0 + 1
         modify fun s => { s with opens := s.opens.insert a n, due := if s.summ then none else some a }
         (← read).stat.modify fun s => { s with opens := max s.opens n }
+        unless (← read).join do divSplit a
       -- the processor has a second core
       let joins ← new.pop.mapM fun g => forked g (runAll finish)
       if let some g := new.back? then isolated g (runAll finish)
