@@ -76,9 +76,15 @@ def visibleFacts : MetaM (Array LocalDecl) := do
 
 /-- An upper bound of a word, if its operations keep it below 2^16. The value for unknowns with all bits set is tried first: a high half that is put
 together from partial products is smaller than the bounds of its parts say. -/
-def smallBound (v : Expr) : X (Option (Nat × Expr)) := do
+partial def smallBound (v : Expr) : X (Option (Nat × Expr)) := do
   let some k := Rounds.bound? v | return none
   unless k < 65536 do return none
+  -- a word inside that is combined bit by bit is as good as any word
+  let bits (t : Expr) : Bool := t.hasFVar && (t.isAppOfArity ``HXor.hXor 6 || t.isAppOfArity ``HAnd.hAnd 6 || t.isAppOfArity ``HOr.hOr 6) && Rounds.width? (t.getArg! 2) == some 32
+  if let some t := v.find? fun t => t != v && bits t then
+    return ← withLocalDeclD `y wordTy fun y => do
+      let some (k, h) ← smallBound (v.replace fun e => if e == t then some y else none) | return none
+      return some (k, (← mkLambdaFVars #[y] h).beta #[t])
   let prove (k : Nat) : X (Option (Nat × Expr)) := do
     return (← (omegaProve (leE (wordNat v) (mkNatLit k))).run #[]).1.map (k, ·)
   let easy ← numberUpper (wordNat v)
