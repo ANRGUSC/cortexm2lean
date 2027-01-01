@@ -78,7 +78,7 @@ unsafe def mkCx (imgE : Expr) (late : Bool := false) : MetaM Cx := do
       sctx := sctx.setSimpTheorems (sctx.simpTheorems.push (← ({} : SimpTheorems).add (.fvar d.fvarId) #[] d.toExpr))
   let mut own : Simp.Simprocs := {}
   for n in #[``divLt, ``divLe, ``linAdd, ``linSub, ``linNeg, ``litFirst, ``msbLit, ``extApp, ``setApp, ``shrApp, ``maskLit, ``andMasks, ``orMask] do own ← own.add n true
-  if late then for n in #[``maskFlip, ``wireOr, ``wireAnd, ``wireApp, ``wireShl, ``wireShr, ``wireRor, ``wireExt, ``wireSet] do own ← own.add n true
+  if late && (← ruleOn "wire") then for n in #[``maskFlip, ``wireOr, ``wireAnd, ``wireApp, ``wireShl, ``wireShr, ``wireRor, ``wireExt, ``wireSet] do own ← own.add n true
   return { image, imgE, sctx, late, procs := #[procs, own], failed := ← IO.mkRef none, running := ← IO.mkRef none, asked := ← IO.mkRef {}, askedCell := ← IO.mkRef {}, cellRun := ← IO.mkRef false, stat := ← IO.mkRef {}, ends := ← IO.mkRef 0, other := ← IO.mkRef none, lateTry := ← IO.mkRef none, hold := ← IO.mkRef none }
 
 /-- Names of the definitions that a contract is made of. -/
@@ -851,7 +851,7 @@ partial def runAll (finish : MVarId → X Unit) (g : MVarId) : X Unit := do
             let (g, eq?) ← leaveLoop g w ih
             match eq? with
             | none => return ← runAll finish g
-            | some f => if let some g ← absorb g f then runAll finish (← if (← read).late then dropIdentities g else pure g)
+            | some f => if let some g ← absorb g f then runAll finish (← if (← read).late && (← ruleOn "drop") then dropIdentities g else pure g)
                         return
         modify fun s => { s with unroll := s.unroll.filter fun (h, e) => isIn h e }
         if let some a := a? then
@@ -1860,7 +1860,7 @@ where
   /-- Byte `j` of contents that a loop has filled, for any `j`: it is in the filled part or not. -/
   solveFilled (g : MVarId) (depth : Nat) : X Unit := do
     -- the lengths of bytes that are written out first: each condition on the index would carry the values in them along
-    let g ← if !(← read).late then pure g else do
+    let g ← if !(← read).late || !(← ruleOn "len") then pure g else do
       match ← script g (← `(tactic| (try simp only [getD_append, bytes_length, List.length_append, List.length_cons, List.length_nil, Nat.sub_zero, Nat.zero_add, Nat.add_zero, Nat.reduceAdd]))) with
       | [g] => pure g
       | _ => return
@@ -2085,7 +2085,7 @@ elab "cm_run" : tactic => do
       let cx := { (← unsafe mkCx imgE true) with stat := lateStat }
       try discard <| ((runAll finish g).run cx).run { summ := true } catch ex => stopThread cx ex; throw ex
       lateDone.set true
-    let st ← try runs false stat (some other) (some lateTry) catch ex => do
+    let st ← try (if (← IO.getEnv "CMLATE").isSome then do discard <| ((runAll finish g).run { (← unsafe mkCx imgE true) with stat }).run { summ := true }; pure ({} : ES) else runs false stat (some other) (some lateTry)) catch ex => do
       let some (h, env, tasks) ← found.get | throw ex
       saved.restore
       setEnv env

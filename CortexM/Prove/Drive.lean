@@ -531,7 +531,7 @@ def omegaProve (p : Expr) : Y (Option Expr) := do
     if b then speaks := true; break
   let mut left := (← if speaks then firstFacts else pure []) ++ (← natFacts)
   -- first with the few facts that speak about the variables of the goal and about what these facts link them to
-  if (← readThe Cx).late && !known.isEmpty then
+  if (← readThe Cx).late && (← ruleOn "near") && !known.isEmpty then
     let mut vars := known
     for (_, vs) in left do
       if vs.size ≤ 2 && vs.any known.contains then for v in vs do vars := vars.insert v
