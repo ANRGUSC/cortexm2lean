@@ -273,7 +273,9 @@ theorem single3 (h : ∀ (r2 x s0 s1 s2 : Word) (f : Flags), x.toNat = sub1 m.to
     exact h _ _ _ _ _ _ h1
 end
 
-set_option maxHeartbeats 2000000 in
+theorem rest4 {s : Nat} (a : s % 4 ≠ 0) (b : s % 4 ≠ 1) (c : s % 4 ≠ 2) : s % 4 = 3 := by omega
+
+set_option maxHeartbeats 800000 in
 /-- `s` steps from the value `x`, which is below the shifted divisor `m`. -/
 theorem steps {d n s A : Nat} {R one x S m r5 r6 s0 s1 s2 : Word} {f : Flags} (hd : 0 < d) (hs : S.toNat = s) (h32 : s < 32)
     (h1 : one.toNat = 2 ^ s) (hm : m.toNat = d * 2 ^ s) (h31 : m.toNat < 2 ^ 31) (hx : x.toNat < m.toNat) (hR : R.toNat = 2 ^ s * A)
@@ -299,8 +301,8 @@ theorem steps {d n s A : Nat} {R one x S m r5 r6 s0 s1 s2 : Word} {f : Flags} (h
       rw [hy, Nat.mod_eq_of_lt (by omega)]
   have h3 : (3#32 &&& S).toNat = s % 4 := by
     rw [BitVec.toNat_and, hs, Nat.and_comm]; exact Nat.and_two_pow_sub_one_eq_mod s 2
-  have sub : ∀ k, k ≤ s → s < 2 ^ 32 → (S - BitVec.ofNat 32 k).toNat = s - k := by
-    intro k hk h; rw [BitVec.toNat_sub, hs]; simp only [BitVec.toNat_ofNat]; omega
+  have sub : ∀ k, k ≤ s → (S - BitVec.ofNat 32 k).toNat = s - k := by
+    intro k hk; rw [BitVec.toNat_sub, hs]; simp only [BitVec.toNat_ofNat]; omega
   have is3 : ∀ k, k < 4 → s % 4 = k → 3#32 &&& S = BitVec.ofNat 32 k := fun k hk e =>
     BitVec.eq_of_toNat_eq (h3.trans (by rw [BitVec.toNat_ofNat]; omega))
   have not3 : ∀ k, k < 4 → s % 4 ≠ k → 3#32 &&& S ≠ BitVec.ofNat 32 k := fun k hk e e' =>
@@ -314,33 +316,33 @@ theorem steps {d n s A : Nat} {R one x S m r5 r6 s0 s1 s2 : Word} {f : Flags} (h
   refine .br false rfl rfl (eq_iff.trans (decide_eq_false fun e : S = 0#32 => h0 (by rw [← hs, e]; rfl))) ?_
   refine .go 2 rfl ?_
   by_cases c0 : s % 4 = 0
-  · refine .br true rfl rfl (beq_iff_eq.2 (is3 0 (by omega) c0)) ?_
+  · refine .br true rfl rfl (beq_iff_eq.2 (is3 0 (by decide) c0)) ?_
     refine .go 3 rfl ?_
     exact mid _ _ _ _ _ _ _ (hs.trans (by rw [c0]; rfl)) (by rw [c0]; rfl)
-  refine .br false rfl rfl (beq_eq_false_iff_ne.2 (not3 0 (by omega) c0)) ?_
+  refine .br false rfl rfl (beq_eq_false_iff_ne.2 (not3 0 (by decide) c0)) ?_
   refine single1 h31 ?_ _ _ _ _ _ _ rfl hx
   intro r2 y s0 s1 s2 f hy
   have hyl : sub1 m.toNat x.toNat < m.toNat := sub1_lt hx
   refine .go 1 rfl ?_
   by_cases c1 : s % 4 = 1
-  · refine .br false rfl rfl (ne_iff.trans (congrArg (!·) (decide_eq_true (is3 1 (by omega) c1)))) ?_
+  · refine .br false rfl rfl (ne_iff.trans (congrArg (!·) (decide_eq_true (is3 1 (by decide) c1)))) ?_
     refine .go 2 rfl ?_
-    exact mid _ _ _ _ _ _ _ ((sub 1 (by omega) (by omega)).trans (by rw [c1])) (by rw [c1]; exact hy)
-  refine .br true rfl rfl (ne_iff.trans (congrArg (!·) (decide_eq_false (not3 1 (by omega) c1)))) ?_
+    exact mid _ _ _ _ _ _ _ ((sub 1 (c1 ▸ Nat.mod_le s 4)).trans (by rw [c1])) (by rw [c1]; exact hy)
+  refine .br true rfl rfl (ne_iff.trans (congrArg (!·) (decide_eq_false (not3 1 (by decide) c1)))) ?_
   refine single2 h31 ?_ _ _ _ _ _ _ hy hyl
   intro r2 y s0 s1 s2 f hy
   have hyl' := sub1_lt hyl
   refine .go 1 rfl ?_
   by_cases c2 : s % 4 = 2
-  · refine .br false rfl rfl (ne_iff.trans (congrArg (!·) (decide_eq_true (is3 2 (by omega) c2)))) ?_
+  · refine .br false rfl rfl (ne_iff.trans (congrArg (!·) (decide_eq_true (is3 2 (by decide) c2)))) ?_
     refine .go 2 rfl ?_
-    exact mid _ _ _ _ _ _ _ ((sub 2 (by omega) (by omega)).trans (by rw [c2])) (by rw [c2]; exact hy)
-  refine .br true rfl rfl (ne_iff.trans (congrArg (!·) (decide_eq_false (not3 2 (by omega) c2)))) ?_
+    exact mid _ _ _ _ _ _ _ ((sub 2 (c2 ▸ Nat.mod_le s 4)).trans (by rw [c2])) (by rw [c2]; exact hy)
+  refine .br true rfl rfl (ne_iff.trans (congrArg (!·) (decide_eq_false (not3 2 (by decide) c2)))) ?_
   refine single3 h31 ?_ _ _ _ _ _ _ hy hyl'
   intro r2 y s0 s1 s2 f hy
-  have c3 : s % 4 = 3 := by omega
+  have c3 : s % 4 = 3 := rest4 c0 c1 c2
   refine .go 1 rfl ?_
-  exact mid _ _ _ _ _ _ _ ((sub 3 (by omega) (by omega)).trans (by rw [c3])) (by rw [c3]; exact hy)
+  exact mid _ _ _ _ _ _ _ ((sub 3 (c3 ▸ Nat.mod_le s 4)).trans (by rw [c3])) (by rw [c3]; exact hy)
 
 end
 
@@ -431,7 +433,7 @@ theorem after {R0 S m one x s0 s1 s2 : Word} {f : Flags} (h32 : s < 32) (hS : S.
     · refine .br false rfl rfl (mi_zero.trans (msb_small big)) ?_
       refine .go 3 rfl ?_
       refine .br true rfl rfl rfl ?_
-      exact steps (A := 1) hd hS h32 hone hm big xm o1 n1
+      exact steps (A := 1) (R := one) (one := one) (x := x) (S := S) (m := m) hd hS h32 hone hm big xm o1 n1
     · refine .br true rfl rfl (mi_zero.trans (msb_large (Nat.le_of_not_lt big))) ?_
       have hNl := m.isLt; have hxl := x.isLt
       have hs : 1 ≤ s := by
@@ -531,7 +533,8 @@ theorem found {h1 h2 h3 h4 h5 r6 a : Word} {f : Flags} {s : Nat} (h32 : s < 32) 
   refine .go 7 b1 ?_
   obtain ⟨_, b2⟩ := sum2 (r0 := h2 + h1 + h3 + h4) (S := h2 + h1 + h3 + h4 + h5) (D := D) (N := N) (r4 := h5) (r6 := h2 + h1) (s0 := h3) (s1 := h2) (s2 := h1)
   refine .go 4 b2 ?_
-  exact after hD hd h32 hs hone hm e1 e2
+  exact after (S := h2 + h1 + h3 + h4 + h5) (m := D <<< ((h2 + h1 + h3 + h4 + h5).toNat % 256)) (one := 1#32 <<< ((h2 + h1 + h3 + h4 + h5).toNat % 256))
+    (x := N - D <<< ((h2 + h1 + h3 + h4 + h5).toNat % 256)) hD hd h32 hs hone hm e1 e2
 
 theorem fifth {h1 h2 h3 h4 a r5 s0 : Word} {f : Flags} {s : Nat} (h32 : s < 31) (hs : (h2 + h1 + h3 + h4).toNat = s) (h : At n d s a 2) :
     Gives (n / d) (n % d) (0x50#32, ⟨h4, D, N, h3, a, r5, 0#32, s0, h2, h1, f⟩) := by
