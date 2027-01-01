@@ -14,6 +14,7 @@ version of it, is another list and needs a theorem of its own; a routine that is
 -/
 namespace CortexM.Prove
 open CortexM.Machine
+set_option Elab.async false
 
 /-- The routine, one number for every two bytes. -/
 def udivWords : List Nat := [
@@ -44,8 +45,10 @@ def udivCode : List (Option Instr) := instrs% udivWords
 
 section
 variable {a b : Word}
+run_cmd Lean.logInfo s!"CLOCK 1 {← IO.monoMsNow}"
 theorem eq_of_sub {a b : Word} (e : a - b = 0#32) : a = b := by
   have := congrArg (· + b) e; simpa [BitVec.sub_add_cancel] using this
+run_cmd Lean.logInfo s!"CLOCK 2 {← IO.monoMsNow}"
 theorem ls_iff : Cond.ls.holds (subFlags a b (a - b)) = decide (a.toNat ≤ b.toNat) := by
   simp only [Cond.holds, subFlags, BitVec.le_def]
   by_cases h : a = b
@@ -56,19 +59,26 @@ theorem ls_iff : Cond.ls.holds (subFlags a b (a - b)) = decide (a.toNat ≤ b.to
       exact h (eq_of_sub e)
     rw [h2, Bool.or_false, ← decide_not]
     exact decide_eq_decide.2 (by omega)
+run_cmd Lean.logInfo s!"CLOCK 3 {← IO.monoMsNow}"
 theorem hi_iff : Cond.hi.holds (subFlags a b (a - b)) = !decide (a.toNat ≤ b.toNat) := by
   rw [← ls_iff]; simp only [Cond.holds, Bool.not_or, Bool.not_not]
+run_cmd Lean.logInfo s!"CLOCK 4 {← IO.monoMsNow}"
 theorem cs_iff : Cond.cs.holds (subFlags a b (a - b)) = decide (b.toNat ≤ a.toNat) := rfl
+run_cmd Lean.logInfo s!"CLOCK 5 {← IO.monoMsNow}"
 theorem cc_iff : Cond.cc.holds (subFlags a b (a - b)) = !decide (b.toNat ≤ a.toNat) := rfl
+run_cmd Lean.logInfo s!"CLOCK 6 {← IO.monoMsNow}"
 theorem eq_iff : Cond.eq.holds (subFlags a b (a - b)) = decide (a = b) := by
   simp only [Cond.holds, subFlags]
   by_cases h : a = b
   · subst h; simp
   · rw [decide_eq_false h, beq_eq_false_iff_ne]; intro e
     exact h (eq_of_sub e)
+run_cmd Lean.logInfo s!"CLOCK 7 {← IO.monoMsNow}"
 theorem ne_iff : Cond.ne.holds (subFlags a b (a - b)) = !decide (a = b) := by rw [← eq_iff]; rfl
+run_cmd Lean.logInfo s!"CLOCK 8 {← IO.monoMsNow}"
 theorem msb_small {x : Word} (h : x.toNat < 2 ^ 31) : x.msb = false := by
   rw [BitVec.msb_eq_decide]; exact decide_eq_false (by simp only [Nat.reduceSub]; omega)
+run_cmd Lean.logInfo s!"CLOCK 9 {← IO.monoMsNow}"
 theorem msb_large {x : Word} (h : 2 ^ 31 ≤ x.toNat) : x.msb = true := by
   rw [BitVec.msb_eq_decide]; exact decide_eq_true (by simp only [Nat.reduceSub]; omega)
 end
@@ -79,25 +89,31 @@ def Gives (q r : Nat) (x : Word × Small) : Prop :=
 
 section
 variable {q r : Nat}
+run_cmd Lean.logInfo s!"CLOCK 10 {← IO.monoMsNow}"
 theorem Gives.go {x y} (n : Nat) (h1 : srun udivCode n x = some y) (h : Gives q r y) : Gives q r x :=
   let ⟨k, s, a, b, c⟩ := h; ⟨k, s, a, .go n h1 b, c⟩
+run_cmd Lean.logInfo s!"CLOCK 11 {← IO.monoMsNow}"
 theorem Gives.br {c d k s} (b : Bool) (hi : udivCode[k.toNat / 2]? = some (some (.b c d))) (he : k.toNat % 2 = 0) (hc : c.holds s.f = b)
     (h : Gives q r (bif b then k + 4 + d else k + 2, s)) : Gives q r (k, s) :=
   let ⟨k', s', a, b', c'⟩ := h; ⟨k', s', a, .br b hi he hc b', c'⟩
 
 /-! ### One step on words -/
 
+run_cmd Lean.logInfo s!"CLOCK 12 {← IO.monoMsNow}"
 theorem dbl_toNat {x : Word} (h : x.toNat < 2 ^ 31) : (x <<< 1).toNat = 2 * x.toNat := by
   rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq]; omega
+run_cmd Lean.logInfo s!"CLOCK 13 {← IO.monoMsNow}"
 theorem step_yes {m x : Word} (hm : m.toNat < 2 ^ 31) (hx : x.toNat < m.toNat) (h : m.toNat ≤ 2 * x.toNat + 1) :
     (x <<< 1 + (1#32 - m)).toNat = sub1 m.toNat x.toNat ∧ (x <<< 1 + (1#32 - m)).msb = false := by
   have e : (x <<< 1 + (1#32 - m)).toNat = 2 * x.toNat + 1 - m.toNat := by
     rw [BitVec.toNat_add, dbl_toNat (by omega), BitVec.toNat_sub]; simp only [BitVec.toNat_ofNat]; omega
   exact ⟨by rw [e, sub1, ite_eq_left h], msb_small (by omega)⟩
+run_cmd Lean.logInfo s!"CLOCK 14 {← IO.monoMsNow}"
 theorem step_no {m x : Word} (hm : m.toNat < 2 ^ 31) (hx : x.toNat < m.toNat) (h : ¬ m.toNat ≤ 2 * x.toNat + 1) :
     (x <<< 1).toNat = sub1 m.toNat x.toNat ∧ (x <<< 1 + (1#32 - m)).msb = true := by
   refine ⟨by rw [dbl_toNat (by omega), sub1, ite_eq_right h], msb_large ?_⟩
   rw [BitVec.toNat_add, dbl_toNat (by omega), BitVec.toNat_sub]; simp only [BitVec.toNat_ofNat]; omega
+run_cmd Lean.logInfo s!"CLOCK 15 {← IO.monoMsNow}"
 theorem step_sub (y m : Word) : y - m + 1#32 = y + (1#32 - m) := by
   simp only [BitVec.sub_eq_add_neg, BitVec.add_assoc, BitVec.add_comm (-m)]
 
@@ -114,6 +130,7 @@ def Take (q r : Nat) (a0 a1 a3 m c : Word) (k : Word) (v : Nat) : Prop :=
 
 variable {c : Word} {v : Nat}
 include hm
+run_cmd Lean.logInfo s!"CLOCK 16 {← IO.monoMsNow}"
 theorem stay4 (h : Stay q r a0 a1 a3 m c 0x14c#32 (sub1 m.toNat v)) : Stay q r a0 a1 a3 m c 0x162#32 v := by
   intro x r6 s0 s1 s2 f hx hv; subst hx
   refine .go 2 rfl ?_
@@ -125,6 +142,7 @@ theorem stay4 (h : Stay q r a0 a1 a3 m c 0x14c#32 (sub1 m.toNat v)) : Stay q r a
     exact h _ _ _ _ _ _ h1 (sub1_lt hv)
   · obtain ⟨h1, h2⟩ := step_no hm hv hc
     exact .br true rfl rfl h2 (h _ _ _ _ _ _ h1 (sub1_lt hv))
+run_cmd Lean.logInfo s!"CLOCK 17 {← IO.monoMsNow}"
 theorem take4 (h : Stay q r a0 a1 a3 m c 0x14c#32 (sub1 m.toNat v)) : Take q r a0 a1 a3 m c 0x17a#32 v := by
   intro r5 x s0 s1 s2 f hx hv; subst hx
   refine .go 3 rfl ?_
@@ -135,6 +153,7 @@ theorem take4 (h : Stay q r a0 a1 a3 m c 0x14c#32 (sub1 m.toNat v)) : Take q r a
     exact h _ _ _ _ _ _ h1 (sub1_lt hv)
   · obtain ⟨h1, h2⟩ := step_no hm hv hc
     exact .br true rfl rfl h2 (h _ _ _ _ _ _ h1 (sub1_lt hv))
+run_cmd Lean.logInfo s!"CLOCK 18 {← IO.monoMsNow}"
 theorem stay3 (h : Stay q r a0 a1 a3 m c 0x162#32 (sub1 m.toNat v)) (h' : Take q r a0 a1 a3 m c 0x17a#32 (sub1 m.toNat v)) :
     Stay q r a0 a1 a3 m c 0x15c#32 v := by
   intro x r6 s0 s1 s2 f hx hv; subst hx
@@ -144,6 +163,7 @@ theorem stay3 (h : Stay q r a0 a1 a3 m c 0x162#32 (sub1 m.toNat v)) (h' : Take q
     exact .br true rfl rfl (congrArg (!·) h2) (h' _ _ _ _ _ _ h1 (sub1_lt hv))
   · obtain ⟨h1, h2⟩ := step_no hm hv hc
     exact .br false rfl rfl (congrArg (!·) h2) (h _ _ _ _ _ _ h1 (sub1_lt hv))
+run_cmd Lean.logInfo s!"CLOCK 19 {← IO.monoMsNow}"
 theorem take3 (h : Stay q r a0 a1 a3 m c 0x162#32 (sub1 m.toNat v)) (h' : Take q r a0 a1 a3 m c 0x17a#32 (sub1 m.toNat v)) :
     Take q r a0 a1 a3 m c 0x172#32 v := by
   intro r5 x s0 s1 s2 f hx hv; subst hx
@@ -153,6 +173,7 @@ theorem take3 (h : Stay q r a0 a1 a3 m c 0x162#32 (sub1 m.toNat v)) (h' : Take q
     exact .br false rfl rfl h2 (h' _ _ _ _ _ _ h1 (sub1_lt hv))
   · obtain ⟨h1, h2⟩ := step_no hm hv hc
     exact .br true rfl rfl h2 (h _ _ _ _ _ _ h1 (sub1_lt hv))
+run_cmd Lean.logInfo s!"CLOCK 20 {← IO.monoMsNow}"
 theorem stay2 (h : Stay q r a0 a1 a3 m c 0x15c#32 (sub1 m.toNat v)) (h' : Take q r a0 a1 a3 m c 0x172#32 (sub1 m.toNat v)) :
     Stay q r a0 a1 a3 m c 0x156#32 v := by
   intro x r6 s0 s1 s2 f hx hv; subst hx
@@ -162,6 +183,7 @@ theorem stay2 (h : Stay q r a0 a1 a3 m c 0x15c#32 (sub1 m.toNat v)) (h' : Take q
     exact .br true rfl rfl (congrArg (!·) h2) (h' _ _ _ _ _ _ h1 (sub1_lt hv))
   · obtain ⟨h1, h2⟩ := step_no hm hv hc
     exact .br false rfl rfl (congrArg (!·) h2) (h _ _ _ _ _ _ h1 (sub1_lt hv))
+run_cmd Lean.logInfo s!"CLOCK 21 {← IO.monoMsNow}"
 theorem take2 (h : Stay q r a0 a1 a3 m c 0x15c#32 (sub1 m.toNat v)) (h' : Take q r a0 a1 a3 m c 0x172#32 (sub1 m.toNat v)) :
     Take q r a0 a1 a3 m c 0x16a#32 v := by
   intro r5 x s0 s1 s2 f hx hv; subst hx
@@ -171,6 +193,7 @@ theorem take2 (h : Stay q r a0 a1 a3 m c 0x15c#32 (sub1 m.toNat v)) (h' : Take q
     exact .br false rfl rfl h2 (h' _ _ _ _ _ _ h1 (sub1_lt hv))
   · obtain ⟨h1, h2⟩ := step_no hm hv hc
     exact .br true rfl rfl h2 (h _ _ _ _ _ _ h1 (sub1_lt hv))
+run_cmd Lean.logInfo s!"CLOCK 22 {← IO.monoMsNow}"
 theorem stay1 (h : Stay q r a0 a1 a3 m c 0x156#32 (sub1 m.toNat v)) (h' : Take q r a0 a1 a3 m c 0x16a#32 (sub1 m.toNat v)) :
     Stay q r a0 a1 a3 m c 0x150#32 v := by
   intro x r6 s0 s1 s2 f hx hv; subst hx
@@ -180,11 +203,13 @@ theorem stay1 (h : Stay q r a0 a1 a3 m c 0x156#32 (sub1 m.toNat v)) (h' : Take q
     exact .br true rfl rfl (congrArg (!·) h2) (h' _ _ _ _ _ _ h1 (sub1_lt hv))
   · obtain ⟨h1, h2⟩ := step_no hm hv hc
     exact .br false rfl rfl (congrArg (!·) h2) (h _ _ _ _ _ _ h1 (sub1_lt hv))
+run_cmd Lean.logInfo s!"CLOCK 23 {← IO.monoMsNow}"
 theorem round (h : Stay q r a0 a1 a3 m c 0x14c#32 (subs m.toNat 4 v)) : Stay q r a0 a1 a3 m c 0x150#32 v :=
   have s4 := stay4 hm h; have t4 := take4 hm h
   have s3 := stay3 hm s4 t4; have t3 := take3 hm s4 t4
   stay1 hm (stay2 hm s3 t3) (take2 hm s3 t3)
 
+run_cmd Lean.logInfo s!"CLOCK 24 {← IO.monoMsNow}"
 /-- All rounds, from the test of the counter on. -/
 theorem rounds (n : Nat) (hc : c.toNat = 4 * (n + 1)) (h : ∀ c', Stay q r a0 a1 a3 m c' 0x134#32 (subs m.toNat (4 * (n + 1)) v)) :
     Stay q r a0 a1 a3 m c 0x150#32 v := by
@@ -203,9 +228,11 @@ end
 
 /-! ### The steps before the loop -/
 
+run_cmd Lean.logInfo s!"CLOCK 25 {← IO.monoMsNow}"
 theorem mask_toNat {S : Word} {s : Nat} (hs : S.toNat = s) (h : s < 32) : (S &&& 31#32).toNat = s := by
   rw [BitVec.toNat_and, hs]; exact (Nat.and_two_pow_sub_one_eq_mod s 5).trans (Nat.mod_eq_of_lt h)
 
+run_cmd Lean.logInfo s!"CLOCK 26 {← IO.monoMsNow}"
 /-- From the last block on: quotient bits below, remainder above. -/
 theorem last {d n s A : Nat} {R one x S r2 r4 r6 s0 s1 s2 : Word} {f : Flags} {x0 : Nat} (hd : 0 < d) (hs : S.toNat = s) (h32 : s < 32)
     (h1 : one.toNat = 2 ^ s) (hx0 : x0 < d * 2 ^ s) (hx : x.toNat = subs (d * 2 ^ s) s x0) (hR : R.toNat = 2 ^ s * A)
@@ -228,6 +255,7 @@ theorem last {d n s A : Nat} {R one x S r2 r4 r6 s0 s1 s2 : Word} {f : Flags} {x
 section
 variable {a0 a1 a3 m : Word} (hm : m.toNat < 2 ^ 31) {v : Nat} {r6 : Word}
 include hm
+run_cmd Lean.logInfo s!"CLOCK 27 {← IO.monoMsNow}"
 /-- The first of up to three single steps; the value is in r2. -/
 theorem single1 (h : ∀ (r2 x s0 s1 s2 : Word) (f : Flags), x.toNat = sub1 m.toNat v → Gives q r (0x100#32, ⟨a0, a1, r2, a3, m, x, r6, s0, s1, s2, f⟩))
     (x r5 s0 s1 s2 : Word) (f : Flags) (hx : x.toNat = v) (hv : v < m.toNat) : Gives q r (0xf6#32, ⟨a0, a1, x, a3, m, r5, r6, s0, s1, s2, f⟩) := by
@@ -243,6 +271,7 @@ theorem single1 (h : ∀ (r2 x s0 s1 s2 : Word) (f : Flags), x.toNat = sub1 m.to
     rw [← step_sub] at h2
     refine .br true rfl rfl h2 ?_
     exact h _ _ _ _ _ _ h1
+run_cmd Lean.logInfo s!"CLOCK 28 {← IO.monoMsNow}"
 theorem single2 (h : ∀ (r2 x s0 s1 s2 : Word) (f : Flags), x.toNat = sub1 m.toNat v → Gives q r (0x11c#32, ⟨a0, a1, r2, a3, m, x, r6, s0, s1, s2, f⟩))
     (r2 x s0 s1 s2 : Word) (f : Flags) (hx : x.toNat = v) (hv : v < m.toNat) : Gives q r (0x112#32, ⟨a0, a1, r2, a3, m, x, r6, s0, s1, s2, f⟩) := by
   subst hx
@@ -257,6 +286,7 @@ theorem single2 (h : ∀ (r2 x s0 s1 s2 : Word) (f : Flags), x.toNat = sub1 m.to
     rw [← step_sub] at h2
     refine .br true rfl rfl h2 ?_
     exact h _ _ _ _ _ _ h1
+run_cmd Lean.logInfo s!"CLOCK 29 {← IO.monoMsNow}"
 theorem single3 (h : ∀ (r2 x s0 s1 s2 : Word) (f : Flags), x.toNat = sub1 m.toNat v → Gives q r (0x12e#32, ⟨a0, a1, r2, a3, m, x, r6, s0, s1, s2, f⟩))
     (r2 x s0 s1 s2 : Word) (f : Flags) (hx : x.toNat = v) (hv : v < m.toNat) : Gives q r (0x124#32, ⟨a0, a1, r2, a3, m, x, r6, s0, s1, s2, f⟩) := by
   subst hx
@@ -273,6 +303,7 @@ theorem single3 (h : ∀ (r2 x s0 s1 s2 : Word) (f : Flags), x.toNat = sub1 m.to
     exact h _ _ _ _ _ _ h1
 end
 
+run_cmd Lean.logInfo s!"CLOCK 30 {← IO.monoMsNow}"
 set_option maxHeartbeats 2000000 in
 /-- `s` steps from the value `x`, which is below the shifted divisor `m`. -/
 theorem steps {d n s A : Nat} {R one x S m r5 r6 s0 s1 s2 : Word} {f : Flags} (hd : 0 < d) (hs : S.toNat = s) (h32 : s < 32)
@@ -345,19 +376,23 @@ theorem steps {d n s A : Nat} {R one x S m r5 r6 s0 s1 s2 : Word} {f : Flags} (h
 end
 
 
+run_cmd Lean.logInfo s!"CLOCK 31 {← IO.monoMsNow}"
 theorem ge_zero {a : Word} : Cond.ge.holds (subFlags a 0#32 (a - 0#32)) = !a.msb := by
   simp only [Cond.holds, subFlags, BitVec.sub_zero]; cases a.msb <;> simp
 
+run_cmd Lean.logInfo s!"CLOCK 32 {← IO.monoMsNow}"
 theorem one_shl {k : Nat} (hk : k < 32) : (1#32 <<< k).toNat = 2 ^ k := by
   have := Nat.pow_lt_pow_right (a := 2) (by omega) hk
   rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq]; simp only [BitVec.toNat_ofNat]
   rw [Nat.mod_eq_of_lt (a := 1) (by omega), Nat.one_mul, Nat.mod_eq_of_lt this]
+run_cmd Lean.logInfo s!"CLOCK 33 {← IO.monoMsNow}"
 theorem asr_pos {x : Word} (h : x.msb = false) : x.sshiftRight 31 = 0#32 := by
   apply BitVec.eq_of_toInt_eq
   rw [BitVec.toInt_sshiftRight, BitVec.toInt_eq_msb_cond, h]
   have : x.toNat < 2 ^ 31 := by
     rw [BitVec.msb_eq_decide] at h; have := of_decide_eq_false h; simp only [Nat.reduceSub] at this; omega
   simp only [Bool.false_eq_true, ↓reduceIte, Int.shiftRight_eq_div_pow, BitVec.toInt_zero]; omega
+run_cmd Lean.logInfo s!"CLOCK 34 {← IO.monoMsNow}"
 theorem asr_neg {x : Word} (h : x.msb = true) : x.sshiftRight 31 = 4294967295#32 := by
   apply BitVec.eq_of_toInt_eq
   rw [BitVec.toInt_sshiftRight, BitVec.toInt_eq_msb_cond, h]
@@ -367,22 +402,29 @@ theorem asr_neg {x : Word} (h : x.msb = true) : x.sshiftRight 31 = 4294967295#32
   simp only [↓reduceIte, Int.shiftRight_eq_div_pow]
   rw [show (4294967295#32).toInt = -1 by decide]; omega
 
+run_cmd Lean.logInfo s!"CLOCK 35 {← IO.monoMsNow}"
 theorem shr1 {m : Word} : (m >>> 1).toNat = m.toNat / 2 := by rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
+run_cmd Lean.logInfo s!"CLOCK 36 {← IO.monoMsNow}"
 theorem sub_fits {x m h : Word} (hm : m.toNat = 2 * h.toNat) (hx : x.toNat < m.toNat) (g : h.toNat ≤ x.toNat) :
     (x - h).toNat = x.toNat - h.toNat ∧ (x - h).toNat < h.toNat := by
   have := x.isLt; have := h.isLt
   have e : (x - h).toNat = x.toNat - h.toNat := by rw [BitVec.toNat_sub]; omega
   exact ⟨e, by omega⟩
+run_cmd Lean.logInfo s!"CLOCK 37 {← IO.monoMsNow}"
 theorem sub_wraps {x h : Word} (g : x.toNat < h.toNat) (h31 : h.toNat < 2 ^ 31) : 2 ^ 31 ≤ (x - h).toNat := by
   rw [BitVec.toNat_sub]; omega
+run_cmd Lean.logInfo s!"CLOCK 38 {← IO.monoMsNow}"
 theorem mi_zero {a : Word} : Cond.mi.holds (subFlags a 0#32 (a - 0#32)) = a.msb := by
   simp only [Cond.holds, subFlags, BitVec.sub_zero]
 
+run_cmd Lean.logInfo s!"CLOCK 39 {← IO.monoMsNow}"
 /-- The half step with a shifted divisor above 2^31, in three pieces. -/
 theorem half1 {R0 D N S m one x s0 s1 s2 : Word} {f : Flags} : ∃ f', srun udivCode 7 (0xc0#32, ⟨R0, D, N, S, m, one, x, s0, s1, s2, f⟩) =
     some (0xce#32, ⟨1#32 <<< ((31#32 &&& (S - 1#32)).toNat % 256), D, 31#32 &&& (S - 1#32), S - 1#32, m >>> 1, one, x, S - 1#32, s1, s2, f'⟩) := ⟨_, rfl⟩
+run_cmd Lean.logInfo s!"CLOCK 40 {← IO.monoMsNow}"
 theorem half2 {one' D y S' m' one x s1 s2 : Word} {f : Flags} : ∃ f', srun udivCode 5 (0xce#32, ⟨one', D, y, S', m', one, x, S', s1, s2, f⟩) =
     some (0xd8#32, ⟨one', D, x - m', (x - m').sshiftRight 31, m', one, x, S', (x - m').sshiftRight 31, one', f'⟩) := ⟨_, rfl⟩
+run_cmd Lean.logInfo s!"CLOCK 41 {← IO.monoMsNow}"
 theorem half3 {one' D y a3 S' m' one x : Word} {f : Flags} : srun udivCode 2 (0xd8#32, ⟨one', D, y, a3, m', one, x, S', a3, one', f⟩) =
     some (0xdc#32, ⟨one' &&& ~~~a3, D, y, a3, m', one, x, S', a3, one', subFlags y 0#32 (y - 0#32)⟩) := rfl
 
@@ -390,6 +432,7 @@ section
 variable {d n s : Nat} {D N : Word} (hD : D.toNat = d) (hd : 0 < d)
 include hD hd
 
+run_cmd Lean.logInfo s!"CLOCK 42 {← IO.monoMsNow}"
 set_option maxHeartbeats 1000000 in
 /-- The shifted divisor was above 2^31: one step has been done with half of it. `Z` is the quotient bit of that step. -/
 theorem half {S' one' m' one y Z a3 r6 s1 : Word} {f : Flags} {b : Nat} (hs : 1 ≤ s) (h32 : s < 32) (hS : S'.toNat = s - 1)

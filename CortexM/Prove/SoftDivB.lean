@@ -1,9 +1,11 @@
 import CortexM.Prove.SoftDivA
 namespace CortexM.Prove
 open CortexM.Machine
+set_option Elab.async false
 section
 variable {d n s : Nat} {D N : Word} (hD : D.toNat = d) (hd : 0 < d)
 include hD hd
+run_cmd Lean.logInfo s!"CLOCK 1 {← IO.monoMsNow}"
 set_option maxHeartbeats 400000 in
 /-- After the first subtraction. -/
 theorem after {R0 S m one x s0 s1 s2 : Word} {f : Flags} (h32 : s < 32) (hS : S.toNat = s) (hone : one.toNat = 2 ^ s) (hm : m.toNat = d * 2 ^ s)

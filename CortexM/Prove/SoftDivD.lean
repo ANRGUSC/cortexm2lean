@@ -1,12 +1,15 @@
 import CortexM.Prove.SoftDivA
 namespace CortexM.Prove
 open CortexM.Machine
+set_option Elab.async false
+run_cmd Lean.logInfo s!"CLOCK 1 {← IO.monoMsNow}"
 theorem divides {d n : Nat} {D N : Word} (hD : D.toNat = d) (hN : N.toNat = n) (hd : 0 < d) {r2 r3 r4 r5 r6 s0 s1 s2 : Word} {f : Flags} :
     Gives (n / d) (n % d) (0x6#32, ⟨N, D, r2, r3, r4, r5, r6, s0, s1, s2, f⟩) := by sorry
 /-! ### The call -/
 
 variable {E : Env} {img : Image} {G : List Seg} {C : List Mm} {Q : (Reg → Word) → List Mm → Prop}
 
+run_cmd Lean.logInfo s!"CLOCK 2 {← IO.monoMsNow}"
 set_option maxHeartbeats 1000000 in
 /-- A call of the routine at `t` with a divisor that isn't 0. `o` is the offset of the stack pointer in its segment `j`, less the 32 bytes that
 the routine uses. The rest of the run may use only what the routine promises: quotient, remainder and the saved registers. -/
@@ -90,7 +93,7 @@ theorem WP.udiv32 (hE : E.Ok img G) {t : Word} (hc : HasCode img t udivCode) {j 
       ((s'.mem o c').load .w (o + 24))) 13 (g.at (o + 12) + 20#32)) _ _ _ _ _
     rw [l4, l5, l6, l7, upd4, upd5, upd6, upd7, upd13, hq', hr', hw, show g.at (o + 12) + 20#32 = sp by
       rw [hsp]; simp only [Seg.at, BitVec.ofNat_add, BitVec.add_assoc]; rfl]
-    exact h ..
+    exact h _ _ _ _ _ _
   rcases hp with rfl | rfl | rfl
   · exact out _ (step 8 _ rfl _ rfl) (step 9 _ rfl _ rfl)
   · exact out _ (step 63 _ rfl _ rfl) (step 64 _ rfl _ rfl)
