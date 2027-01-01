@@ -494,6 +494,13 @@ theorem At.no {n d sh k : Nat} {a : Word} (w : Nat) (h : At n d sh a k) (c : ¬ 
   rw [shr_toNat] at c
   exact (Nat.div_lt_iff_lt_mul (Nat.two_pow_pos w)).1 (Nat.lt_of_not_le c)
 
+/-- The parts of the shift are added. -/
+theorem sum1 {h1 h2 h3 h4 h5 D N r5 r6 : Word} {f : Flags} : ∃ f', srun udivCode 7 (0x5e#32, ⟨h4, D, N, h3, h5, r5, r6, h3, h2, h1, f⟩) =
+    some (0x6c#32, ⟨h2 + h1 + h3 + h4, D, N, h2 + h1 + h3 + h4 + h5, h5, r5, h2 + h1, h3, h2, h1, f'⟩) := ⟨_, rfl⟩
+/-- The divisor is shifted and subtracted. -/
+theorem sum2 {r0 S D N r4 r6 s0 s1 s2 : Word} {f : Flags} : ∃ f', srun udivCode 4 (0x6c#32, ⟨r0, D, N, S, r4, 1#32, r6, s0, s1, s2, f⟩) =
+    some (0x74#32, ⟨r0, D, N, S, D <<< (S.toNat % 256), 1#32 <<< (S.toNat % 256), N - D <<< (S.toNat % 256), s0, s1, s2, f'⟩) := ⟨_, rfl⟩
+
 section
 variable {d n : Nat} {D N : Word} (hD : D.toNat = d) (hN : N.toNat = n) (hd : 0 < d)
 include hD hN hd
@@ -520,7 +527,10 @@ theorem found {h1 h2 h3 h4 h5 r6 a : Word} {f : Flags} {s : Nat} (h32 : s < 32) 
   have hone : (1#32 <<< ((h2 + h1 + h3 + h4 + h5).toNat % 256)).toNat = 2 ^ s := by rw [h256]; exact one_shl h32
   have e1 : n = d * 2 ^ s + (N - D <<< ((h2 + h1 + h3 + h4 + h5).toNat % 256)).toNat := by rw [hx]; omega
   have e2 : (N - D <<< ((h2 + h1 + h3 + h4 + h5).toNat % 256)).toNat < d * 2 ^ s := by rw [hx]; omega
-  refine .go 11 rfl ?_
+  obtain ⟨_, b1⟩ := sum1 (h1 := h1) (h2 := h2) (h3 := h3) (h4 := h4) (h5 := h5) (D := D) (N := N) (r5 := 1#32) (r6 := r6) (f := f)
+  refine .go 7 b1 ?_
+  obtain ⟨_, b2⟩ := sum2 (r0 := h2 + h1 + h3 + h4) (S := h2 + h1 + h3 + h4 + h5) (D := D) (N := N) (r4 := h5) (r6 := h2 + h1) (s0 := h3) (s1 := h2) (s2 := h1)
+  refine .go 4 b2 ?_
   exact after hD hd h32 hs hone hm e1 e2
 
 theorem fifth {h1 h2 h3 h4 a r5 s0 : Word} {f : Flags} {s : Nat} (h32 : s < 31) (hs : (h2 + h1 + h3 + h4).toNat = s) (h : At n d s a 2) :
