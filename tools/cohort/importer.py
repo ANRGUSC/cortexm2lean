@@ -71,6 +71,9 @@ class Image:
         self.marks = sorted(marks | {b for a, n, *_ in self.segs for b in (a, a + n)})
         self.sections = [(s['sh_addr'], s['sh_addr'] + s['sh_size']) for s in e.iter_sections() if s['sh_flags'] & 2 and s['sh_size']]
         self.code = [(s['sh_addr'], s['sh_addr'] + s['sh_size']) for s in e.iter_sections() if s['sh_flags'] & 4 and s['sh_size']]
+        # every allocated, writable section that is not empty: (address, size, thread-local)
+        self.wsecs = sorted((s['sh_addr'], s['sh_size'], bool(s['sh_flags'] & 0x400)) for s in e.iter_sections()
+                            if s['sh_flags'] & 3 == 3 and s['sh_size'])
         self.cs = capstone.Cs(capstone.CS_ARCH_ARM, capstone.CS_MODE_THUMB | capstone.CS_MODE_MCLASS)
         self.cs.detail = True
 
@@ -330,6 +333,21 @@ class Image:
                 out.append([a, b])
         return out
 
+    def start_data(self):
+        """The image's start data: every writable section of the ELF, whole, as (address, size), whatever the entry reaches.
+        Or a cause why this ELF has no such list. Then no theorem from start data is stated, and nothing else changes."""
+        out = []
+        for a, n, tls in self.wsecs:
+            if tls:
+                return 'a writable section is thread-local'
+            home = [s for s in self.segs if s[0] <= a and a + n <= s[0] + s[1]]
+            if len(home) != 1 or not home[0][3] & 2:
+                return 'a writable section is not in one writable segment'
+            if out and a < out[-1][0] + out[-1][1]:
+                return 'writable sections overlap'
+            out.append((a, n))
+        return out
+
     def summary(self):
         rs = self.ranges()
         seg = lambda a: self.seg(a)
@@ -352,6 +370,19 @@ def lean_chunk(im, r):
     return f"  ⟨{r['addr']:#010x}#32, {r['size']}, [{', '.join(hex(b) for b in blocks)}]⟩"
 
 
+def lean_start(im):
+    """The constant `startData` of CortexM/Machine/StartData.lean, or a comment that says why there is none.
+    The bytes come from the load segment, like those of the image."""
+    st = im.start_data()
+    if isinstance(st, str):
+        return f'\n-- No startData: {st}.\n'
+    body = '[' + ',\n'.join(lean_chunk(im, {'addr': a, 'size': n}) for a, n in st).strip() + ']'
+    return f'''
+/-- Every writable section of the ELF with its initial contents, whole. Generated from the ELF alone. -/
+def startData : List Chunk := {body}
+'''
+
+
 def lean_module(im, s, ns, extra=''):
     """The Lean value for this image, in the form of CortexM/Machine/Image.lean."""
     part = lambda w: '[' + ',\n'.join(lean_chunk(im, r) for r in s['ranges'] if r['writable'] == w).strip() + ']'
@@ -366,7 +397,7 @@ def image : Image where
   entry := {s['entry']:#010x}#32
   code := {part(False)}
   data := {part(True)}
-{extra}
+{lean_start(im)}{extra}
 end {ns}
 """
 

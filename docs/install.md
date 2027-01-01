@@ -23,6 +23,8 @@ quick start and of this page on a new machine.
 
 - `unconditional`: proved for all inputs of the contract, under the [assumptions](cohort.md#the-call-contract) of every call.
   Show yourself that some input meets the precondition, as the theorem `witness` in the example contract does. `prove` doesn't check it.
+- `start-data`: proved with one premise, that every writable section of the ELF holds its start values at the call. The exit code is 1.
+- `conditional`: proved for the start values of the globals that the function reaches only. The exit code is 1.
 - `contradicted`: Lean checked that the code breaks the contract on some input.
 - `inconclusive`: no result, with the cause. This says nothing about the code.
 - `unsupported`: the ELF was refused, with the reason.
