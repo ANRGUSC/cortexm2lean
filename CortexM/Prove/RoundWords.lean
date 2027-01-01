@@ -43,6 +43,15 @@ theorem funnel {a b : BitVec 32} {j k : Nat} (h : j + k = 32) : a >>> j ||| b <<
   · rw [BitVec.getLsbD_of_ge a _ (by omega)]; simp
 theorem funnel' {a b : BitVec 32} {j k : Nat} (h : j + k = 32) : b <<< k ||| a >>> j = a >>> j + b <<< k := by
   rw [BitVec.or_comm]; exact funnel h
+/-- The same as the shift right with the carry from the word above. -/
+theorem funnel1 {a b : BitVec 32} : (BitVec.ofBool (b.getLsbD 0) ++ a.extractLsb' 1 31 : BitVec 32) = a >>> 1 + b <<< 31 := by
+  rw [← funnel (by decide)]
+  apply BitVec.eq_of_getLsbD_eq; intro i hi
+  simp only [BitVec.getLsbD_append, BitVec.getLsbD_extractLsb', BitVec.getLsbD_or, BitVec.getLsbD_ushiftRight, BitVec.getLsbD_shiftLeft, BitVec.getLsbD_ofBool, hi]
+  by_cases h : i < 31
+  · simp [h]
+  · obtain rfl : i = 31 := by omega
+    simp
 /-- A number from its two halves. -/
 theorem of_halves {t a b : Nat} (h : t % 4294967296 = a) (h' : t / 4294967296 = b) : t = a + 4294967296 * b := by omega
 /-- What holds for every value with an equation holds for its value. -/
@@ -63,6 +72,8 @@ theorem ite_pair {α β : Type} {c : Prop} [Decidable c] {a a' : α} {b b' : β}
 /-- A borrow as a number. -/
 theorem not_decide_toNat (p : Prop) [Decidable p] : (!decide p).toNat = if p then 0 else 1 := by by_cases h : p <;> simp [h]
 
+theorem borrow_bit (p : Prop) [Decidable p] : BitVec.ofBool (!decide p) = if p then 0#1 else 1#1 := by by_cases h : p <;> simp [h]
+
 namespace Rounds
 
 /-- How many inputs are made up. A carry can be the same on a few of them by chance. -/
@@ -70,11 +81,13 @@ def samples : Nat := 8
 
 /-- A made-up number of `w` bits for the unknown with this name, the same on every run. -/
 def madeUp (name : Name) (w k : Nat) : Nat := Id.run do
-  let h := (toString name.eraseMacroScopes).foldl (fun h c => (h * 1000003 + c.toNat + 17) % 2 ^ 61) 1469598103
+  let mix (x : Nat) : Nat :=
+    let x := (x ^^^ (x >>> 30)) * 0xBF58476D1CE4E5B9 % 2 ^ 64
+    let x := (x ^^^ (x >>> 27)) * 0x94D049BB133111EB % 2 ^ 64
+    x ^^^ (x >>> 31)
+  let h := (toString name.eraseMacroScopes).foldl (fun h c => mix (h + c.toNat + 0x9E3779B97F4A7C15)) 1469598103
   let mut v := 0
-  for j in [0:w / 16 + 1] do
-    let x := ((h + 7919 * k + 104729 * j) * 2654435761 + (k + 3) * (h % 65521 + 11 * j + 5) * 40503) % 2 ^ 64
-    v := v * 65536 + (x >>> 23) % 65536
+  for j in [0:w / 64 + 1] do v := v * 2 ^ 64 + mix (h + (k + 1) * 0x9E3779B97F4A7C15 + j * 0xD1B54A32D192ED03)
   return v % 2 ^ w
 
 partial def width? (ty : Expr) : Option Nat :=
@@ -167,6 +180,15 @@ where
                                  two a[1]! a[2]! fun x k => let k := k % w; (x >>> k) ||| (x * 2 ^ (w - k)) % 2 ^ w
     | ``BitVec.ofBool, 1 | ``Bool.toNat, 1 => value a[0]!
     | ``Decidable.decide, 2 => value a[0]!
+    | ``BitVec.getLsbD, 3 => two a[1]! a[2]! fun x i => x >>> (min i 4096) % 2
+    | ``BitVec.msb, 2 => let some w := width?.num a[0]! | return none
+                         one a[1]! fun x => bit (2 ^ w ≤ 2 * x)
+    | ``BitVec.slt, 3 => let some w := width?.num a[0]! | return none
+                         two a[1]! a[2]! fun x y => bit (signed w x < signed w y)
+    | ``BitVec.sle, 3 => let some w := width?.num a[0]! | return none
+                         two a[1]! a[2]! fun x y => bit (signed w x ≤ signed w y)
+    | ``BitVec.ult, 3 => two a[1]! a[2]! fun x y => bit (x < y)
+    | ``BitVec.ule, 3 => two a[1]! a[2]! fun x y => bit (x ≤ y)
     | ``Bool.not, 1 | ``Not, 1 => one a[0]! (1 - ·)
     | ``Bool.and, 2 | ``And, 2 => two a[0]! a[1]! (· * ·)
     | ``Bool.or, 2 | ``Or, 2 => two a[0]! a[1]! (· ||| ·)

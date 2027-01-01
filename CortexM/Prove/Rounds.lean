@@ -141,8 +141,7 @@ partial def nameState (g : MVarId) (what : Named) (fuel : Nat := 64) : X MVarId 
   let (_, g) ← g.revert facts (preserveOrder := true)
   let g ← g.withContext do
     let ty ← instantiateMVars (← g.getType)
-    let ty := ty.replace fun e => if e == v then some (.bvar 0) else none
-    let P := Expr.lam `x wordTy ty .default
+    let P ← withLocalDeclD `x wordTy fun x => do mkLambdaFVars #[x] (ty.replace fun e => if e == v then some x else none)
     let all ← withLocalDeclD `n wordTy fun x => do withLocalDeclD `__name (← mkEq x v) fun h => do
       mkForallFVars #[x, h] (P.beta #[x])
     let m ← mkFreshExprSyntheticOpaqueMVar all
@@ -228,12 +227,19 @@ def proveMatch (prove : Expr → Y (Option Expr)) (ns : Array (Expr × Expr × F
       else pure (t, ← mkEqRefl t)
     let ask (p : Expr) : X (Option Expr) := do return (← (prove p).run #[]).1
     -- a word that is put together from the ends of two others is a sum
-    let (m0, hm) ← if (m'.find? fun e => e.isAppOf ``HOr.hOr).isSome then do
-        let ts ← ({} : SimpTheorems).addConst ``funnel
-        let ts ← ts.addConst ``funnel'
-        let r := (← simp m' (← Simp.mkContext (simpTheorems := #[ts]) (congrTheorems := ← getSimpCongrTheorems)) #[← Simp.getSimprocs]).1
-        pure (r.expr, ← mkEqSymm (← r.getProof))
-      else pure (m', ← mkEqRefl m')
+    let sums (e : Expr) : MetaM (Expr × Expr) := do
+      unless (e.find? fun e => e.isAppOf ``HOr.hOr || e.isAppOf ``BitVec.ofBool).isSome do return (e, ← mkEqRefl e)
+      let ts ← ({} : SimpTheorems).addConst ``funnel
+      let ts ← ts.addConst ``funnel'
+      let ts ← ts.addConst ``funnel1
+      let ts ← ts.addConst ``borrow_bit
+      let r := (← simp e (← Simp.mkContext (simpTheorems := #[ts]) (congrTheorems := ← getSimpCongrTheorems)) #[← Simp.getSimprocs]).1
+      return (r.expr, ← r.getProof)
+    let (t', ht) ← do
+      let (t1, h1) ← sums t'
+      pure (t1, ← mkEqTrans ht h1)
+    let (m0, hm) ← sums m'
+    let hm ← mkEqSymm hm
     let m1 := m'; let m' := m0
     let back (h : Expr) : MetaM Expr := do mkEqTrans (← mkEqTrans ht h) (mkExpectedPropHint hm (← mkEq m' m1))
     if let some h ← ask (← mkEq t' m') then return some (← back h)
@@ -327,6 +333,8 @@ def evaluate (prove : Expr → Y (Option Expr)) (T : Expr) (ctx : Simp.Context) 
   let table' := table
   let cache ← IO.mkRef seeds
   let failed ← IO.mkRef ({} : Std.HashSet Expr)
+  -- what was replaced by a word or a pair: the number before, and the equation
+  let before ← IO.mkRef ({} : Std.HashMap Expr (Expr × Expr))
   -- the words with the value of a number, and the proof
   let word? (t : Expr) : MetaM (Option (Expr × Expr)) := do
     if (← failed.get).contains t then return none
@@ -346,17 +354,60 @@ def evaluate (prove : Expr → Y (Option Expr)) (T : Expr) (ctx : Simp.Context) 
       pure ((ys.flatMap fun y => xs.map fun x => pairE x y).extract 0 4)
     if ms.contains t then return none
     for m in ms do
-      if let some h ← ((proveMatch prove ns t m).run cx).run' {} then return some (m, h)
+      if let some h ← ((proveMatch prove ns t m).run cx).run' {} then
+        before.modify (·.insert m (t, h))
+        return some (m, h)
+    -- the words inside say nothing about what they were: once more with the numbers that they stand for
+    let old ← before.get
+    let mut u := t; let mut pu ← mkEqRefl t   -- u = t
+    for (m, n, h) in old do
+      unless m.isAppOfArity ``HAdd.hAdd 6 && (u.find? (· == m)).isSome do continue
+      let f ← withLocalDeclD `z (mkConst ``Nat) fun z => do mkLambdaFVars #[z] (u.replace fun e => if e == m then some z else none)
+      let u' := f.beta #[n]
+      pu ← mkEqTrans (mkExpectedPropHint (← mkCongrArg f h) (← mkEq u' u)) pu
+      u := u'
+    if u != t then
+      for m in ms do
+        if let some h ← ((proveMatch prove ns u m).run cx).run' {} then
+          let h ← mkEqTrans (← mkEqSymm pu) h
+          before.modify (·.insert m (t, h))
+          return some (m, h)
     failed.modify (·.insert t)
     return none
   let decide (c : Expr) : MetaM (Option (Bool × Expr)) := do
     let t0 ← IO.monoMsNow
     -- a condition that no fact speaks of is open
     let vs := (collectFVars {} c).fvarSet
-    unless (← visibleFacts).any fun d => d.type.hasAnyFVar vs.contains do return none
-    let r ← (((decideP c).run #[]).run cx).run' {}
-    cmLog fun _ => return s!"condition: {match r.1 with | .yes _ => "yes" | .no _ => "no" | .open_ => "open"} in {(← IO.monoMsNow) - t0} ms"
-    match r.1 with
+    let facts ← visibleFacts
+    -- a fact about the name of a value that the test was made from: what the name stands for, if that is about the words of `c`
+    let mut more : Array (Expr × Expr) := #[]
+    for d in facts do
+      let P ← instantiateMVars d.type
+      let mut P' := P
+      let mut pf := d.toExpr
+      for (x, v, h) in ns.reverse do
+        if P'.containsFVar x.fvarId! && !vs.contains x.fvarId! && v.hasAnyFVar vs.contains then
+          pf ← mkEqMP (← mkCongrArg (← mkLambdaFVars #[x] P') (mkFVar h)) pf
+          P' := P'.replaceFVar x v
+          pf := mkExpectedPropHint pf P'
+      if P' != P then more := more.push (P', pf)
+    unless !more.isEmpty || facts.any fun d => d.type.hasAnyFVar vs.contains do return none
+    let plain (c : Expr) : MetaM Decision := return (← (((decideP c).run #[]).run cx).run' {}).1
+    let _ : Inhabited Decision := ⟨.open_⟩
+    let first ← if facts.any fun d => d.type.hasAnyFVar vs.contains then plain c else pure .open_
+    let r ← match first with
+      | .yes h => pure (Decision.yes h)
+      | .no h => pure (Decision.no h)
+      | .open_ =>
+        if more.isEmpty then pure Decision.open_ else
+        withLocalDeclsD (more.map fun (P, _) => (`hname, fun _ => pure P)) fun hs => do
+          let close (h : Expr) : MetaM Expr := return (← mkLambdaFVars hs h).beta (more.map (·.2))
+          match ← plain c with
+          | .yes h => return Decision.yes (← close h)
+          | .no h => return Decision.no (← close h)
+          | .open_ => return Decision.open_
+    cmLog fun _ => return s!"condition: {match r with | .yes _ => "yes" | .no _ => "no" | .open_ => "open"} in {(← IO.monoMsNow) - t0} ms"
+    match r with
     | .yes h => return some (true, h)
     | .no h => return some (false, h)
     | .open_ => return none
@@ -412,6 +463,9 @@ def evaluate (prove : Expr → Y (Option Expr)) (T : Expr) (ctx : Simp.Context) 
     let st ← stuck.get
     if !st.isEmpty then
       if st.contains e then return .done { expr := e }
+      if let some (_, a, _) := e.eq? then if st.contains a then
+        stuck.modify (·.insert e)
+        return .done { expr := e }
       if e.isApp && !(e.getAppFn.constName?.any logic.contains) && e.getAppArgs.any st.contains then
         stuck.modify (·.insert e)
         return .done { expr := e }
