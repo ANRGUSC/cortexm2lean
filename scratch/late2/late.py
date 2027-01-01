@@ -88,7 +88,7 @@ end {name}
 def build(out, name, p):
     src = C[name][0]
     o = out / f'{src}-{p}.o'
-    sp.run([os.environ.get('CLANG', 'clang'), '-Os', '-ffreestanding', '-fno-builtin', '-ffunction-sections', f'--target={TARGET[p]}', '-c', D / f'src/{src}.c', '-o', o], check=True)
+    sp.run([os.environ.get('CLANG', 'clang'), '-std=c99', '-O2', '-ffreestanding', '-fno-builtin', '-ffunction-sections', f'--target={TARGET[p]}', '-c', D / f'src/{src}.c', '-o', o], check=True)
     sp.run([os.environ.get('LLD', 'ld.lld'), '-static', '--gc-sections', '--build-id=none', '-T', ROOT / 'bench/image.ld', '-e', src, '-u', src, o, '-o', out / f'{name}-{p}.elf'], check=True)
 
 
