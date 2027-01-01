@@ -551,6 +551,12 @@ def wireRoot (e : Expr) : Bool :=
   | (``BitVec.setWidth, #[_, _, a]) => inner a
   | _ => false
 
+/-- A mask stands on the right, where the other rules look for it. -/
+simproc_decl maskFlip ((_ &&& _ : BitVec _)) := fun e => do
+  let (``HAnd.hAnd, #[_, _, _, _, a, b]) := e.getAppFnArgs | return .continue
+  unless (wordLit? a).isSome && (wordLit? b).isNone do return .continue
+  return .visit { expr := ← mkAppM ``HAnd.hAnd #[b, a], proof? := some (← mkAppM ``BitVec.and_comm #[a, b]) }
+
 def wireStep (e : Expr) : Simp.SimpM Simp.Step := do
   unless wireRoot e do return .continue
   let some (new, h) ← wireNorm e | return .continue
@@ -566,6 +572,8 @@ simproc_decl wireSet (BitVec.setWidth _ _) := wireStep
 
 example (x y : BitVec 32) : ((x &&& 0xffff00ff#32) ||| ((y.setWidth 8).setWidth 32 <<< 8)).extractLsb' 8 16 = (x.extractLsb' 16 8 ++ y.setWidth 8 : BitVec 16) := by
   simp only [wireOr, wireAnd, wireExt, wireSet, wireShl, wireApp]
+-- a mask that keeps only zeros gives 0, on either side
+example (x : BitVec 32) : 7#32 &&& BitVec.setWidth 32 (BitVec.setWidth 8 (x <<< 3)) = 0#32 := by simp only [maskFlip, wireAnd]
 example (x : BitVec 64) : ((x <<< 8) >>> 16) &&& 0xf0#64 = (x.extractLsb' 12 4).setWidth 64 <<< 4 := by
   simp only [wireOr, wireAnd, wireExt, wireSet, wireShl, wireShr, wireApp]
 -- a 64-bit value in two words: bytes of both halves put together again

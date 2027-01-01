@@ -23,6 +23,8 @@ structure LoopStat where
   /-- heads at which a summary was used -/
   used : List Nat := []
   trials : Nat := 0
+  /-- a loop that has a summary was unrolled -/
+  unrolled : Bool := false
   /-- how often one path left the same branch open, at most -/
   opens : Nat := 0
   deriving Inhabited
@@ -55,6 +57,11 @@ structure Cx where
   /-- another way to prove the whole goal, tried once when there are many paths. It throws if it has the proof, and stops when the run that
   asks for it has failed -/
   other : IO.Ref (Option (IO.Ref (Option Exception) → IO.Ref (Option (Task Unit)) → MetaM Unit))
+  /-- the run with summaries from the start and the rules of `Cx.late`, as one more way to prove the whole goal: tried once, when unrolling has made
+  more paths than one loop can -/
+  lateTry : IO.Ref (Option (IO.Ref (Option Exception) → IO.Ref (Option (Task Unit)) → MetaM Unit))
+  /-- this is that run: words are kept in the normal form of their bits, and linear arithmetic starts with the facts near the goal -/
+  late : Bool := false
   /-- that run, once it has started. The paths of this one wait for it: there are two cores -/
   hold : IO.Ref (Option (Task Unit))
 
