@@ -1,6 +1,6 @@
 #!/bin/bash
-# Review functions, same machine: run.sh PROFILE "base head" NAME...   Scratch, not for merging.
-p=$1; sides=$2; shift 2; B=631d056f50625b170d54b410847ba71bc4bd3676; H=$PWD; W=$(mktemp -d)
+# Review functions, same machine: run.sh PROFILE base,head NAME,NAME...   Scratch, not for merging.
+p=$1; sides=${2//,/ }; names=${3//,/ }; B=631d056f50625b170d54b410847ba71bc4bd3676; H=$PWD; W=$(mktemp -d)
 if [[ $sides == *base* ]]; then
   git cat-file -e $B 2>/dev/null || git fetch -q --depth 1 https://github.com/ANRGUSC/cortexm2lean $B
   git worktree add -q --detach $W/base $B || { echo "no base"; exit 1; }
@@ -20,4 +20,4 @@ P
   grep -hE 'path end|runs:|cut: (no|one|the)|bounds: (numbers|runs|false)|block rule|stride ' $W/$s-$n.trace 2>/dev/null | cut -c1-220 | sort | uniq -c | head -14 | sed "s/^/$s $n /" >> $ADHOC_OUT/trace.txt
 }
 export -f one; export H W p ADHOC_OUT
-for n in "$@"; do for s in $sides; do echo $s $n; done; done | xargs -P 2 -L 1 bash -c 'one $0 $1'
+for n in $names; do for s in $sides; do echo $s $n; done; done | xargs -P 2 -L 1 bash -c 'one $0 $1'
