@@ -531,6 +531,7 @@ def firstFacts : MetaM (List (Expr × Array FVarId)) := do
 
 /-- Linear arithmetic with all facts of the context. Words are read as numbers. -/
 def omegaProve (p : Expr) : Y (Option Expr) := do
+  let join := (← readThe Cx).join
   modifyThe ES fun s => { s with omegas := s.omegas + 1 }
   -- only facts that are linked to the goal through common variables
   let mut known : FVarIdSet := (collectFVars {} (← instantiateMVars p)).fvarSet
@@ -651,7 +652,7 @@ def omegaProve (p : Expr) : Y (Option Expr) := do
       unless sums.isEmpty do
         if let some r ← core (sums ++ clz ++ fs) p 200000 then return some r
         fs := sums ++ fs
-    let quots ← quotFacts raw (fun p => core fs0 p) (← readThe Cx).join
+    let quots ← quotFacts raw (fun p => core fs0 p) join
     let quots ← quots.mapM fun h => do
       let (q, _) ← simp (← inferType h) c procs
       match q.proof? with | some e => mkEqMP e h | none => pure h
