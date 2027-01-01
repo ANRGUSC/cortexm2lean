@@ -2,7 +2,9 @@
 
 *Made by `bench/scorecard.py` from the files in `evidence/`. Don't edit it by hand.*
 
-Six measures of the CC2Lean scorecard, version 1, on the 50 shared development functions and 5 development programs. The two profiles are separate rows, and nothing is averaged. **Held-out half: not run yet.**
+Six measures of the CC2Lean scorecard, version 1.1, on the 50 shared development functions and 5 development programs. The two profiles are separate rows, and nothing is averaged. **Held-out half: not run yet.**
+
+Version 1.1 was adopted on 2026-12-31, after development results were known. It changes one thing: functions proved from the start data of their image are a class of their own, `start-data`, shown beside measure 4 and never added to it.
 
 | Profile | 1 Instruction semantics | 1, modelled only | 2 Exact-byte import | 3 Reference agreement | 4 Checked properties | 5 Complete guarantees, automatic | 5, assisted | 6 Proof admission |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -16,12 +18,12 @@ Six measures of the CC2Lean scorecard, version 1, on the 50 shared development f
 
 ## Labels of measure 4
 
-| Profile | unconditional | restricted | conditional | contradicted | unsupported | inconclusive |
-| --- | --- | --- | --- | --- | --- | --- |
-| ARMv6-M | 23 | 0 | 0 | 2 | 0 | 25 |
-| ARMv7-M | 28 | 0 | 0 | 2 | 0 | 20 |
+| Profile | unconditional | start-data | restricted | conditional | contradicted | unsupported | inconclusive |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| ARMv6-M | 23 | 0 | 0 | 0 | 2 | 0 | 25 |
+| ARMv7-M | 28 | 0 | 0 | 0 | 2 | 0 | 20 |
 
-Contradicted means that Lean checked a proof that the code breaks its contract on some input, because the original code disagrees with its own documentation. The input can be given by hand (`evidence/proofs-dev.json` says which). Conditional means that the proof needs the values that the ELF gives to writable globals. Unconditional proofs hold for any values.
+Contradicted means that Lean checked a proof that the code breaks its contract on some input, because the original code disagrees with its own documentation. The input can be given by hand (`evidence/proofs-dev.json` says which). Unconditional proofs hold for any values of writable globals. Start-data means that the theorem has exactly one premise, the same for every function: every writable section of the ELF, whole, holds its start values at the call. It says nothing about other states, and nothing checks that a caller is in such a state. The judge gives this label to that one statement only. A proof with any other premise is conditional and is not counted.
 
 The 5 minutes cover proof, witness and search for a counterexample. After that, a separate process checks each finished theorem once more. On ARMv6-M this took at most 61.4 seconds. On ARMv7-M this took at most 40.2 seconds.
 
