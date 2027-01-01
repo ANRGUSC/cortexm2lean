@@ -424,9 +424,9 @@ end rs
                     if want == 'contradicted':
                         self.assertEqual((row['claim'], set(row['axioms'])), ('fails', core.AXIOMS))
 
-    def example(self, name, change=None, contract=None):
+    def example(self, name, change=None, contract=None, elf=None):
         """The tool on the ARMv7-M code of an example, after a change of its ELF or of its contract."""
-        elf = (EX / f'elf/{name}-armv7m.elf').read_bytes()
+        elf = (elf or EX / f'elf/{name}-armv7m.elf').read_bytes()
         text = (EX / f'contracts/{name}.lean').read_text()
         if change:
             at, old, new = change
@@ -465,6 +465,40 @@ end rs
                 self.assertNotEqual(rc, 0)
                 self.assertIn(row['label'], ('inconclusive', 'contradicted'))
                 self.assertNotIn(row.get('cause'), ('time limit', 'memory limit', core.REFUSED), row)
+
+    def test_sorted_runs(self):
+        """A contract that gives its result by 270 sorted runs, against a table of 8192 entries. One run with another value, one start that is off by
+        one, another result outside, and one wrong entry of the table have no proof, and not for lack of time or memory. With a table in writable
+        memory, where the image has a function that writes to it, the result doesn't follow for any contents of that memory.
+        (The proof of the unchanged example is in examples/functions/run.py.)"""
+        from elftools.elf.elffile import ELFFile
+        with open(EX / 'elf/tide_mark-armv7m.elf', 'rb') as f:
+            s = ELFFile(f).get_section_by_name('.rodata')
+            at, data = s['sh_offset'], s.data()
+        self.assertEqual(len(data), 8192)
+        cases = {
+            'one run has another value': dict(name='tide_mark', contract=('(3447, 7)', '(3447, 1)')),
+            'one run starts one later': dict(name='tide_mark', contract=('(5537, 5)', '(5538, 5)')),
+            'another result outside': dict(name='tide_mark', contract=('else 0', 'else 1')),
+            'one wrong entry': dict(name='tide_mark', change=(at + 5000, data[5000:5001], bytes([data[5000] ^ 1]))),
+            'a table that can change': dict(name='tier_staged', elf=ROOT / 'tests/fixtures/runs/writable.elf')}
+        for what, case in cases.items():
+            with self.subTest(what):
+                rc, row = self.example(**case)
+                self.assertNotEqual((rc, row['label']), (0, 'unconditional'))
+                self.assertIn(row['label'], ('inconclusive', 'contradicted', 'conditional'))
+                self.assertNotIn(row.get('cause'), ('time limit', 'memory limit', core.REFUSED), row)
+
+    def test_runs_in_several_lists(self):
+        """The contract of `seat_zone` with its 300 runs in three lists, each shorter than the length from which a list counts as long: it proved
+        before there was a rule for sorted runs, which doesn't fit here (the runs are about half of the argument), and has to go on proving."""
+        text = (EX / 'contracts/seat_zone.lean').read_text()
+        old = re.search(r'def zones : List \(Nat × Nat\) := \[(.*?)\]\n', text, re.S)
+        runs = re.findall(r'\(\d+, ?\d+\)', old[1])
+        self.assertEqual(len(runs), 300)
+        parts = ''.join(f"def {n} : List (Nat × Nat) := [{', '.join(runs[100 * i:100 * i + 100])}]\n" for i, n in enumerate(('front', 'middle', 'back')))
+        rc, row = self.example('seat_zone', contract=(old[0], parts + 'def zones : List (Nat × Nat) := front ++ middle ++ back\n'))
+        self.assertEqual((rc, row['label']), (0, 'unconditional'), row)
 
     def test_failed_compile_leaves_nothing(self):
         with tempfile.TemporaryDirectory() as t:
