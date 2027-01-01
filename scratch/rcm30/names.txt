@@ -32,3 +32,5 @@ w_ram
 g_wrap
 w_wrap2
 w_step
+r_true
+r_false

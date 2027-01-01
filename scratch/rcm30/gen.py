@@ -125,10 +125,17 @@ C.append(f'static const w_wrap_r wrap_b[45] = {{{",".join(f"{{{i % 9},70000,{800
 wrap('g_wrap', e); e2 = list(e); e2[q] = 0x0AAAAAAB; wrap('w_wrap2', e2)
 e3 = list(e); e3[q] = e[q] + 1 if e[q] < 44 else 0; wrap('w_step', e3)
 
+# a writable table of 1024 entries, 260 runs: true and false for the start values. Never unconditional; the false one never start-data either
+l = steps(260, 1024); arr('r_true_t', 'uint8_t', [last(l, i, 2) for i in range(1024)], ''); m = list(l)
+j = next(i for i in range(100, 259) if m[i + 1][0] - m[i][0] > 2); m[j] = (m[j][0] + 1, m[j][1])
+C.append('void r_set(uint32_t i, uint8_t v) { if (i < 1024) r_true_t[i] = v; }')
+for n, q in (('r_true', l), ('r_false', m)):
+    C.append(f'uint32_t {n}(uint32_t x) {{ return x < 1024 ? r_true_t[x] : 0; }}'); lean(n, lst('hives', q) + F, 'if m < 1024 then at_ hives 2 m else 0')
+
 (D / 'own.c').write_text('\n'.join(C) + '\n')
 for p, t in (('armv6m', 'thumbv6m-none-eabi'), ('armv7m', 'thumbv7m-none-eabi')):
     sp.run(['clang', '-Os', '-ffreestanding', '-fno-builtin', '-ffunction-sections', '-fdata-sections', f'--target={t}', '-c', D / 'own.c', '-o', f'/tmp/rcm30-{p}.o'], check=True)
     for n in NAMES:
-        keep = ['-u', 'w_ram_set'] if n == 'w_ram' else []
+        keep = ['-u', 'w_ram_set'] if n == 'w_ram' else ['-u', 'r_set'] if n[:2] == 'r_' else []
         sp.run(['ld.lld', '-static', '--gc-sections', '--build-id=none', '-T', D.parents[1] / 'bench/image.ld', '-e', n, '-u', n, *keep, f'/tmp/rcm30-{p}.o', '-o', X / f'{n}-{p}.elf'], check=True)
 (D / 'names.txt').write_text('\n'.join(NAMES) + '\n'); print(len(NAMES), *NAMES)
