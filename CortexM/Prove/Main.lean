@@ -1,6 +1,7 @@
 import CortexM.Prove.LoopCell
 import CortexM.Prove.Lists
 import CortexM.Prove.TruthTac
+import CortexM.Prove.SoftDiv
 /-! The tactic `prove_contract` for goals `MeetsContract image signature contract`. -/
 namespace CortexM.Prove
 open CortexM.Machine CC2Lean
@@ -78,7 +79,7 @@ unsafe def mkCx (imgE : Expr) : MetaM Cx := do
       sctx := sctx.setSimpTheorems (sctx.simpTheorems.push (← ({} : SimpTheorems).add (.fvar d.fvarId) #[] d.toExpr))
   let mut own : Simp.Simprocs := {}
   for n in #[``divLt, ``divLe, ``linAdd, ``linSub, ``linNeg, ``litFirst, ``msbLit, ``extApp, ``setApp, ``shrApp, ``maskLit, ``andMasks, ``orMask] do own ← own.add n true
-  return { image, imgE, sctx, procs := #[procs, own], failed := ← IO.mkRef none, running := ← IO.mkRef none, asked := ← IO.mkRef {}, askedCell := ← IO.mkRef {}, cellRun := ← IO.mkRef false, stat := ← IO.mkRef {}, ends := ← IO.mkRef 0, other := ← IO.mkRef none, hold := ← IO.mkRef none }
+  return { image, imgE, sctx, procs := #[procs, own], failed := ← IO.mkRef none, running := ← IO.mkRef none, asked := ← IO.mkRef {}, askedCell := ← IO.mkRef {}, cellRun := ← IO.mkRef false, stat := ← IO.mkRef {}, ends := ← IO.mkRef 0, other := ← IO.mkRef none, hold := ← IO.mkRef none, divSplits := ← IO.mkRef 0, divSeen := ← IO.mkRef false }
 
 /-- Names of the definitions that a contract is made of. -/
 partial def ownDefs (n : Name) : MetaM (Array Name) := do
@@ -802,6 +803,149 @@ def joinCall (cont : MVarId → X Unit) (g : MVarId) (w : WPv) (a len : Nat) (d 
 /-- Paths that are proved one by one before `otherRun` is tried. -/
 def pathsFirst : Nat := 16
 
+/-- Up to this divisor a remainder that comes into a bit operation is split into its values (`restSplit`): not more paths than are proved one by one
+in any case. -/
+def smallDivisor : Nat := pathsFirst
+
+/-- Whether the image has the division routine of `SoftDiv.lean` at `a`: compared here, and checked by the kernel where it is used. -/
+def udivAt (a : Nat) : X Bool := do
+  let mut k := 0
+  for x in Udiv.udivCode do
+    let (some i, some (i', len)) := (x, ← peek (a + 2 * k)) | return false
+    unless i' == i && len == 2 do return false
+    k := k + 1
+  return true
+
+/-- The word `z` if `e` is its absolute value without a branch, `(z ^^^ z >>> 31) - z >>> 31` with the sign shifted in (`Udiv.absw`), with the proof. -/
+def absOf? (e : Expr) : MetaM (Option (Expr × Expr)) := do
+  let (``HSub.hSub, #[_, _, _, _, m, s]) := e.getAppFnArgs | return none
+  let (``HXor.hXor, #[_, _, _, _, z, s']) := m.getAppFnArgs | return none
+  unless s == s' && s.isAppOfArity ``BitVec.sshiftRight 3 && s.appFn!.appArg! == z && natLit? s.appArg! == some 31 do return none
+  let a := mkApp (mkConst ``Udiv.absw) z
+  unless ← isDefEq e (mkApp6 (mkConst ``HSub.hSub [0, 0, 0]) wordTy wordTy wordTy e.getAppArgs[3]! m s) do return none
+  return some (z, ← mkExpectedTypeHint (← mkEqRefl e) (← mkEq e a))
+
+/-- The run is at the start of the division routine: go on at its return with quotient and remainder (`Udiv.call`). Absolute values of two words
+are divided as the signed division of those words. `none`: the code is run as any other, because the divisor may be 0, or the stack pointer has
+no known place in its segment. -/
+def divCall (g : MVarId) (w : WPv) (a : Nat) : X (Option (Array MVarId)) := do
+  let some it ← getBitVecValue? w.it | return none
+  unless w.r.isAppOfArity ``regs 16 && it.2.toNat == 0 do return none
+  let st ← get
+  let saved ← Meta.saveState
+  try
+    let hc ← match (← get).divs[a]? with
+      | some n => pure (mkConst n)
+      | none => do
+        let p ← mkEq (mkAppN (mkConst ``Udiv.checkCode) #[(← read).imgE, wordLit a, mkNatLit 0, mkConst ``Udiv.udivCode]) (mkConst ``true)
+        let n ← mkAuxLemma [] p boolRfl
+        modify fun s => { s with divs := s.divs.insert a n }
+        pure (mkConst n)
+    let rs := w.r.getAppArgs
+    let n := rs[0]!; let d := rs[1]!
+    g.withContext do
+      let signs : X (Option (Expr × Expr × Expr × Expr × Bool × Bool × Expr × Expr)) := do
+        let some (y, hy) ← absOf? d | return none
+        -- a literal below 2^31, or 2^31 itself, is its own absolute value
+        let some (x, hx) ← (do
+          if (wordLit? n).isSome then return some (n, ← decideChecked (← mkEq n (mkApp (mkConst ``Udiv.absw) n)))
+          absOf? n : MetaM (Option (Expr × Expr))) | return none
+        let sign (z : Expr) : X (Bool × Expr) := do
+          let p ← mkEq (mkApp2 (mkConst ``BitVec.msb) (mkNatLit 32) z) (mkConst ``true)
+          match (← (decideP p).run #[]).1 with
+          | .yes h => return (true, ← mkOfEqTrue h)
+          | .no h => return (false, ← mkAppM ``eq_false_of_ne_true #[← mkAppM ``of_eq_false #[h]])
+          | .open_ => want (.cond p) m!"sign of an argument"
+        let (bx, px) ← sign x
+        let (b_y, py) ← sign y
+        return some (x, hx, y, hy, bx, b_y, px, py)
+      cmLog fun _ => return s!"division at {a}: {← ppExpr n} by {← ppExpr d}"
+      let sg ← signs
+      cmLog fun _ => return s!"division at {a}: signs {sg.map fun (_, _, _, _, a, b, _) => (a, b)}"
+      let nonzero (e : Expr) : X Expr := do
+        let .no h := (← (decideP (← mkEq e (wordLit 0))).run #[]).1 | throwError "division: the divisor may be 0"
+        mkAppM ``of_eq_false #[h]
+      let hd ← match sg with
+        | none => nonzero d
+        | some (_, _, y, hy, _) => mkAppM ``Udiv.absw_ne #[hy, ← nonzero y]
+      let rest : IO.Ref (Option Expr) ← IO.mkRef none
+      let act : Y Expr := do
+        let hE ← findOk w.E
+        let (x, _) ← resolve w (mkApp w.r (toExpr (13 : Reg)))
+        let .inr s := x | throwError "division: stack pointer outside the segments"
+        let some N := s.offN | throwError "division: stack pointer"
+        unless 32 ≤ N do throwError "division: stack"
+        let o := mkNatLit (N - 32)
+        let args ← memArgs w { s with off := o } 32
+        let some hG := args.lookup `hG | throwError "division"
+        let some hC := args.lookup `hC | throwError "division"
+        let some room := args.lookup `hn | throwError "division"
+        let align ← modProof { s with off := o } 4
+        let some lr := wordLit? rs[14]! | throwError "division: return address"
+        let ret := wordLit (lr / 2 * 2)
+        let hsp ← mkExpectedTypeHint s.hea (← mkEq rs[13]! (mkApp2 (mkConst ``Seg.at) s.g (mkApp6 (mkConst ``HAdd.hAdd [0, 0, 0]) (mkConst ``Nat) (mkConst ``Nat) (mkConst ``Nat)
+          (← synthInstance (← mkAppM ``HAdd #[mkConst ``Nat, mkConst ``Nat, mkConst ``Nat])) o (mkNatLit 32))))
+        let hret ← mkExpectedTypeHint (← mkEqRefl ret) (← mkEq (← mkAppM ``HAnd.hAnd #[rs[14]!, wordLit 0xFFFFFFFE]) ret)
+        let nm : List (Name × Expr) := [(`hE, hE), (`t, wordLit a), (`hc, ← mkAppM ``Udiv.hasCode_of #[hc]), (`j, mkNatLit s.k), (`o, o), (`g, s.g), (`c, s.c),
+          (`n, n), (`d, d), (`a2, rs[2]!), (`a3, rs[3]!), (`a4, rs[4]!), (`a5, rs[5]!), (`a6, rs[6]!), (`a7, rs[7]!), (`a8, rs[8]!), (`a9, rs[9]!), (`a10, rs[10]!), (`a11, rs[11]!),
+          (`a12, rs[12]!), (`sp, rs[13]!), (`lr, rs[14]!), (`a15, rs[15]!), (`ret, ret), (`f, w.f), (`hd, hd), (`hG, hG), (`hC, hC), (`hsp, hsp), (`room, room), (`align, align),
+          (`hlr, boolRfl), (`hret, hret), (`E, w.E), (`img, (← read).imgE), (`G, w.G), (`C, w.C), (`Q, w.Q)]
+        let split := sg.isNone && !n.hasLooseBVars && (wordLit? n).isNone && (wordLit? d).isSome
+        let nm := if let (true, some m) := (split, wordLit? d) then (`m, mkNatLit m) :: nm else nm
+        let nm ← if let (true, some m) := (split, wordLit? d) then pure ((`hm, ← mkExpectedTypeHint (← mkEqRefl (mkNatLit m)) (← mkEq (← mkAppM ``BitVec.toNat #[d]) (mkNatLit m))) :: nm) else pure nm
+        let nm ← if !split then pure nm else do
+          let fs ← (List.range 8).mapM fun i => do
+            let body ← kabstract rs[i + 4]! n
+            return (Name.mkSimple s!"e{i + 4}", mkLambda `z .default wordTy body)
+          pure (fs ++ nm)
+        let c := mkConst (if split then ``Udiv.call_split else if sg.isNone then ``Udiv.call_named else ``Udiv.call)
+        let (ms, _, _) ← forallMetaTelescope (noMData (← inferType c))
+        for m in ms do
+          let nm' := (← m.mvarId!.getDecl).userName
+          if let some v := nm.lookup nm' then m.mvarId!.assign v
+        for m in ms do
+          if ← m.mvarId!.isAssigned then continue
+          let ty ← instantiateMVars (← m.mvarId!.getType)
+          unless ty.isForall do throwError "division: argument {(← m.mvarId!.getDecl).userName}"
+          let body ← forallTelescope ty fun xs b => do
+            let some w1 := wp? b | throwError "division: no state"
+            match sg with
+            | none =>
+              let hn ← next w b
+              if split && ((wordLit? d).getD 0) ≤ smallDivisor then rest.set (some xs[1]!)
+              mkLambdaFVars xs hn
+            | some (x, hx, y, hy, bx, b_y, px, py) =>
+              -- the results as the signed division has them
+              let sd := mkApp3 (mkConst ``BitVec.sdiv) (mkNatLit 32) x y
+              let sr := mkApp3 (mkConst ``BitVec.srem) (mkNatLit 32) x y
+              let neg (e : Expr) : MetaM Expr := mkAppM ``Neg.neg #[e]
+              let q ← if bx == b_y then pure sd else neg sd
+              let r ← if bx then neg sr else pure sr
+              let nm := match bx, b_y with | false, false => ``Udiv.abs_pp | false, true => ``Udiv.abs_pn | true, false => ``Udiv.abs_np | true, true => ``Udiv.abs_nn
+              let h := mkAppN (mkConst nm) #[n, d, x, y, hx, hy, px, py]
+              let rs1 := w1.r.getAppArgs
+              let w2 := { w1 with r := mkAppN (mkConst ``regs) (#[q, r] ++ rs1.extract 2 16) }
+              let hn ← next w2 w2.expr
+              mkLambdaFVars xs (mkAppN (mkConst ``Udiv.results) (#[w1.E, w1.G, w1.C, w1.Q, n, d, q, r] ++ rs1.extract 2 16 ++ #[w1.pc, w1.f, h, hn]))
+          m.mvarId!.assign body
+        instantiateMVars (mkAppN c ms)
+      let (pf, new) ← act.run #[]
+      g.assign (← mkExpectedTypeHint pf (← g.getType))
+      cmLog fun _ => return s!"division at {a}: {if sg.isSome then "signed" else "unsigned"}"
+      if let some r := ← rest.get then modify fun s => { s with rests := r.fvarId! :: s.rests }
+      return some new
+  catch ex =>
+    let wt := (← get).want
+    saved.restore
+    set { st with want := none }
+    cmLog fun _ => return s!"division at {a} not used: {← ex.toMessageData.toString}; of {← g.withContext (ppExpr w.r.getAppArgs[0]!)} by {← g.withContext (ppExpr w.r.getAppArgs[1]!)}"
+    match wt with
+    | some (.cond p) => splitFor g (.cond p)
+    | _ => return none
+
+/-- Case splits inside the division routine before `otherRun` is tried. Its paths are as many as the quotients. -/
+def divSplitsFirst : Nat := 4
+
 /-- At the end of a path. In a function that calls a routine whose paths could be joined, the paths multiply; after `pathsFirst` of them the other
 way is tried, once. If it fails, this path goes on as if nothing had happened. Whichever thread gets here asks: the long branch may be in either. -/
 def pathEnd : X Unit := do
@@ -811,6 +955,31 @@ def pathEnd : X Unit := do
   if n < pathsFirst || !(← get).called.any (·.2) then return
   let some act ← cx.other.modifyGet fun a => (a, none) | return
   act cx.failed cx.hold
+
+/-- After a split at `a`. In the division routine the splits multiply without an end in sight, so the other way is tried after a few of them, once, and
+before any path has come to its end. -/
+def divSplit (a : Nat) : X Unit := do
+  let some t := (← get).divIn | return
+  unless t ≤ a && a < t + 2 * Udiv.udivCode.length do return
+  let cx ← read
+  let n ← cx.divSplits.modifyGet fun n => (n + 1, n + 1)
+  if n < divSplitsFirst then return
+  let some act ← cx.other.modifyGet fun a => (a, none) | return
+  cmLog fun _ => return s!"{← IO.monoMsNow} {n} splits in the division routine"
+  act cx.failed cx.hold
+
+/-- A small remainder has come into a bit operation, such as an exclusive or: linear arithmetic ends there, so each of its values is a path. -/
+def restSplit (g : MVarId) : X (Option (Array MVarId)) := do
+  let rs := (← get).rests
+  if rs.isEmpty then return none
+  let some w := wp? (← instantiateMVars (← g.getType)).consumeMData | return none
+  let some e := w.r.find? fun e => (e.isAppOfArity ``HXor.hXor 6 || e.isAppOfArity ``HAnd.hAnd 6 || e.isAppOfArity ``HOr.hOr 6) && rs.any (e.containsFVar ·) | return none
+  let some r := rs.find? (e.containsFVar ·) | return none
+  modify fun s => { s with rests := s.rests.erase r }
+  let saved ← Meta.saveState
+  try splitFor g (.vars #[mkFVar r]) catch _ => saved.restore; return none
+
+def isolatedIf (b : Bool) (g : MVarId) (act : MVarId → X Unit) : X Unit := if b then isolated g act else act g
 
 /-- Run all paths, and `finish` each goal at the return address. After a split, each path is a theorem of its own. -/
 partial def runAll (finish : MVarId → X Unit) (g : MVarId) : X Unit := do
@@ -841,6 +1010,16 @@ partial def runAll (finish : MVarId → X Unit) (g : MVarId) : X Unit := do
             return ← runAll finish g
     else if let (some _, some a) := ((← get).due, wordLit? w.pc) then
       if ← summaryDueAny g w a then throwError "a loop with a summary"
+    -- the division routine, in the run that joins paths
+    if let some a := wordLit? w.pc then
+      if (← get).divIn != some a then
+        if ← udivAt a then
+          modify fun s => { s with divIn := some a }
+          (← read).divSeen.set true
+      if (← read).join && (← get).divIn == some a then
+        if let some new ← divCall g w a then
+          for g in new do isolatedIf (new.size > 1) g (runAll finish)
+          return
     -- a called routine whose paths meet again at its return
     if let some a := wordLit? w.pc then
       if let some s ← site a then
@@ -856,6 +1035,9 @@ partial def runAll (finish : MVarId → X Unit) (g : MVarId) : X Unit := do
       | .stop => finish g; pathEnd; return
       | .closed => return
       | .next new => pure new
+    let new ← match new with
+      | #[g] => pure ((← restSplit g).getD new)
+      | _ => pure new
     if let #[g] := new then runAll finish g
     else
       let new ← match wordLit? w.pc with
@@ -865,6 +1047,7 @@ partial def runAll (finish : MVarId → X Unit) (g : MVarId) : X Unit := do
         let n := (← get).opens.getD a 0 + 1
         modify fun s => { s with opens := s.opens.insert a n, due := if s.summ then none else some a }
         (← read).stat.modify fun s => { s with opens := max s.opens n }
+        unless (← read).join do divSplit a
       -- the processor has a second core
       let joins ← new.pop.mapM fun g => forked g (runAll finish)
       if let some g := new.back? then isolated g (runAll finish)
@@ -877,8 +1060,9 @@ abbrev Proved := Expr × Environment × Array (Language.SnapshotTask Language.Sn
 def otherSeconds : Nat := 90
 
 /-- `run` in a thread, with the states of Lean as they are here, as another way to prove `g`. If it succeeds, the theorem goes to `found` and
-the path that asked ends with an error. If not, or after `otherSeconds`, nothing is left of it. -/
-def otherRun (g : MVarId) (run : MetaM Unit) (found : IO.Ref (Option Proved)) : MetaM (IO.Ref (Option Exception) → IO.Ref (Option (Task Unit)) → MetaM Unit) := do
+the path that asked ends with an error. If not, or after `otherSeconds`, nothing is left of it. `spent` are the milliseconds that such runs of this
+proof have taken already. -/
+def otherRun (g : MVarId) (run : MetaM Unit) (found : IO.Ref (Option Proved)) (spent : IO.Ref Nat) : MetaM (IO.Ref (Option Exception) → IO.Ref (Option (Task Unit)) → MetaM Unit) := do
   let mc ← readThe Meta.Context; let ms ← getThe Meta.State
   let body (_ : Unit) : CoreM Proved := do
     let h ← (do run; instantiateMVars (mkMVar g) : MetaM Expr).run' mc ms
@@ -888,15 +1072,18 @@ def otherRun (g : MVarId) (run : MetaM Unit) (found : IO.Ref (Option Proved)) : 
   let f ← Core.wrapAsync body (some stop)
   return fun failed hold => do
     let t0 ← IO.monoMsNow
+    let left := 1000 * otherSeconds - (← spent.get)
     cmLog fun _ => return s!"{t0} the other run starts"
     let t ← EIO.asTask (f ()) .dedicated
     hold.set (some (t.map fun _ => ()))
     -- the clock has a thread of its own: whoever asks must block in `wait`, or it would hold a worker that the run needs for its own thread
     let _ ← IO.asTask (prio := .dedicated) do
       while !(← IO.hasFinished t) do
-        if (← IO.monoMsNow) > t0 + 1000 * otherSeconds || (← failed.get).isSome then stop.set
+        if (← IO.monoMsNow) > t0 + left || (← failed.get).isSome then stop.set
         IO.sleep 20
-    match ← IO.wait t with
+    let r ← IO.wait t
+    spent.set ((← spent.get) + (← IO.monoMsNow) - t0)
+    match r with
     | .ok r =>
       cmLog fun _ => return s!"{← IO.monoMsNow} the other run has a proof"
       found.set (some r)
@@ -2056,6 +2243,7 @@ elab "cm_run" : tactic => do
           -- the cause is what the old route left open: the other one often has only "no goal about a long table" to say
           throw (if first then ex' else ex)
     let found : IO.Ref (Option Proved) ← IO.mkRef none
+    let divSeen ← IO.mkRef false
     -- first without loop summaries, then once more with them
     let runs (join : Bool) (stat : IO.Ref LoopStat) (other : Option (IO.Ref (Option Exception) → IO.Ref (Option (Task Unit)) → MetaM Unit)) : MetaM ES := do
       let run (summ : Bool) (cx : Cx) : MetaM ES := do
@@ -2065,7 +2253,7 @@ elab "cm_run" : tactic => do
       let quiet (cx : Cx) (ex : Exception) : MetaM Unit := do
         if join then stopThread cx ex else cx.failed.modify (·.or (some ex))
       let saved ← Meta.saveState
-      let cx := { (← unsafe mkCx imgE) with join, stat }
+      let cx := { (← unsafe mkCx imgE) with join, stat, divSeen }
       cx.other.set other
       try run false cx catch ex => do
         if (← found.get).isSome then stopThread cx ex; throw ex
@@ -2077,7 +2265,7 @@ elab "cm_run" : tactic => do
         if (← found.get).isSome then throw ex
         cmLog fun _ => return s!"with loop summaries, since: {← ex.toMessageData.toString}"
         saved.restore
-        let cx' := { (← unsafe mkCx imgE) with join, stat, cellRun := cx.cellRun }
+        let cx' := { (← unsafe mkCx imgE) with join, stat, divSeen, cellRun := cx.cellRun }
         cx'.other.set (← cx.other.get)
         try run true cx' catch ex => do
           if (← found.get).isSome then stopThread cx' ex else quiet cx' ex
@@ -2085,8 +2273,19 @@ elab "cm_run" : tactic => do
     let saved ← Meta.saveState
     let stat ← IO.mkRef {}
     let stat' ← IO.mkRef {}
-    let other ← otherRun g (discard <| runs true stat' none) found
-    let st ← try runs false stat (some other) catch ex => do
+    let spent ← IO.mkRef 0
+    let other ← otherRun g (discard <| runs true stat' none) found spent
+    -- the same once more, with a signal of its own, for after a failure
+    let late ← otherRun g (discard <| runs true stat' none) found spent
+    let asked ← IO.mkRef false
+    let st ← try runs false stat (some fun failed hold => do
+        other failed hold
+        -- it has come to its own end, and was not stopped because a path of this run has failed in the meantime
+        if (← failed.get).isNone then asked.set true) catch ex => do
+      -- a goal stayed open and a path came to the division routine: once more with its summary, if that has not been tried to the end. The cause
+      -- that is reported stays that of the first run
+      if (← found.get).isNone && !(← asked.get) && (← divSeen.get) then
+        try late (← IO.mkRef none) (← IO.mkRef none) catch _ => pure ()
       let some (h, env, tasks) ← found.get | throw ex
       saved.restore
       setEnv env
