@@ -11,12 +11,34 @@ contract allows fits into memory. It looks for one at the edges of the types, or
 
 **Globals.** `MeetsContract` starts with the values that the ELF gives to writable globals. If the image has such data, the tool first tries
 `MeetsContractAnyData` (`CortexM/Machine/AnyData.lean`): the same claim for any bytes in them, from which `MeetsContract` follows. Only that one is
-`unconditional`. If only `MeetsContract` can be proved, the label is `conditional`, with the cause "start values of globals".
+`unconditional`.
+
+If only `MeetsContract` can be proved, the tool derives a theorem with one fixed premise from it, `MeetsContractStartData image startData signature
+contract` (`CortexM/Machine/StartData.lean`): the claim for any data, for the entry states in which every writable section of the ELF, `.data` and `.bss`
+alike, holds its start values, whole. The label is `start-data`, a class of its own beside `unconditional` (scorecard v1.1, 2026-12-31). The premise is
+the same for every function. `MeetsContract` fixes only the ranges that the code of one function reaches, so it is not that premise.
+
+- The importer writes the list `startData` into the image module from the section headers alone. `check_image.py` reads the headers again with code of
+  its own and refuses any other list.
+- The kernel evaluates that every byte that `MeetsContract` fixes lies in a chunk of the list with the same value (`within`).
+- A witness shows that an allowed input fits into memory beside all of these sections (`CallableStartData`), so the premises can be met.
+- The row keeps the cause why the claim for any data failed (`any_data`).
+
+The label stays `conditional`, and the row says why (`start`), where that theorem can't be derived: a writable section is thread-local, not in one
+writable segment or overlaps another; a reached range covers padding between two sections, which the importer joins over gaps of up to 3 bytes; no input is
+shown to fit beside the sections; or the time or memory limit ends one of these small theorems. The witness of `MeetsContract` is compiled before them, so the
+label `conditional` doesn't depend on them. `tests/fixtures/startdata` has these cases.
+
+The theorem covers a call in a state where the image's initialised memory has not changed since it was loaded. It says nothing about other start states,
+nothing shows that a caller is in such a state, and a function that changes this memory leaves the premise false for the next call.
 
 **The judge.** A contract is a Lean file, and a Lean file can change what later text means, `#print axioms` included. So the label doesn't come from
 Lean's output. `checkproof` (`CheckMain.lean`), a separate process, reads the compiled theorem as plain constants, without the contract's syntax or
 initialisers. It has the kernel check the image, the contract and the proof again on top of the library alone, compares the type of the
-theorem as an expression with the claim about the image, signature and contract of the expected modules, and collects the axioms itself. Hashes show that
+theorem as an expression with the claim about the image, signature and contract of the expected modules, and collects the axioms itself. It also decides
+the label, from the attempt (to prove or to refute) and all theorems of the call: `start-data` belongs to the one statement with the generated list, beside its
+witness. A theorem with another list or with hypotheses in front of the claim is `conditional`, with the reason. A true theorem that doesn't belong to the attempt gives no
+label. Lemmas in `CheckMain.lean` state this, and that no label of an older claim has changed. Hashes show that
 the compiled library, the judge and the image didn't change while the contract was compiled. A contract still runs as code while Lean
 compiles it, so compile only contracts that you would run.
 
@@ -138,7 +160,7 @@ the tool reports the cause.
 
 `evidence/proofs-dev.json` has the label, claim, time, memory, axioms or cause for each of the 50 development functions on both
 profiles, with the hashes of ELF, signature and contract, the commits of prover and runner, and the limits. Labels are `unconditional` (proved, and
-not empty), `conditional` (proved for the start values of globals in the ELF only), `contradicted` (the negation is proved: the code disagrees with its documentation) and `inconclusive`. Counts are in
+not empty), `start-data` (proved from the start values of all writable sections of the ELF, and not empty), `conditional` (proved with another premise), `contradicted` (the negation is proved: the code disagrees with its documentation) and `inconclusive`. Counts are in
 [scorecard.md](scorecard.md).
 
 ```sh
