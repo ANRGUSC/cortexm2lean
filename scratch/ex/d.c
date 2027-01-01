@@ -15,3 +15,6 @@ uint32_t rows9(uint16_t seats) { return seats / 9u * 2u + (seats % 9u != 0); }
 /* Few quotients by an unknown divisor: shelves for books, and the same for two rooms. */
 uint32_t shelves(uint8_t books, uint8_t per) { return (uint32_t)books / per; }
 uint32_t rooms(uint8_t a, uint8_t b, uint8_t per) { return (uint32_t)a / per + (uint32_t)b / per; }
+/* A constant divisor: lockers in blocks of five, with the place in the block mirrored by an exclusive or; and a scaled quotient that may be too large. */
+uint32_t locker(uint32_t n) { uint32_t r = n % 5u; return n / 5u * 2u + (r ? r ^ 6u : 0); }
+uint32_t octets(uint32_t n) { uint32_t q = n / 7u; return q >> 29 ? 0 : q * 8u + 1u; }
