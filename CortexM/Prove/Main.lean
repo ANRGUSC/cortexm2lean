@@ -65,8 +65,7 @@ initialize cmTrace : Unit ← pure ()
 
 unsafe def evalE (α) (ty : Expr) (e : Expr) : MetaM α := evalExpr α ty e
 
-/-- Context of the executor. -/
-/-- The surroundings of a run. `late`: see `Cx.late`. -/
+/-- Context of the executor. `late`: see `Cx.late`. -/
 unsafe def mkCx (imgE : Expr) (late : Bool := false) : MetaM Cx := do
   let image ← evalE Image (mkConst ``Image) imgE
   let some ext ← getSimpExtension? `cm_val | throwError "cm_val"
@@ -2093,7 +2092,9 @@ elab "cm_run" : tactic => do
       modifyThe Core.State fun s => { s with snapshotTasks := s.snapshotTasks ++ tasks }
       g.assign h
       pure {}
-    let ls ← (if (← lateDone.get) then lateStat else if (← found.get).isSome then stat' else stat).get
+    let byLate ← lateDone.get
+    let byOther := (← found.get).isSome
+    let ls ← (if byLate then lateStat else if byOther then stat' else stat).get
     logInfo m!"loops: {ls.used.length} summaries, {ls.trials} trial runs, at most {ls.opens} open conditions at one branch of a path"
     let t1 ← IO.monoMsNow
     if (← IO.getEnv "CMSTAT").isSome then
