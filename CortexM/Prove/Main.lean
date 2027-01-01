@@ -902,7 +902,7 @@ def lateSeconds : Nat := 150
 
 /-- `run` in a thread, with the states of Lean as they are here, as another way to prove `g`. If it succeeds, the theorem goes to `found` and
 the path that asked ends with an error. `spent` counts the milliseconds of all such runs. If not, or after `seconds` or when `lateSeconds` are spent, nothing is left of it. -/
-def otherRun (g : MVarId) (run : MetaM Unit) (found : IO.Ref (Option Proved)) (spent : IO.Ref Nat) (seconds : Nat := otherSeconds) : MetaM (IO.Ref (Option Exception) → IO.Ref (Option (Task Unit)) → MetaM Unit) := do
+def otherRun (g : MVarId) (run : MetaM Unit) (found : IO.Ref (Option Proved)) (spent : IO.Ref Nat) (seconds : Nat := otherSeconds) (name : String := "the run with joined calls") : MetaM (IO.Ref (Option Exception) → IO.Ref (Option (Task Unit)) → MetaM Unit) := do
   let mc ← readThe Meta.Context; let ms ← getThe Meta.State
   let body (_ : Unit) : CoreM Proved := do
     let h ← (do run; instantiateMVars (mkMVar g) : MetaM Expr).run' mc ms
@@ -914,7 +914,7 @@ def otherRun (g : MVarId) (run : MetaM Unit) (found : IO.Ref (Option Proved)) (s
     let t0 ← IO.monoMsNow
     let limit := min (1000 * seconds) (1000 * lateSeconds - (← spent.get))
     if limit == 0 then return
-    cmLog fun _ => return s!"{t0} the other run starts"
+    cmLog fun _ => return s!"{t0} {name} starts"
     let t ← EIO.asTask (f ()) .dedicated
     hold.set (some (t.map fun _ => ()))
     -- the clock has a thread of its own: whoever asks must block in `wait`, or it would hold a worker that the run needs for its own thread
@@ -927,11 +927,11 @@ def otherRun (g : MVarId) (run : MetaM Unit) (found : IO.Ref (Option Proved)) (s
     spent.modify (· + (t1 - t0))
     match r with
     | .ok r =>
-      cmLog fun _ => return s!"{← IO.monoMsNow} the other run has a proof"
+      cmLog fun _ => return s!"{← IO.monoMsNow} {name} has a proof"
       found.set (some r)
-      throwError "proved by the other run"
+      throwError "proved by {name}"
     | .error ex =>
-      cmLog fun _ => return s!"{← IO.monoMsNow} the other run fails: {← ex.toMessageData.toString}"
+      cmLog fun _ => return s!"{← IO.monoMsNow} {name} fails: {← ex.toMessageData.toString}"
 
 /-- Case split on the shape of the input, given by the parameters. -/
 elab "cm_shape" : tactic => do
@@ -2189,7 +2189,7 @@ def runPaths (mode : RunMode) : TacticM Unit := do
       let cx := { (← unsafe mkCx imgE true) with stat := lateStat }
       try discard <| ((runAll finish g).run cx).run { summ := true } catch ex => again.set none; stopThread cx ex; throw ex
       lateDone.set true
-    let lateTry ← otherRun g lateRun found spent lateSeconds
+    let lateTry ← otherRun g lateRun found spent lateSeconds "the late run"
     let st ← try (if mode == .late then do lateRun; pure ({} : ES) else runs false stat (some other) (some lateTry)) catch ex => do
       let some (h, env, tasks) ← found.get | throw ex
       saved.restore
@@ -2200,6 +2200,7 @@ def runPaths (mode : RunMode) : TacticM Unit := do
     let byLate ← lateDone.get
     let byOther := (← found.get).isSome
     let ls ← (if byLate then lateStat else if byOther then stat' else stat).get
+    if byLate then logInfo "proved by the late run" else if byOther then logInfo "proved by the run with joined calls"
     logInfo m!"loops: {ls.used.length} summaries, {ls.trials} trial runs, at most {ls.opens} open conditions at one branch of a path"
     if let some ms ← again.get then logInfo m!"the run with loop summaries started after {ms} ms"
     let t1 ← IO.monoMsNow
