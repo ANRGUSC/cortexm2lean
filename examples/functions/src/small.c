@@ -120,6 +120,10 @@ uint32_t organ_puffs(uint32_t pull) {
   if (pull < 70) for (uint32_t n = bellows[(pull * pull) >> 6]; n; n--) { sum += 3; __asm__ volatile("" : "+r"(sum)); }
   return sum;
 }
+/* Reach of a crane by its number: one small signed field of its record picks an entry of a second table, and the fields beside it are large. */
+uint32_t crane_reach(uint32_t number) { return number < 600 ? jib_reach[cranes[number].jib] : 0; }
+/* Mark of the tide at a minute. The contract gives where the mark changes in three lists, each short, more than 256 changes together. */
+uint32_t tide_mark(uint32_t minute) { return minute < 8192 ? tide_mark_tab[minute] : 0; }
 uint32_t frost_level(int32_t tenths) { return tenths < -150 ? 3 : tenths < -50 ? 2 : tenths < 0 ? 1 : 0; }
 /* Leading zeros of a word by halving, as a routine of its own: one path for each count. */
 __attribute__((noinline)) static uint32_t lz(uint32_t x) {

@@ -384,6 +384,10 @@ theorem tn_toInt_toNat {w : Nat} (x : BitVec w) : x.toInt.toNat = if 2 * x.toNat
   · simp only [ite_eq_left h]; omega
   · simp only [ite_eq_right h]; omega
 
+theorem shr_ne_zero {x : BitVec 32} {c : Nat} (h : ¬ x >>> c = 0#32) : 1 ≤ x.toNat / 2 ^ c := by
+  apply Nat.one_le_iff_ne_zero.2
+  intro e; apply h; apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, e]; rfl
 theorem shr_ge {w : Nat} {x : BitVec w} {c n : Nat} (h : n ≤ (x >>> c).toNat) : n ≤ x.toNat / 2 ^ c := by
   rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow] at h; exact h
 theorem shr_gt {w : Nat} {x : BitVec w} {c n : Nat} (h : n < (x >>> c).toNat) : n < x.toNat / 2 ^ c := by
@@ -460,6 +464,58 @@ theorem ub_and_r {a b n : Nat} (hb : b ≤ n) : a &&& b ≤ n := Nat.le_trans Na
 theorem ub_sub {a b n : Nat} (ha : a ≤ n) : a - b ≤ n := Nat.le_trans (Nat.sub_le a b) ha
 theorem ub_lt {a n m : Nat} (ha : a ≤ n) (h : Nat.blt n m = true) : a < m := Nat.lt_of_le_of_lt ha (by simpa using h)
 theorem ub_of_lt {a n : Nat} (h : a < n) : a ≤ n - 1 := Nat.le_sub_one_of_lt h
+
+/-! ### The largest entry that an index with a stride can reach -/
+
+theorem packed_le_step {img : Image} {k : Word} {len T : Nat} (h : Packed img k len T) (sz : Size) {i : Word} {n g r cnt B : Nat}
+    (hi : i.toNat < n) (hs : i.toNat % g = r) (hn : Nat.ble n (g * cnt) = true) (hlen : Nat.ble (g * cnt + r + sz.bytes) (len + g) = true)
+    (hB : ∀ e, e < cnt → Nat.ble (rdP T (g * e + r) sz.bytes) B = true) : (img.rom.read sz (i + k)).toNat ≤ B := by
+  have hn := Nat.le_of_ble_eq_true hn
+  have hlen := Nat.le_of_ble_eq_true hlen
+  have hd := Nat.div_add_mod i.toNat g
+  rw [hs] at hd
+  have he : i.toNat / g < cnt := Nat.div_lt_of_lt_mul (Nat.lt_of_lt_of_le hi hn)
+  have h1 := Nat.le_of_ble_eq_true (hB _ he)
+  have hm : g * (i.toNat / g) + g ≤ g * cnt := by
+    have := Nat.mul_le_mul_left g he
+    rwa [Nat.mul_succ] at this
+  rw [hd] at h1
+  have h2 := read_packed h sz i.toNat (by omega)
+  rw [show BitVec.ofNat 32 i.toNat = i by simp] at h2
+  rw [h2]; exact h1
+
+/-! Upper bounds through a conditional value, as a sign extension is. -/
+theorem ub_ite {c : Prop} [Decidable c] {a b n m : Nat} (ha : a ≤ n) (hb : b ≤ m) : (if c then a else b) ≤ max n m := by
+  split
+  · exact Nat.le_trans ha (Nat.le_max_left ..)
+  · exact Nat.le_trans hb (Nat.le_max_right ..)
+theorem ub_ite_no {c : Prop} [Decidable c] {a b n : Nat} (hc : ¬ c) (hb : b ≤ n) : (if c then a else b) ≤ n := by simp [hc, hb]
+theorem no_and_l {p q : Prop} (h : ¬ p) : ¬ (p ∧ q) := fun x => h x.1
+theorem no_and_r {p q : Prop} (h : ¬ q) : ¬ (p ∧ q) := fun x => h x.2
+
+theorem word_ofNat_toNat (w : Nat) (x : BitVec w) : BitVec.ofNat w x.toNat = x := by simp
+
+theorem low_and (a k : Nat) : (2 ^ k - 1) &&& a = a % 2 ^ k := by rw [Nat.and_comm, Nat.and_two_pow_sub_one_eq_mod]
+
+/-! An `or` of parts that share no bit is their sum: compilers write an index `piece * 64 + low` so. -/
+theorem or_eq_sum {a b i : Nat} (ha : a % 2 ^ i = 0) (hb : b < 2 ^ i) : a ||| b = a + b := by
+  have e : a = 2 ^ i * (a / 2 ^ i) := by have := Nat.div_add_mod a (2 ^ i); omega
+  rw [e]; exact (Nat.two_pow_add_eq_or_of_lt hb _).symm
+theorem or_eq_sum' {a b i : Nat} (ha : a < 2 ^ i) (hb : b % 2 ^ i = 0) : a ||| b = a + b := by
+  rw [Nat.or_comm, Nat.add_comm]; exact or_eq_sum hb ha
+theorem or_le_add (a : Nat) : ∀ b, a ||| b ≤ a + b := by
+  induction a using Nat.strongRecOn with
+  | _ a ih =>
+    intro b
+    by_cases h0 : a = 0
+    · subst h0; simp
+    · have h1 := ih (a / 2) (by omega) (b / 2)
+      have h2 : (a ||| b) / 2 = a / 2 ||| b / 2 := Nat.or_div_two
+      have h3 : (a ||| b) % 2 ≤ a % 2 + b % 2 := by
+        have := @Nat.or_mod_two_eq_one a b
+        omega
+      omega
+theorem ub_or {a b n m : Nat} (ha : a ≤ n) (hb : b ≤ m) : a ||| b ≤ n + m := Nat.le_trans (or_le_add a b) (Nat.add_le_add ha hb)
 
 /-! Values of conditional terms, for the evaluation of a contract by bounds. -/
 theorem ite_val_pos {α : Type} {c : Prop} [Decidable c] {a b v : α} (hc : c) (ha : a = v) : (if c then a else b) = v := by simp [hc, ha]

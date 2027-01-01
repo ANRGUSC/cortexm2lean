@@ -1041,28 +1041,66 @@ theorem outs_cons {m : Mm} {n : Nat} {l : List Byte} {ms : List Mm} {b : List By
     List.zipWith (fun (m : Mm) (bs : List Byte) => mout bs.length m) (m :: ms) (b :: bs) = l :: ls := by
   subst hn h h'; rfl
 
-/-- A goal about one word, closed without unfolding what the contract computes into one term: that term holds a comparison for every
-literal of the contract, and with several hundred of them the kernel could not check a proof about it within the memory limit.
-Either the word has few open bits and the goal reads a table of the image at an index of more bits than one table of truth values
-can hold (`blockVals`), or bounds decide every comparison (`boundsDecide`). -/
-def asItStands (g : MVarId) : MetaM Bool := g.withContext do
+/-- The number of list cells in a term, up to `max`. -/
+partial def listCount (e : Expr) (max : Nat) : Nat := Id.run do
+  let mut n := 0
+  let mut todo := #[e]
+  while !todo.isEmpty && n < max do
+    let e := todo.back!; todo := todo.pop
+    match e with
+    | .app f a =>
+      if e.isAppOfArity ``List.cons 3 then n := n + 1
+      todo := (todo.push f).push a
+    | .lam _ _ b _ => todo := todo.push b
+    | .letE _ _ v b _ => todo := (todo.push v).push b
+    | .mdata _ b | .proj _ _ b => todo := todo.push b
+    | _ => pure ()
+  return n
+
+/-- Whether a contract is written with lists of 256 elements or more together. Unfolding it into one term is what `cm_post` would do first. -/
+def longContract (cE : Expr) : MetaM Bool := do
+  let some c := cE.constName? | return false
+  let v ← getConstInfoDefn c
+  let some post := v.value.getAppArgs[1]?.bind (·.constName?) | return false
+  let cells ← (← ownDefs post).foldlM (init := 0) fun k n => do
+    let some v := (← getConstInfo n).value? | return k
+    return k + listCount v 256
+  return cells ≥ 256
+
+/-- A goal closed without unfolding what the contract computes into one term: that term holds a comparison for every literal of the
+contract, and with several hundred of them the kernel could not check a proof about it within the memory limit. In turn:
+the only word has few open bits and the goal reads a table of the image at an index of more bits than one table of truth values can hold
+(`blockVals`); bounds decide every comparison (`boundsDecide`); and for a contract with a long list, bounds give every number that it
+computes (`boundsProve`), or such a number is one value of a table (`cutProve`). -/
+def asItStands (g : MVarId) (long : Bool) : MetaM Bool := g.withContext do
   let ty ← instantiateMVars (← g.getType)
-  let fvs := (collectFVars {} ty).fvarIds
-  let #[v] := fvs | return false
-  let some w := tyWidth? (← whnfR (← v.getType)) | return false
   let hyps := (← getLCtx).foldl (init := #[]) fun (a : Array Expr) d => if d.isImplementationDetail then a else a.push d.toExpr
   let hyps ← hyps.filterM fun h => do
     let t ← instantiateMVars (← inferType h)
     return (← isProp t) && !t.isAppOf ``Env.Ok && !(t.isForall && !t.isArrow)
-  if (ty.find? fun s => s.isConstOf ``Image.rom).isSome then
-    let small ← wordBounds #[mkFVar v]
-    if min w (((small[mkFVar v]?).map (·.1)).getD w) > 22 then return false
-    let some h ← truthProve ty hyps (fun e => return small[e.appArg!]?) (maxBits := 22) (blk := true) | return false
-    g.assign (← auxThm "goal by truth table" ty h)
+  let words ← (collectFVars {} ty).fvarIds.filterM fun v => return (tyWidth? (← whnfR (← v.getType))).isSome
+  let small ← wordBounds (words.map mkFVar)
+  let narrow (e : Expr) : MetaM (Option (Nat × Expr)) := return small[e.appArg!]?
+  if let #[v] := (collectFVars {} ty).fvarIds then
+    if let some w := tyWidth? (← whnfR (← v.getType)) then
+      if (ty.find? fun s => s.isConstOf ``Image.rom).isSome then
+        if min w (((small[mkFVar v]?).map (·.1)).getD w) ≤ 22 then
+          if let some h ← truthProve ty hyps narrow (maxBits := 22) (blk := true) then
+            g.assign (← auxThm "goal by truth table" ty h)
+            return true
+      else if let some (true, h) ← boundsDecide ty hyps then
+        g.assign h
+        return true
+  unless long do return false
+  if let some h ← withDeep (decidedCases ty hyps (boundsProve · hyps)) then
+    g.assign h
     return true
-  match ← boundsDecide ty hyps with
-  | some (true, h) => g.assign h; return true
-  | _ => return false
+  if let some h ← withDeep (decidedCases ty hyps (cutProve · hyps narrow)) then
+    g.assign h
+    return true
+  let some h ← withDeep (decidedCases ty hyps (cutProve · hyps narrow) (nats := true)) | return false
+  g.assign h
+  return true
 
 /-- Goal at the return address: result, contract, unchanged regions. With `table` at least one of its goals has to close by `asItStands`. -/
 def postGoal (table : Bool) : TacticM Unit := do
@@ -1138,7 +1176,8 @@ def postGoal (table : Bool) : TacticM Unit := do
     left := left ++ (← getUnsolvedGoals)
   setGoals left
   if table then
-    let open_ ← left.filterM fun g => return !(← asItStands g)
+    let long ← longContract cE
+    let open_ ← left.filterM fun g => return !(← asItStands g long)
     if open_.length == left.length then throwError "no goal about a long table"
     if open_.isEmpty then return
     setGoals open_
@@ -1992,6 +2031,7 @@ elab "cm_run" : tactic => do
     let hE ← findOk w.E
     let imgE := (← inferType hE).getAppArgs[1]!
     let t0 ← IO.monoMsNow
+    let long ← longContract (w.Q.getAppArgs[2]!)
     let finish (g : MVarId) : X Unit := do
      let gs ← (do
        -- the contract may ask for `x ^ n`, or for `n` bytes: `n` is known at the end of most paths
@@ -2002,8 +2042,9 @@ elab "cm_run" : tactic => do
       let run (table : Bool) : X Unit := do
         let (gs, _) ← Elab.runTactic g (← if table then `(tactic| cm_strict (cm_post_table <;> cm_solve)) else `(tactic| cm_strict (cm_post <;> cm_solve)))
         unless gs.isEmpty do throwError "open goals"
-      -- the rules for long tables come first only on a path that was already open without them, at its load; elsewhere they come last
-      let first := (← get).longTab
+      -- the rules for long tables come first on a path that was already open without them, at its load, and for a contract with a long list;
+      -- elsewhere they come last
+      let first := (← get).longTab || long
       let saved ← Meta.saveState
       try run first catch ex =>
         cmLog fun _ => return s!"path end, table route {first}: {((← ex.toMessageData.toString).replace "\n" " ").take 400}"
@@ -2012,7 +2053,8 @@ elab "cm_run" : tactic => do
         saved.restore
         try run (!first) catch ex' =>
           cmLog fun _ => return s!"path end, table route {!first}: {((← ex'.toMessageData.toString).replace "\n" " ").take 400}"
-          throw ex
+          -- the cause is what the old route left open: the other one often has only "no goal about a long table" to say
+          throw (if first then ex' else ex)
     let found : IO.Ref (Option Proved) ← IO.mkRef none
     -- first without loop summaries, then once more with them
     let runs (join : Bool) (stat : IO.Ref LoopStat) (other : Option (IO.Ref (Option Exception) → IO.Ref (Option (Task Unit)) → MetaM Unit)) : MetaM ES := do
