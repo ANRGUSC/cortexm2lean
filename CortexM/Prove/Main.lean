@@ -887,7 +887,10 @@ def divCall (g : MVarId) (w : WPv) (a : Nat) : X (Option (Array MVarId)) := do
           (`n, n), (`d, d), (`a2, rs[2]!), (`a3, rs[3]!), (`a4, rs[4]!), (`a5, rs[5]!), (`a6, rs[6]!), (`a7, rs[7]!), (`a8, rs[8]!), (`a9, rs[9]!), (`a10, rs[10]!), (`a11, rs[11]!),
           (`a12, rs[12]!), (`sp, rs[13]!), (`lr, rs[14]!), (`a15, rs[15]!), (`ret, ret), (`f, w.f), (`hd, hd), (`hG, hG), (`hC, hC), (`hsp, hsp), (`room, room), (`align, align),
           (`hlr, boolRfl), (`hret, hret), (`E, w.E), (`img, (← read).imgE), (`G, w.G), (`C, w.C), (`Q, w.Q)]
-        let c := mkConst (if sg.isNone then ``Udiv.call_named else ``Udiv.call)
+        let split := sg.isNone && n.isFVar && (wordLit? d).isSome
+        let nm := if let (true, some m) := (split, wordLit? d) then (`m, mkNatLit m) :: nm else nm
+        let nm ← if let (true, some m) := (split, wordLit? d) then pure ((`hm, ← mkExpectedTypeHint (← mkEqRefl (mkNatLit m)) (← mkEq (← mkAppM ``BitVec.toNat #[d]) (mkNatLit m))) :: nm) else pure nm
+        let c := mkConst (if split then ``Udiv.call_split else if sg.isNone then ``Udiv.call_named else ``Udiv.call)
         let (ms, _, _) ← forallMetaTelescope (noMData (← inferType c))
         for m in ms do
           let nm' := (← m.mvarId!.getDecl).userName
@@ -899,7 +902,12 @@ def divCall (g : MVarId) (w : WPv) (a : Nat) : X (Option (Array MVarId)) := do
           let body ← forallTelescope ty fun xs b => do
             let some w1 := wp? b | throwError "division: no state"
             match sg with
-            | none => mkLambdaFVars xs (← next w b)
+            | none =>
+              let hn ← next w b
+              -- the equation for the dividend is used at once
+              if split then
+                if let some m := (← getThe (Array MVarId)).back? then modifyThe ES fun s => { s with fresh := s.fresh.push (m, xs.back!.fvarId!) }
+              mkLambdaFVars xs hn
             | some (x, hx, y, hy, bx, b_y, px, py) =>
               -- the results as the signed division has them
               let sd := mkApp3 (mkConst ``BitVec.sdiv) (mkNatLit 32) x y
@@ -915,10 +923,17 @@ def divCall (g : MVarId) (w : WPv) (a : Nat) : X (Option (Array MVarId)) := do
               mkLambdaFVars xs (mkAppN (mkConst ``Udiv.results) (#[w1.E, w1.G, w1.C, w1.Q, n, d, q, r] ++ rs1.extract 2 16 ++ #[w1.pc, w1.f, h, hn]))
           m.mvarId!.assign body
         instantiateMVars (mkAppN c ms)
+      modify fun s => { s with fresh := #[] }
       let (pf, new) ← act.run #[]
       g.assign (← mkExpectedTypeHint pf (← g.getType))
       cmLog fun _ => return s!"division at {a}: {if sg.isSome then "signed" else "unsigned"}"
-      return some new
+      let fresh := (← get).fresh
+      let mut new' := #[]
+      for g in new do
+        match fresh.find? (·.1 == g) with
+        | none => new' := new'.push g
+        | some (_, h) => if let some g ← absorb g h then new' := new'.push g
+      return some new'
   catch ex =>
     let wt := (← get).want
     saved.restore
