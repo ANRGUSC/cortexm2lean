@@ -818,7 +818,7 @@ def joinCall (cont : MVarId → X Unit) (g : MVarId) (w : WPv) (a len : Nat) (d 
 def pathsFirst : Nat := 16
 /-- The late run is tried after more than so many paths. Unrolling one loop makes at most `unrollLimit` of them, so if there are more, something else
 multiplies the loop. -/
-def lateAfter : Nat := unrollLimit
+def lateAfter : Nat := 128
 
 /-- At the end of a path of the run that unrolls. Two other ways to prove the whole goal wait here, each tried once. If it fails, this path goes on as
 if nothing had happened. Whichever thread gets here asks: the long branch may be in either.
