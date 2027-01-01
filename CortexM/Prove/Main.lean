@@ -884,7 +884,8 @@ def divCall (g : MVarId) (w : WPv) (a : Nat) : X (Option (Array MVarId)) := do
           (`n, n), (`d, d), (`a2, rs[2]!), (`a3, rs[3]!), (`a4, rs[4]!), (`a5, rs[5]!), (`a6, rs[6]!), (`a7, rs[7]!), (`a8, rs[8]!), (`a9, rs[9]!), (`a10, rs[10]!), (`a11, rs[11]!),
           (`a12, rs[12]!), (`sp, rs[13]!), (`lr, rs[14]!), (`a15, rs[15]!), (`ret, ret), (`f, w.f), (`hd, hd), (`hG, hG), (`hC, hC), (`hsp, hsp), (`room, room), (`align, align),
           (`hlr, boolRfl), (`hret, hret), (`E, w.E), (`img, (← read).imgE), (`G, w.G), (`C, w.C), (`Q, w.Q)]
-        let c := mkConst ``Udiv.call
+        -- the facts about quotient and remainder that the linear solver can't find itself; it knows those for a literal divisor
+        let c := mkConst (if sg.isNone && (wordLit? d).isNone then ``Udiv.call_facts else ``Udiv.call)
         let (ms, _, _) ← forallMetaTelescope (noMData (← inferType c))
         for m in ms do
           let nm' := (← m.mvarId!.getDecl).userName
@@ -2242,10 +2243,14 @@ elab "cm_run" : tactic => do
     let stat' ← IO.mkRef {}
     let other ← otherRun g (discard <| runs true stat' none) found
     let asked ← IO.mkRef false
-    let st ← try runs false stat (some fun failed hold => do asked.set true; other failed hold) catch ex => do
-      -- a goal stayed open on a path through the division routine: once more with its summary, if that has not been tried
+    let st ← try runs false stat (some fun failed hold => do
+        other failed hold
+        -- it has come to its own end, and was not stopped because a path of this run has failed in the meantime
+        if (← failed.get).isNone then asked.set true) catch ex => do
+      -- a goal stayed open and a path came to the division routine: once more with its summary, if that has not been tried to the end. The cause
+      -- that is reported stays that of the first run
       if (← found.get).isNone && !(← asked.get) && (← divSeen.get) then
-        try other (← IO.mkRef none) (← IO.mkRef none) catch ex' => if (← found.get).isNone then throw ex'
+        try other (← IO.mkRef none) (← IO.mkRef none) catch _ => pure ()
       let some (h, env, tasks) ← found.get | throw ex
       saved.restore
       setEnv env

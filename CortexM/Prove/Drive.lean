@@ -3,7 +3,6 @@ import CortexM.Prove.Floor
 import CortexM.Prove.TruthTac
 import CortexM.Prove.Loop
 import CortexM.Prove.Lists
-import CortexM.Prove.SoftDiv
 /-! The main loop of the symbolic executor. -/
 namespace CortexM.Prove
 open Lean Meta Elab Tactic CortexM.Machine
@@ -399,32 +398,6 @@ def quotFacts (ps : List Expr) (pos : Expr → MetaM (Option Expr)) : MetaM (Lis
       todo := todo ++ e.getAppArgs
   return out
 
-/-- Facts about unsigned quotients and remainders by unknown numbers, of words or of their numbers. `num` brings a number to the normal form of the
-solver; the facts are stated for that form, since a simplifier would take some of them for trivial. -/
-def udivFacts (ps : List Expr) (num : Expr → MetaM Expr) (pos : Expr → MetaM (Option Expr)) : MetaM (List Expr) := do
-  let mut seen : Std.HashSet Expr := {}
-  let mut pairs : Array (Expr × Expr) := #[]
-  let mut out := []
-  let mut todo := ps.toArray
-  while !todo.isEmpty do
-    let e := todo.back!; todo := todo.pop
-    if seen.contains e then continue
-    seen := seen.insert e
-    if let .app .. := e then
-      if !e.hasLooseBVars && (e.isAppOfArity ``HDiv.hDiv 6 || e.isAppOfArity ``HMod.hMod 6) then
-        let args := e.getAppArgs
-        let nat (x : Expr) : Expr := mkApp2 (mkConst ``BitVec.toNat) (mkNatLit 32) x
-        let some (x, y) ← (do
-          if args[0]!.isConstOf ``Nat then return some (args[4]!, args[5]!)
-          if ← isDefEq args[0]! wordTy then return some (nat args[4]!, nat args[5]!)
-          return none : MetaM (Option (Expr × Expr))) | todo := todo ++ args; continue
-        let x ← num x; let y ← num y
-        if (natLit? y).isNone && !pairs.contains (x, y) then
-          pairs := pairs.push (x, y)
-          if let some h ← pos (← mkAppM ``LT.lt #[mkNatLit 0, y]) then out := mkApp3 (mkConst ``Udiv.quot_facts) x y h :: out
-      todo := todo ++ e.getAppArgs
-  return out
-
 theorem pow_bounds {e k : Nat} (h : e ≤ k) : 1 ≤ 2 ^ e ∧ 2 ^ e ≤ 2 ^ k := ⟨Nat.one_le_two_pow, Nat.pow_le_pow_right (by omega) h⟩
 
 /-- Powers of two with an exponent that is not a literal: `omega` doesn't even know that they are positive. -/
@@ -543,7 +516,6 @@ def firstFacts : MetaM (List (Expr × Array FVarId)) := do
 
 /-- Linear arithmetic with all facts of the context. Words are read as numbers. -/
 def omegaProve (p : Expr) : Y (Option Expr) := do
-  let join := (← readThe Cx).join
   modifyThe ES fun s => { s with omegas := s.omegas + 1 }
   -- only facts that are linked to the goal through common variables
   let mut known : FVarIdSet := (collectFVars {} (← instantiateMVars p)).fvarSet
@@ -668,7 +640,6 @@ def omegaProve (p : Expr) : Y (Option Expr) := do
     let quots ← quots.mapM fun h => do
       let (q, _) ← simp (← inferType h) c procs
       match q.proof? with | some e => mkEqMP e h | none => pure h
-    let quots ← if join then pure ((← udivFacts raw (fun e => return (← simp e c procs).1.expr) (fun p => core fs0 p)) ++ quots) else pure quots
     if !quots.isEmpty then
       let more ← iteFacts (← quots.mapM fun f => do instantiateMVars (← inferType f))
       if let some r ← core (more ++ quots ++ fs) p 200000 then return some r
