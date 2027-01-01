@@ -3,6 +3,7 @@ import CortexM.Prove.Floor
 import CortexM.Prove.TruthTac
 import CortexM.Prove.Loop
 import CortexM.Prove.Lists
+import CortexM.Prove.SoftDiv
 /-! The main loop of the symbolic executor. -/
 namespace CortexM.Prove
 open Lean Meta Elab Tactic CortexM.Machine
@@ -374,7 +375,19 @@ def inverseFacts (ps : List Expr) : MetaM (List Expr × List Expr) := do
   return (out, prods)
 
 /-- Quotients and remainders of words that occur in `ps`. `pos` proves that a divisor is positive. -/
-def quotFacts (ps : List Expr) (pos : Expr → MetaM (Option Expr)) : MetaM (List Expr) := do
+def quotFacts (ps : List Expr) (pos : Expr → MetaM (Option Expr)) (unsigned : Bool) : MetaM (List Expr) := do
+  let pairs ← IO.mkRef (#[] : Array (Expr × Expr))
+  -- an unsigned division by an unknown number, of words or of their numbers
+  let plain (t x y : Expr) : MetaM (List Expr) := do
+    unless unsigned do return []
+    let some (x, y) ← (do
+      if t.isConstOf ``Nat then return some (x, y)
+      if ← isDefEq t wordTy then return some (mkApp2 (mkConst ``BitVec.toNat) (mkNatLit 32) x, mkApp2 (mkConst ``BitVec.toNat) (mkNatLit 32) y)
+      return none : MetaM (Option (Expr × Expr))) | return []
+    if (natLit? y).isSome || (y.isApp && (wordLit? y.appArg!).isSome) || (← pairs.get).contains (x, y) then return []
+    pairs.modify (·.push (x, y))
+    let some h ← pos (← mkAppM ``LT.lt #[mkNatLit 0, y]) | return []
+    return [mkApp3 (mkConst ``Udiv.quot_facts) x y h]
   let mut seen : Std.HashSet Expr := {}
   let mut out := []
   let mut todo := ps.toArray
@@ -394,6 +407,8 @@ def quotFacts (ps : List Expr) (pos : Expr → MetaM (Option Expr)) : MetaM (Lis
             if let some h ← pos (← mkAppM ``LT.lt #[toExpr (0 : Int), mkApp2 (mkConst ``BitVec.toInt) w y]) then out := mkApp3 (mkConst ``sdiv_fact') x y h :: out
         | (``HDiv.hDiv, #[t, _, _, _, x, y]) =>
           if (← isDefEq t wordTy) && !(wordLit? y).isSome then out := mkApp2 (mkConst ``udiv_mul_eq) x y :: out
+          out := (← plain t x y) ++ out
+        | (``HMod.hMod, #[t, _, _, _, x, y]) => out := (← plain t x y) ++ out
         | _ => pure ()
       todo := todo ++ e.getAppArgs
   return out
@@ -636,7 +651,7 @@ def omegaProve (p : Expr) : Y (Option Expr) := do
       unless sums.isEmpty do
         if let some r ← core (sums ++ clz ++ fs) p 200000 then return some r
         fs := sums ++ fs
-    let quots ← quotFacts raw fun p => core fs0 p
+    let quots ← quotFacts raw (fun p => core fs0 p) (← readThe Cx).join
     let quots ← quots.mapM fun h => do
       let (q, _) ← simp (← inferType h) c procs
       match q.proof? with | some e => mkEqMP e h | none => pure h
