@@ -99,4 +99,49 @@ theorem WP.udiv32 (hE : E.Ok img G) {t : Word} (hc : HasCode img t udivCode) {j 
   · exact out _ (step 63 _ rfl _ rfl) (step 64 _ rfl _ rfl)
   · exact out _ (step 161 _ rfl _ rfl) (step 162 _ rfl _ rfl)
 
+/-! ### For the executor -/
+
+/-- The image has `code` from `t` on, as a computation for the kernel. -/
+def checkCode (img : Image) (t : Word) : Nat → List (Option Instr) → Bool
+  | _, [] => true
+  | k, x :: xs => (match x with | none => true | some i => decide (instr img (t + BitVec.ofNat 32 (2 * k)) = some (i, 2))) && checkCode img t (k + 1) xs
+
+run_cmd Lean.logInfo s!"CLOCK 3 {← IO.monoMsNow}"
+theorem hasCode_of {img : Image} {t : Word} {code : List (Option Instr)} (h : checkCode img t 0 code = true) : HasCode img t code := by
+  have key : ∀ (code : List (Option Instr)) (b : Nat), checkCode img t b code = true → ∀ k i, code[k]? = some (some i) →
+      instr img (t + BitVec.ofNat 32 (2 * (b + k))) = some (i, 2) := by
+    intro code
+    induction code with
+    | nil => intro b _ k i hi; simp at hi
+    | cons x xs ih =>
+      intro b hb k i hi
+      simp only [checkCode, Bool.and_eq_true] at hb
+      cases k with
+      | zero => simp only [List.getElem?_cons_zero, Option.some.injEq] at hi; subst hi; simpa using hb.1
+      | succ k =>
+        simp only [List.getElem?_cons_succ] at hi
+        have := ih (b + 1) hb.2 k i hi
+        rwa [show b + 1 + k = b + (k + 1) by omega] at this
+  intro k i hi
+  have := key code 0 h k i hi
+  rwa [Nat.zero_add] at this
+
+/-- The absolute value as compilers write it without a branch. -/
+def absw (x : Word) : Word := (x ^^^ x.sshiftRight 31) - x.sshiftRight 31
+run_cmd Lean.logInfo s!"CLOCK 4 {← IO.monoMsNow}"
+theorem absw_pos {x : Word} (h : x.msb = false) : absw x = x := by rw [absw, asr_pos h, BitVec.xor_zero, BitVec.sub_zero]
+run_cmd Lean.logInfo s!"CLOCK 5 {← IO.monoMsNow}"
+theorem absw_neg {x : Word} (h : x.msb = true) : absw x = -x := by
+  rw [absw, asr_neg h, show (4294967295#32 : Word) = BitVec.allOnes 32 by decide, BitVec.xor_allOnes, BitVec.neg_eq_not_add, BitVec.sub_eq_add_neg]
+  rfl
+
+run_cmd Lean.logInfo s!"CLOCK 6 {← IO.monoMsNow}"
+/-- Quotient and remainder of absolute values, by the signs, in terms of the signed division. -/
+theorem abs_div {x y : Word} {a b : Bool} (hx : x.msb = a) (hy : y.msb = b) :
+    absw x / absw y = (bif a == b then x.sdiv y else -x.sdiv y) ∧ absw x % absw y = (bif a then -x.srem y else x.srem y) := by
+  subst hx hy
+  cases hx : x.msb <;> cases hy : y.msb <;>
+    simp only [absw_pos, absw_neg, hx, hy, BitVec.sdiv, BitVec.srem, BitVec.neg_neg, BitVec.udiv_eq, BitVec.umod_eq, beq_self_eq_true, cond_true, cond_false, and_self] <;>
+    exact ⟨by simp, by simp⟩
+
 end CortexM.Prove

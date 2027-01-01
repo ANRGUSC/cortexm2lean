@@ -54,7 +54,8 @@ theorem after {R0 S m one x s0 s1 s2 : Word} {f : Flags} (h32 : s < 32) (hS : S.
         have nn : n = d * (2 ^ s + 2 ^ (s - 1) * 1) + (x - m >>> 1).toNat := by
           rw [hx1, Nat.mul_one, Nat.mul_add, ← hm', hn, Nat.add_assoc, Nat.add_sub_cancel' g]
         refine .br true rfl rfl (ge_zero.trans (congrArg (!·) hmsb)) ?_
-        exact half hD hd (b := 1) hs h32 hS' hone' hone hm' h31' (by decide) z hx2 nn
+        exact half (Z := (1#32 <<< ((31#32 &&& (S - 1#32)).toNat % 256)) &&& ~~~((x - m >>> 1).sshiftRight 31)) (y := x - m >>> 1) (S' := S - 1#32)
+          (one' := 1#32 <<< ((31#32 &&& (S - 1#32)).toNat % 256)) (m' := m >>> 1) (one := one) hD hd (b := 1) hs h32 hS' hone' hone hm' h31' (by decide) z hx2 nn
       · have g' : x.toNat < (m >>> 1).toNat := Nat.lt_of_not_le g
         have hmsb : (x - m >>> 1).msb = true := msb_large (sub_wraps g' h31')
         have z : ((1#32 <<< ((31#32 &&& (S - 1#32)).toNat % 256)) &&& ~~~((x - m >>> 1).sshiftRight 31)).toNat = 2 ^ (s - 1) * 0 := by
@@ -62,7 +63,8 @@ theorem after {R0 S m one x s0 s1 s2 : Word} {f : Flags} (h32 : s < 32) (hS : S.
         have nn : n = d * (2 ^ s + 2 ^ (s - 1) * 0) + x.toNat := by rw [Nat.mul_zero, Nat.add_zero]; exact hn
         refine .br false rfl rfl (ge_zero.trans (congrArg (!·) hmsb)) ?_
         refine .go 1 rfl ?_
-        exact half hD hd (b := 0) hs h32 hS' hone' hone hm' h31' (by decide) z g' nn
+        exact half (Z := (1#32 <<< ((31#32 &&& (S - 1#32)).toNat % 256)) &&& ~~~((x - m >>> 1).sshiftRight 31)) (y := x) (S' := S - 1#32)
+          (one' := 1#32 <<< ((31#32 &&& (S - 1#32)).toNat % 256)) (m' := m >>> 1) (one := one) hD hd (b := 0) hs h32 hS' hone' hone hm' h31' (by decide) z g' nn
   · refine .br false rfl rfl (cs_iff.trans (decide_eq_false (by rw [hD]; exact c))) ?_
     refine .go 3 rfl ⟨_, _, .inr (.inl rfl), .refl, ?_, ?_⟩
     · show one.toNat = _

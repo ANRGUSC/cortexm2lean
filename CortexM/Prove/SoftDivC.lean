@@ -80,13 +80,15 @@ theorem found {h1 h2 h3 h4 h5 r6 a : Word} {f : Flags} {s : Nat} (h32 : s < 32) 
 run_cmd Lean.logInfo s!"CLOCK 12 {← IO.monoMsNow}"
 theorem fifth {h1 h2 h3 h4 a r5 s0 : Word} {f : Flags} {s : Nat} (h32 : s < 31) (hs : (h2 + h1 + h3 + h4).toNat = s) (h : At n d s a 2) :
     Gives (n / d) (n % d) (0x50#32, ⟨h4, D, N, h3, a, r5, 0#32, s0, h2, h1, f⟩) := by
+  have e1 : (h2 + h1 + h3 + h4 + 1#32).toNat = s + 1 := by rw [BitVec.toNat_add, hs]; simp only [BitVec.toNat_ofNat]; omega
+  have e0 : (h2 + h1 + h3 + h4 + 0#32).toNat = s := by rw [BitVec.add_zero]; exact hs
   refine .go 5 rfl ?_
   by_cases c : d ≤ (a >>> 1).toNat
   · refine .br true rfl rfl (ls_t hD hN hd c) ?_
-    exact found hD hN hd (by omega) (by rw [BitVec.toNat_add, hs]; simp only [BitVec.toNat_ofNat]; omega) (h.yes 1 c)
+    exact found (h1 := h1) (h2 := h2) (h3 := h3) (h4 := h4) (h5 := 1#32) (a := a >>> 1) (s := s + 1) hD hN hd (by omega) e1 (h.yes 1 c)
   · refine .br false rfl rfl (ls_f hD hN hd c) ?_
     refine .go 1 rfl ?_
-    exact found hD hN hd (s := s) (by omega) (by rw [BitVec.toNat_add, hs]; simp only [BitVec.toNat_ofNat]; omega) (h.no 1 c)
+    exact found (h1 := h1) (h2 := h2) (h3 := h3) (h4 := h4) (h5 := 0#32) (a := a) (s := s) hD hN hd (by omega) e0 (h.no 1 c)
 
 run_cmd Lean.logInfo s!"CLOCK 13 {← IO.monoMsNow}"
 theorem fourth {h1 h2 h3 a r0 r5 s0 : Word} {f : Flags} {s : Nat} (h32 : s < 29) (hs : (h2 + h1 + h3).toNat = s) (h : At n d s a 4) {k : Word}
