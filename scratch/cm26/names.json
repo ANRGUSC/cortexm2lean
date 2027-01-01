@@ -1,0 +1,1 @@
+{"fills40_ok": "two_fills", "fills8_ok": "two_fills", "fills40_corner_bad": "two_fills", "fills40_empty_bad": "two_fills", "fills40_value_bad": "two_fills", "mix_ok": "copy_then_mix", "mix_swap_bad": "copy_then_mix", "mix_short_bad": "copy_then_mix", "lay_ok": "lay_twice", "lay_bad": "lay_twice", "rows9_ok": "word_rows"}
