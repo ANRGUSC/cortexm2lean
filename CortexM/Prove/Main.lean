@@ -800,6 +800,13 @@ def joinCall (cont : MVarId → X Unit) (g : MVarId) (w : WPv) (a len : Nat) (d 
     cont m
   return true
 
+/-- Paths that are proved one by one before `otherRun` is tried. -/
+def pathsFirst : Nat := 16
+
+/-- Up to this divisor a remainder that comes into a bit operation is split into its values (`restSplit`): not more paths than are proved one by one
+in any case. -/
+def smallDivisor : Nat := pathsFirst
+
 /-- Whether the image has the division routine of `SoftDiv.lean` at `a`: compared here, and checked by the kernel where it is used. -/
 def udivAt (a : Nat) : X Bool := do
   let mut k := 0
@@ -817,9 +824,6 @@ def absOf? (e : Expr) : MetaM (Option (Expr × Expr)) := do
   let a := mkApp (mkConst ``Udiv.absw) z
   unless ← isDefEq e (mkApp6 (mkConst ``HSub.hSub [0, 0, 0]) wordTy wordTy wordTy e.getAppArgs[3]! m s) do return none
   return some (z, ← mkExpectedTypeHint (← mkEqRefl e) (← mkEq e a))
-
-/-- Up to this divisor a remainder that is used in a bit operation is split into its values (`restSplit`). -/
-def smallDivisor : Nat := 8
 
 /-- The run is at the start of the division routine: go on at its return with quotient and remainder (`Udiv.call`). Absolute values of two words
 are divided as the signed division of those words. `none`: the code is run as any other, because the divisor may be 0, or the stack pointer has
@@ -941,9 +945,6 @@ def divCall (g : MVarId) (w : WPv) (a : Nat) : X (Option (Array MVarId)) := do
 
 /-- Case splits inside the division routine before `otherRun` is tried. Its paths are as many as the quotients. -/
 def divSplitsFirst : Nat := 4
-
-/-- Paths that are proved one by one before `otherRun` is tried. -/
-def pathsFirst : Nat := 16
 
 /-- At the end of a path. In a function that calls a routine whose paths could be joined, the paths multiply; after `pathsFirst` of them the other
 way is tried, once. If it fails, this path goes on as if nothing had happened. Whichever thread gets here asks: the long branch may be in either. -/
