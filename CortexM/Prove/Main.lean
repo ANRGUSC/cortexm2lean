@@ -938,7 +938,7 @@ elab "cm_shape" : tactic => do
   startEnv.set (some (← getEnv))
   codeCache.set {}
   tableLits.set {}
-  startRead.set false
+  startOpen.set false
   let g ← getMainGoal
   let ty ← instantiateMVars (← g.getType)
   let (any, sig) ← match_expr ty with
@@ -1641,6 +1641,9 @@ partial def solveValue (g : MVarId) (depth : Nat := 0) : X Unit := do
         if (← instantiateMVars (← g'.getType)) == ty then throwError "not solved: {← ppGoal g}"
         byCondition g' (depth + 1)
       return
+    if let some d := (← getLCtx).findFromUserName? `fD then
+      let speaks (e : Expr) : Bool := e.containsFVar d.fvarId
+      if speaks ty || (← (← getLCtx).decls.toList.reduceOption.anyM fun h => do return !h.isImplementationDetail && (← isProp h.type) && speaks (← instantiateMVars h.type)) then startOpen.set true
     throwError "not solved: {← ppGoal g}"
 where
   /-- For the goal `False`: the conditions inside of facts (under `∧`, `∨`, `¬`, `if`, `decide`) that the other facts decide are evaluated, others are tried
@@ -2090,8 +2093,8 @@ elab "cm_strict " t:tactic : tactic => Tactic.withoutRecover (evalTactic t)
 inductive RunMode where
   /-- unrolling first, and summaries if that fails -/
   | all
-  /-- as `all`; but in the claim for any start data, once start data was read and unrolling has failed (not: was stopped at a loop that is too long
-  to unroll), that is the end: see `startNote` -/
+  /-- as `all`; but in the claim for any start data, once unrolling has left a contract goal open on a path that depends on that data, that is the
+  end: see `startNote` -/
   | early
   /-- summaries from the start: the run that `early` has put off -/
   | summaries
@@ -2167,9 +2170,9 @@ def runPaths (mode : RunMode) : TacticM Unit := do
           throw ex
         stopThread cx ex
         if (← found.get).isSome then throw ex
-        -- The claim for any start data, and the run has read such data. If unrolling has failed, whatever it read is in the way of most paths, with
-        -- summaries or without. The caller tries the claim with the start data of the image first, and this claim with summaries after that.
-        if mode == .early && !join && anyData && (← startRead.get) && !(← stat.get).tooLong then throwError "{ex.toMessageData}\n{startNote}"
+        -- The claim for any start data, and the run has read such data. If a contract goal stayed open on a path that depends on that data, the claim most likely is
+        -- false or needs the data, with summaries or without. The caller tries the claim with the start data of the image first, and this claim with summaries after that.
+        if mode == .early && !join && anyData && (← startOpen.get) && !(← stat.get).tooLong then throwError "{ex.toMessageData}\n{startNote}"
         cmLog fun _ => return s!"with loop summaries, since: {← ex.toMessageData.toString}"
         saved.restore
         withSummaries cx.cellRun (← cx.other.get)
@@ -2211,8 +2214,8 @@ elab "cm_run_late" : tactic => runPaths .late
 
 /-- Proof of `MeetsContract image signature contract`, or of `MeetsContractAnyData ..`, without any input of its own. -/
 macro "prove_contract" : tactic => `(tactic| (cm_shape; cm_init; cm_pre; cm_run))
-/-- `prove_contract` for a caller that tries the claim with the start data of the image next: for `MeetsContractAnyData`, when start data was read
-and unrolling has failed, the run with loop summaries does not follow, and the message ends with `startNote`. If a loop is too long to unroll, the
+/-- `prove_contract` for a caller that tries the claim with the start data of the image next: for `MeetsContractAnyData`, when unrolling
+has left a contract goal open on a path that depends on start data, the run with loop summaries does not follow, and the message ends with `startNote`. If a loop is too long to unroll, the
 summaries follow at once. -/
 macro "prove_contract_early" : tactic => `(tactic| (cm_shape; cm_init; cm_pre; cm_run_early))
 /-- `prove_contract` with loop summaries from the start: the run that `prove_contract_early` has put off. -/
