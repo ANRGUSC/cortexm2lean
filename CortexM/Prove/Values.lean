@@ -5,6 +5,8 @@ import Std.Data.HashMap
 /-! Rewrites for values of registers and conditions, and the simproc for sums. -/
 namespace CortexM.Prove
 
+/-- Experiment: whether a rule is on. -/
+def ruleOn (n : String) : BaseIO Bool := return !(((← IO.getEnv "CMOFF").getD "").splitOn ",").contains n
 /-- Debug output, to the file that `CMLOG` names. -/
 def cmLog (s : Unit → Lean.MetaM String) : Lean.MetaM Unit := do
   if let some f := ← IO.getEnv "CMLOG" then
