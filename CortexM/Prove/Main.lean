@@ -816,6 +816,9 @@ def joinCall (cont : MVarId → X Unit) (g : MVarId) (w : WPv) (a len : Nat) (d 
 
 /-- Paths that are proved one by one before `otherRun` is tried. -/
 def pathsFirst : Nat := 16
+/-- The late run is tried after more than so many paths. Unrolling one loop makes at most `unrollLimit` of them, so if there are more, something else
+multiplies the loop. -/
+def lateAfter : Nat := unrollLimit
 
 /-- At the end of a path of the run that unrolls. Two other ways to prove the whole goal wait here, each tried once. If it fails, this path goes on as
 if nothing had happened. Whichever thread gets here asks: the long branch may be in either.
@@ -829,7 +832,7 @@ def pathEnd : X Unit := do
   let try_ (slot : IO.Ref (Option (IO.Ref (Option Exception) → IO.Ref (Option (Task Unit)) → MetaM Unit))) : X Unit := do
     if let some act ← slot.modifyGet fun a => (a, none) then act cx.failed cx.hold
   if n ≥ pathsFirst && (← get).called.any (·.2) then try_ cx.other
-  if n > unrollLimit && (← cx.stat.get).unrolled then try_ cx.lateTry
+  if n > lateAfter && (← cx.stat.get).unrolled then try_ cx.lateTry
 
 /-- Run all paths, and `finish` each goal at the return address. After a split, each path is a theorem of its own. -/
 partial def runAll (finish : MVarId → X Unit) (g : MVarId) : X Unit := do
