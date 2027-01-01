@@ -10,7 +10,7 @@ for l in L:
     m=re.match(r'^(\d+) pc (\d+) steps (\d+)',l)
     if m:
         t=int(m[1]); t0=t0 or t; pcs[int(m[2])]+=1
-        if prev and t-prev[0]>3000: big.append((round((prev[0]-t0)/1000,1),hex(prev[1]),t-prev[0]))
+        if prev and t-prev[0]>3000: big.append((round((prev[0]-t0)/1000,1),t-prev[0]))
         prev=(t,int(m[2]))
     m=re.match(r'^(\d+) (path|value|the other|filled|condition)',l)
     if m and t0: ev.append((round((int(m[1])-t0)/1000,1),m[2]))
@@ -22,9 +22,9 @@ for l in L:
     if m and int(m[1])>3000: ev.append(('-','omega %s ms'%m[1]))
 import json
 t=open('/tmp/o').read(); print([l[:120] for l in t.split('\n') if re.match(r'^armv\dm D\d\d ',l)])
-print('steps',sum(pcs.values()),'last step at',prev and round((prev[0]-t0)/1000,1),hex(prev[1]))
-print('visits of the most visited',[(hex(a),n) for a,n in pcs.most_common(3)])
-print('slow steps (start s, pc, ms)',big[:40])
+print('steps',sum(pcs.values()),'last step at',prev and round((prev[0]-t0)/1000,1))
+print('visits of the most visited',[n for a,n in pcs.most_common(3)])
+print('slow steps (start s, ms)',big[:40])
 c=[]
 for e in ev:
     if c and c[-1][1]==e[1]: c[-1][2]+=1

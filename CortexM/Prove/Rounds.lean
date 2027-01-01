@@ -161,6 +161,10 @@ partial def smallBound (v : Expr) : X (Option (Nat × Expr)) := do
   | none => pure ()
   if k < 65536 then prove k else return none
 
+/-- The parts that are joined to a word. -/
+partial def joined (e : Expr) : Array Expr :=
+  if e.isAppOfArity ``HAppend.hAppend 6 then joined (e.getArg! 4) ++ joined (e.getArg! 5) else #[e]
+
 /-- Which values of the state get names: whole words of the input, which the contract reads as numbers; computed values as well; or, at the end of a
 path, only those that take more than one operation. -/
 inductive Named where
@@ -169,6 +173,22 @@ inductive Named where
 
 /-- Give the smallest of these values a name, then the next, until none is left. -/
 partial def nameState (g : MVarId) (what : Named) (fuel : Nat := 64) : X MVarId := do
+  -- a register may still have the sum of the shifted bytes of a word, where a copy in memory has the bytes joined: one form for both
+  let sum? ← if what == .atEnd then pure none else g.withContext do
+    let some w := wp? (← instantiateMVars (← g.getType)).consumeMData | return none
+    for v in valuesOf w.r (mkConst ``Unit) w.C do
+      unless v.isAppOfArity ``HAdd.hAdd 6 || v.isAppOfArity ``HOr.hOr 6 do continue
+      let vs := (collectFVars {} v).fvarIds
+      unless vs.size == 4 && (← vs.allM fun x => return Rounds.width? (← instantiateMVars (← x.getType)) == some 8) do continue
+      let r ← sv v
+      if r.expr.isAppOfArity ``HAppend.hAppend 6 then return some (v, r.expr, ← r.getProof)
+    return none
+  if let some (v, v', h) := sum? then
+    let g ← g.withContext do
+      let ty ← instantiateMVars (← g.getType)
+      let f ← withLocalDeclD `x wordTy fun x => do mkLambdaFVars #[x] (ty.replace fun e => if e == v then some x else none)
+      g.replaceTargetEq (f.beta #[v']) (← mkExpectedTypeHint (← mkCongrArg f h) (← mkEq ty (f.beta #[v'])))
+    if fuel > 0 then return ← nameState g what (fuel - 1)
   let next? ← g.withContext do
     let some w := wp? (← instantiateMVars (← g.getType)).consumeMData | return none
     -- addresses are not computed values
@@ -181,6 +201,10 @@ partial def nameState (g : MVarId) (what : Named) (fuel : Nat := 64) : X MVarId 
         (v.find? fun e => e.isFVar && bases.contains e.fvarId!).isNone
     let mut out : Array Expr := #[]
     for v in valuesOf w.r (mkConst ``Unit) w.C do
+      -- a word of the input may be combined with another one in the same few steps that load it
+      if what != .atEnd then
+        for t in Rounds.subterms v fun t => t != v && t.isAppOfArity ``HAppend.hAppend 6 && Rounds.width? (t.getArg! 2) == some 32 && (joined t).all (·.isFVar) do
+          out := out.push t
       if what == .inputs && !v.isAppOfArity ``HAppend.hAppend 6 then continue
       unless (← widthOf? v) == some 32 do continue
       if (v.find? fun e => e.isAppOf ``Mem.read).isSome then
