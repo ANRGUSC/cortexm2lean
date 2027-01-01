@@ -164,7 +164,7 @@ partial def nameState (g : MVarId) (what : Named) (fuel : Nat := 64) : X MVarId 
 initialize provedRounds : IO.Ref (Std.HashMap Expr (Option Name)) ← IO.mkRef {}
 
 /-- Conditions that the facts of a path have decided. The paths that leave the loop later have these facts, too. -/
-initialize decidedRounds : IO.Ref (Std.HashMap Expr (Bool × Expr × Array FVarId)) ← IO.mkRef {}
+initialize decidedRounds : IO.Ref (Std.HashMap Expr (Bool × Expr × Array FVarId × Array (Name × Expr))) ← IO.mkRef {}
 
 /-- XOR, AND or OR of two numbers in halves, whole or its low half, against words of the run. -/
 def byHalves (t m : Expr) : MetaM (Option Expr) := do
@@ -219,7 +219,8 @@ def proveMatch (prove : Expr → Y (Option Expr)) (ns : Array (Expr × Expr × F
   let done (n : Name) : MetaM (Option Expr) := return some (← mkEqTrans (mkExpectedPropHint (mkAppN (mkConst n) xs) goal) pf)
   match (← provedRounds.get)[stmt]? with
   | some none => return none
-  | some (some n) => if (← getEnv).contains n then return ← done n
+  -- a name of another thread may be a different lemma here
+  | some (some n) => if ((← getEnv).find? n).any (·.type == stmt) then return ← done n
   | none => pure ()
   let t0 ← IO.monoMsNow
   let find : X (Option Expr) := do
@@ -383,9 +384,10 @@ def evaluate (prove : Expr → Y (Option Expr)) (T : Expr) (ctx : Simp.Context) 
     return none
   let decide (c : Expr) : MetaM (Option (Bool × Expr)) := do
     let t0 ← IO.monoMsNow
-    if let some (b, h, xs) := (← decidedRounds.get)[c]? then
-      let lctx ← getLCtx
-      if xs.all (lctx.contains ·) then return some (b, h)
+    if let some (b, h, xs, ns) := (← decidedRounds.get)[c]? then
+      -- the lemmas of another thread are not known here
+      let lctx ← getLCtx; let env ← getEnv
+      if xs.all (lctx.contains ·) && ns.all fun (n, t) => (env.find? n).any (·.type == t) then return some (b, h)
     -- a condition that no fact speaks of is open
     let vs := (collectFVars {} c).fvarSet
     let facts ← visibleFacts
@@ -434,7 +436,10 @@ def evaluate (prove : Expr → Y (Option Expr)) (T : Expr) (ctx : Simp.Context) 
       | .open_ => none
     if let some (b, h) := out then
       let h ← instantiateMVars h
-      unless h.hasMVar do decidedRounds.modify (·.insert c (b, h, (collectFVars {} h).fvarIds))
+      unless h.hasMVar do
+        let env ← getEnv
+        let ns := h.getUsedConstants.filterMap fun n => (env.find? n).map (n, ·.type)
+        decidedRounds.modify (·.insert c (b, h, (collectFVars {} h).fvarIds, ns))
     return out
   -- conditionals that stay whole, and what is made of them
   let stuck ← IO.mkRef ({} : Std.HashSet Expr)
