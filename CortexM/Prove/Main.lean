@@ -894,12 +894,13 @@ abbrev Proved := Expr × Environment × Array (Language.SnapshotTask Language.Sn
 
 /-- Seconds for `otherRun`. A function that is proved path by path loses about this time at most: the run stops where Lean next looks for the signal. -/
 def otherSeconds : Nat := 90
-/-- The same for the run with the rules of `Cx.late`. -/
+/-- Seconds for both extra runs together, `otherRun` with joined calls and the late run: a function that is proved path by path loses about this time at
+most. The second one gets what the first one has left. -/
 def lateSeconds : Nat := 150
 
 /-- `run` in a thread, with the states of Lean as they are here, as another way to prove `g`. If it succeeds, the theorem goes to `found` and
-the path that asked ends with an error. If not, or after `seconds`, nothing is left of it. -/
-def otherRun (g : MVarId) (run : MetaM Unit) (found : IO.Ref (Option Proved)) (seconds : Nat := otherSeconds) : MetaM (IO.Ref (Option Exception) → IO.Ref (Option (Task Unit)) → MetaM Unit) := do
+the path that asked ends with an error. `spent` counts the milliseconds of all such runs. If not, or after `seconds` or when `lateSeconds` are spent, nothing is left of it. -/
+def otherRun (g : MVarId) (run : MetaM Unit) (found : IO.Ref (Option Proved)) (spent : IO.Ref Nat) (seconds : Nat := otherSeconds) : MetaM (IO.Ref (Option Exception) → IO.Ref (Option (Task Unit)) → MetaM Unit) := do
   let mc ← readThe Meta.Context; let ms ← getThe Meta.State
   let body (_ : Unit) : CoreM Proved := do
     let h ← (do run; instantiateMVars (mkMVar g) : MetaM Expr).run' mc ms
@@ -909,15 +910,20 @@ def otherRun (g : MVarId) (run : MetaM Unit) (found : IO.Ref (Option Proved)) (s
   let f ← Core.wrapAsync body (some stop)
   return fun failed hold => do
     let t0 ← IO.monoMsNow
+    let limit := min (1000 * seconds) (1000 * lateSeconds - (← spent.get))
+    if limit == 0 then return
     cmLog fun _ => return s!"{t0} the other run starts"
     let t ← EIO.asTask (f ()) .dedicated
     hold.set (some (t.map fun _ => ()))
     -- the clock has a thread of its own: whoever asks must block in `wait`, or it would hold a worker that the run needs for its own thread
     let _ ← IO.asTask (prio := .dedicated) do
       while !(← IO.hasFinished t) do
-        if (← IO.monoMsNow) > t0 + 1000 * seconds || (← failed.get).isSome then stop.set
+        if (← IO.monoMsNow) > t0 + limit || (← failed.get).isSome then stop.set
         IO.sleep 20
-    match ← IO.wait t with
+    let r ← IO.wait t
+    let t1 ← IO.monoMsNow
+    spent.modify (· + (t1 - t0))
+    match r with
     | .ok r =>
       cmLog fun _ => return s!"{← IO.monoMsNow} the other run has a proof"
       found.set (some r)
@@ -2114,11 +2120,12 @@ elab "cm_run" : tactic => do
     let saved ← Meta.saveState
     let stat ← IO.mkRef {}
     let stat' ← IO.mkRef {}
-    let other ← otherRun g (discard <| runs true stat' none none) found
+    let spent ← IO.mkRef 0
+    let other ← otherRun g (discard <| runs true stat' none none) found spent
     -- summaries from the start, with the rules that only this run has
     let lateStat ← IO.mkRef {}
     let lateDone ← IO.mkRef false
-    let lateTry ← otherRun g (seconds := lateSeconds) (found := found) do
+    let lateTry ← otherRun g (found := found) (spent := spent) (seconds := lateSeconds) do
       let cx := { (← unsafe mkCx imgE true) with stat := lateStat }
       try discard <| ((runAll finish g).run cx).run { summ := true } catch ex => stopThread cx ex; throw ex
       lateDone.set true
