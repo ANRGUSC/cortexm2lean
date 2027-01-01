@@ -26,7 +26,7 @@ versions and the SHA-256 of every ELF, and the run stops if a rebuilt ELF differ
    code or data, and all of these are imported. If no address is taken, the call has no possible target, and the row counts it as
    dead. The importer refuses an instruction outside the frozen profile, an indirect jump it can't resolve, and a missing
    symbol that reached code uses.
-3. **Byte check** (`tools/cohort/check_image.py`). Reads the ELF and the Lean text again with no code from the importer.
+3. **Byte check** (`tools/cohort/check_image.py`). Reads the ELF and the Lean text again with no code from the importer, the list of writable sections (`startData`) included.
 4. **Replay** (`ReplayMain.lean`, `tools/cohort/calls.py`). Each frozen input becomes a call at seeded addresses of any
    alignment, with random values in all registers and flags that the convention leaves open. Unicorn and the Lean model must
    agree on the exit, all of r0 to r12, SP, LR and the flags, every byte of the regions, the stack and the image's data, and all other
